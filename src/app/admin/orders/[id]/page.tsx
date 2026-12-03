@@ -355,6 +355,12 @@ export default function AdminEditOrderPage({
             Nhắn Zalo khách
           </a>
           <Link
+            href={`/orders/${order.id}/bill`}
+            className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100"
+          >
+            Xuất Bill đối chiếu
+          </Link>
+          <Link
             href={`/admin/orders/${order.id}/print`}
             className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
           >

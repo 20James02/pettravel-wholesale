@@ -371,13 +371,17 @@ export default function OrderDetailPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          <Link
+            href={`/orders/${order.id}/bill`}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+              order.status === "COMPLETED"
+                ? "bg-emerald-700 text-white shadow-xs hover:bg-emerald-800"
+                : "border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100"
+            }`}
           >
-            <Printer className="h-3.5 w-3.5" /> In phiếu
-          </button>
+            <Printer className="h-3.5 w-3.5" />
+            Xuất Bill Đối Chiếu
+          </Link>
           <button
             type="button"
             onClick={handleReorder}
