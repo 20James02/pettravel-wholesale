@@ -13,6 +13,8 @@ import {
   Truck,
   Copy,
   Check,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import {
@@ -44,6 +46,21 @@ export interface AdminOrderListRow {
   itemCount: number;
 }
 
+interface PendingConfirmState {
+  orderId: string;
+  orderCode: string;
+  shopName: string;
+  title: string;
+  description: string;
+  warning?: string;
+  confirmLabel: string;
+  confirmClass: string;
+  payload: {
+    status?: string;
+    paymentStatus?: string;
+  };
+}
+
 export function AdminOrdersClient({
   initialOrders,
   initialStatus = "",
@@ -60,6 +77,8 @@ export function AdminOrdersClient({
   const [shippingFilter, setShippingFilter] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState("");
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmState | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   const triageCounts = useMemo(() => {
     let pending = 0;
@@ -447,8 +466,27 @@ export function AdminOrdersClient({
                         <button
                           type="button"
                           onClick={() =>
-                            handleUpdateOrder(o.id, {
-                              paymentStatus: confirmPayTarget,
+                            setPendingConfirm({
+                              orderId: o.id,
+                              orderCode: o.orderCode,
+                              shopName: o.shopName,
+                              title:
+                                o.paymentMethod === "BANK_TRANSFER"
+                                  ? "Xác nhận đã nhận thanh toán 100%?"
+                                  : "Xác nhận đã nhận tiền cọc?",
+                              description:
+                                o.paymentMethod === "BANK_TRANSFER"
+                                  ? `Xác nhận đại lý ${o.shopName} đã chuyển đủ ${formatVnd(o.totalAmount)} cho đơn ${o.orderCode}.`
+                                  : `Xác nhận đại lý ${o.shopName} đã thanh toán cọc ${formatVnd(o.depositAmount)} cho đơn ${o.orderCode}.`,
+                              warning:
+                                "Lưu ý quan trọng: Sau khi Admin xác nhận cọc/thanh toán, đại lý này sẽ được tự động miễn yêu cầu đặt cọc cho tất cả các đơn hàng sau.",
+                              confirmLabel:
+                                o.paymentMethod === "BANK_TRANSFER"
+                                  ? "Chắc chắn, đã nhận đủ tiền"
+                                  : "Chắc chắn, đã nhận cọc",
+                              confirmClass:
+                                "bg-emerald-700 hover:bg-emerald-800 text-white",
+                              payload: { paymentStatus: confirmPayTarget },
                             })
                           }
                           className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
@@ -463,8 +501,16 @@ export function AdminOrdersClient({
                       <button
                         type="button"
                         onClick={() =>
-                          handleUpdateOrder(o.id, {
-                            status: nextAction.nextStatus,
+                          setPendingConfirm({
+                            orderId: o.id,
+                            orderCode: o.orderCode,
+                            shopName: o.shopName,
+                            title: `Chuyển trạng thái đơn ${o.orderCode}?`,
+                            description: `Bạn muốn chuyển đơn hàng của ${o.shopName} sang bước "${nextAction.buttonLabel}"? Khách hàng sẽ thấy trạng thái mới ngay trên hệ thống.`,
+                            confirmLabel: `Xác nhận: ${nextAction.buttonLabel}`,
+                            confirmClass:
+                              "bg-teal-700 hover:bg-teal-800 text-white",
+                            payload: { status: nextAction.nextStatus },
                           })
                         }
                         className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
@@ -480,6 +526,86 @@ export function AdminOrdersClient({
           })
         )}
       </div>
+
+      {/* Confirmation Popup for Payment & Status Changes */}
+      {pendingConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!confirmLoading) setPendingConfirm(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {pendingConfirm.title}
+                  </h3>
+                  <p className="font-mono text-[11px] font-semibold text-teal-700">
+                    {pendingConfirm.orderCode} · {pendingConfirm.shopName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Đóng"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-slate-700">
+              {pendingConfirm.description}
+            </p>
+
+            {pendingConfirm.warning && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed font-medium text-amber-900">
+                {pendingConfirm.warning}
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={async () => {
+                  setConfirmLoading(true);
+                  try {
+                    await handleUpdateOrder(
+                      pendingConfirm.orderId,
+                      pendingConfirm.payload
+                    );
+                    setPendingConfirm(null);
+                  } finally {
+                    setConfirmLoading(false);
+                  }
+                }}
+                className={`rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs disabled:opacity-60 ${pendingConfirm.confirmClass}`}
+              >
+                {confirmLoading ? "Đang xử lý..." : pendingConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

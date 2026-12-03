@@ -16,6 +16,7 @@ import {
   MessageCircle,
   ShieldAlert,
   Ticket,
+  StickyNote,
 } from "lucide-react";
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
@@ -63,6 +64,7 @@ function CheckoutContent() {
   const [voucherCode, setVoucherCode] = useState(voucherFromUrl.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -223,8 +225,9 @@ function CheckoutContent() {
       </div>
 
       <form
+        id="checkout-form"
         onSubmit={handleSubmit}
-        className="grid grid-cols-1 gap-5 lg:grid-cols-12"
+        className="grid grid-cols-1 gap-5 pb-24 lg:grid-cols-12 lg:pb-0"
       >
         <div className="space-y-4 lg:col-span-7">
           {/* 1. Contact & Zalo */}
@@ -483,15 +486,30 @@ function CheckoutContent() {
                         </button>
                       </div>
                     </div>
-                    <input
-                      type="text"
-                      value={item.note || ""}
-                      onChange={(e) =>
-                        updateNote(item.variantId, e.target.value)
-                      }
-                      placeholder="Ghi chú thêm cho phân loại này..."
-                      className="mt-1.5 w-full rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none"
-                    />
+                    {expandedNoteIds[item.variantId] || item.note ? (
+                      <input
+                        type="text"
+                        value={item.note || ""}
+                        onChange={(e) =>
+                          updateNote(item.variantId, e.target.value)
+                        }
+                        placeholder="Ghi chú thêm cho phân loại này..."
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedNoteIds((prev) => ({
+                            ...prev,
+                            [item.variantId]: true,
+                          }))
+                        }
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-teal-700"
+                      >
+                        <StickyNote className="h-3 w-3" />+ Ghi chú riêng cho phân loại này
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -621,6 +639,36 @@ function CheckoutContent() {
           </div>
         </aside>
       </form>
+
+      {/* Mobile Sticky Checkout Bar */}
+      <div className="fixed inset-x-0 bottom-[64px] z-30 border-t border-slate-200 bg-white/95 px-4 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-medium text-slate-500">
+              Tổng tạm tính ({summary.totalUnits} SP)
+            </div>
+            <div className="truncate text-base font-bold tabular-nums text-teal-700">
+              {formatVnd(totalAmount)}
+            </div>
+            {depositAmount > 0 && (
+              <div className="text-[10px] font-semibold text-amber-700">
+                {paymentMethod === "BANK_TRANSFER"
+                  ? `CK ngay: ${formatVnd(depositAmount)}`
+                  : `Cọc trước: ${formatVnd(depositAmount)}`}
+              </div>
+            )}
+          </div>
+          <button
+            type="submit"
+            form="checkout-form"
+            disabled={submitting}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {submitting ? dict.cart.placingOrder : dict.cart.placeOrderBtn}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

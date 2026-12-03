@@ -17,6 +17,9 @@ import {
   ShieldCheck,
   Truck,
   CreditCard,
+  CheckCircle2,
+  Circle,
+  AlertTriangle,
 } from "lucide-react";
 import { formatVnd } from "@/lib/text";
 import type { CatalogProductDTO } from "@/types/wholesale";
@@ -52,12 +55,21 @@ interface OrderPayload {
   note: string;
   shippingFee: number;
   discountAmount: number;
-  invoiceStatus?: "NONE" | "REQUESTED" | "ISSUED";
+  invoiceStatus?:
+    | "NONE"
+    | "REQUESTED"
+    | "DRAFT_SENT"
+    | "CUSTOMER_CONFIRMED"
+    | "CUSTOMER_REJECTED"
+    | "ISSUED";
   invoiceBusinessName?: string;
   invoiceTaxCode?: string;
   invoiceTaxAddress?: string;
   invoiceEmail?: string;
   invoiceNumber?: string;
+  invoiceDraftFileName?: string;
+  invoiceRejectReason?: string;
+  invoiceConfirmedAt?: string | null;
   invoiceFileName?: string;
   invoiceIssuedAt?: string | null;
   items: Array<{
@@ -332,7 +344,7 @@ export default function AdminEditOrderPage({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <a
             href={`https://zalo.me/${zaloClean}`}
             target="_blank"
@@ -356,6 +368,71 @@ export default function AdminEditOrderPage({
           </Link>
         </div>
       </div>
+
+      {/* 3-Step Newcomer Processing Guide */}
+      {status !== "CANCELLED" && (
+        <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-teal-950">
+              Quy trình xử lý đơn nhanh (3 bước)
+            </span>
+            <span className="text-[11px] font-medium text-teal-800">
+              Hoàn tất từng bước rồi bấm <strong>&quot;Lưu xác nhận đơn hàng&quot;</strong> ở cuối bảng
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+            {[
+              {
+                step: 1,
+                title: "Liên hệ Zalo chốt đơn & phí ship",
+                desc: "Kiểm tra số lượng, phí vận chuyển & chọn Chành xe / Giao tận nơi.",
+                done: status !== "PENDING" || Boolean(order.shippingConfirmedByAdmin),
+              },
+              {
+                step: 2,
+                title: "Xác nhận cọc / thanh toán",
+                desc:
+                  paymentStatus === "AWAITING_CONFIRMATION"
+                    ? "Khách đã báo CK! Kiểm tra sao kê ngân hàng rồi chọn Đã nhận cọc / Đã TT."
+                    : "Đổi trạng thái thanh toán khi đã nhận tiền (tự động miễn cọc các đơn sau).",
+                done: paymentStatus === "DEPOSIT_PAID" || paymentStatus === "PAID",
+              },
+              {
+                step: 3,
+                title: "In phiếu soạn hàng & giao vận",
+                desc: "Chuyển sang Đang đóng gói / Đang giao hàng, nhập mã vận đơn & in phiếu.",
+                done:
+                  status === "PACKING" ||
+                  status === "SHIPPED" ||
+                  status === "COMPLETED",
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className={`flex items-start gap-2.5 rounded-xl border p-3 ${
+                  item.done
+                    ? "border-emerald-200 bg-white"
+                    : "border-teal-200/80 bg-white/80"
+                }`}
+              >
+                {item.done ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <Circle className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900">
+                    Bước {item.step}: {item.title}
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                    {item.desc}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Admin Confirmation Panel: Status, Deposit, Shipping Method */}
       <div className="grid grid-cols-1 gap-4 rounded-2xl border border-teal-200 bg-white p-5 shadow-xs md:grid-cols-2 lg:grid-cols-4">
@@ -706,20 +783,58 @@ export default function AdminEditOrderPage({
               Hóa đơn điện tử (PDF) cho đơn hàng
             </h2>
           </div>
-          {order.invoiceStatus === "ISSUED" ? (
-            <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-              Đã phát hành PDF
-            </span>
-          ) : order.invoiceStatus === "REQUESTED" ? (
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
-              Khách đang yêu cầu xuất HĐĐT
-            </span>
-          ) : (
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
-              Khách chưa yêu cầu
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {order.invoiceStatus === "ISSUED" ? (
+              <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                Đã phát hành PDF chính thức
+              </span>
+            ) : order.invoiceStatus === "CUSTOMER_CONFIRMED" ? (
+              <span className="rounded-full bg-teal-100 px-2.5 py-1 text-[11px] font-bold text-teal-800">
+                Khách đã xác nhận bản nháp — Sẵn sàng xuất
+              </span>
+            ) : order.invoiceStatus === "DRAFT_SENT" ? (
+              <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-800">
+                Đã gửi bản nháp — Chờ khách duyệt
+              </span>
+            ) : order.invoiceStatus === "CUSTOMER_REJECTED" ? (
+              <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800">
+                Khách yêu cầu chỉnh sửa bản nháp
+              </span>
+            ) : order.invoiceStatus === "REQUESTED" ? (
+              <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                Khách đang yêu cầu xuất HĐĐT
+              </span>
+            ) : (
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
+                Khách chưa yêu cầu
+              </span>
+            )}
+            <Link
+              href="/admin/invoices"
+              className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+            >
+              Mở trang duyệt HĐĐT 2 bước
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+          </div>
         </div>
+
+        {order.invoiceStatus === "CUSTOMER_REJECTED" && order.invoiceRejectReason && (
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <div>
+              <div className="font-bold">Lý do khách từ chối bản nháp:</div>
+              <p className="mt-0.5">{order.invoiceRejectReason}</p>
+            </div>
+          </div>
+        )}
+
+        {order.invoiceStatus === "CUSTOMER_CONFIRMED" && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            Khách hàng đã xác nhận thông tin hóa đơn nháp là chính xác. Admin có thể xuất hóa đơn chính thức và tải file PDF bên dưới!
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
           {/* Customer Tax Info */}
@@ -751,6 +866,20 @@ export default function AdminEditOrderPage({
                 Khách chưa gửi yêu cầu xuất hóa đơn cho đơn này (Admin vẫn có
                 thể chủ động tải PDF lên nếu cần).
               </p>
+            )}
+
+            {order.invoiceDraftFileName && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+                <a
+                  href={`/api/orders/${order.id}/invoice?type=draft`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Xem bản nháp ({order.invoiceDraftFileName})
+                </a>
+              </div>
             )}
 
             {order.invoiceStatus === "ISSUED" && (

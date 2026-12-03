@@ -20,6 +20,7 @@ import {
   Download,
   ExternalLink,
   ShieldCheck,
+  MessageCircle,
 } from "lucide-react";
 import { InvoiceRequestModal } from "@/components/InvoiceRequestModal";
 import { useSettings } from "@/components/SettingsProvider";
@@ -122,6 +123,7 @@ export default function OrderDetailPage({
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [zaloCopied, setZaloCopied] = useState(false);
   const [error, setError] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [paymentRef, setPaymentRef] = useState("");
@@ -437,6 +439,116 @@ export default function OrderDetailPage({
           {actionMsg}
         </div>
       )}
+
+      {/* Next-Step Action Banner for Newcomers */}
+      {order.status !== "CANCELLED" && (() => {
+        const nextStep =
+          order.invoiceStatus === "DRAFT_SENT"
+            ? {
+                tone: "border-blue-300 bg-blue-50/90 text-blue-950",
+                badge: "Cần xác nhận HĐĐT",
+                badgeClass: "bg-blue-700 text-white",
+                title: "Admin đã gửi bản nháp Hóa đơn điện tử — Vui lòng kiểm tra & xác nhận",
+                desc: "Kéo xuống mục Hóa đơn điện tử để xem file PDF nháp. Nếu đúng thông tin hãy bấm Xác nhận để Admin xuất hóa đơn chính thức.",
+              }
+            : showPaymentBox && order.paymentStatus === "UNPAID"
+            ? {
+                tone: "border-amber-300 bg-amber-50/90 text-amber-950",
+                badge: "Bước tiếp theo",
+                badgeClass: "bg-amber-600 text-white",
+                title:
+                  order.paymentMethod === "BANK_TRANSFER"
+                    ? `Quét mã VietQR chuyển khoản ${formatVnd(transferAmount)} & bấm "Tôi đã chuyển khoản"`
+                    : `Quét mã VietQR cọc ${formatVnd(transferAmount)} giữ hàng (đơn lần đầu)`,
+                desc: "Sau khi chuyển khoản, bấm xác nhận bên dưới để Admin kiểm tra sao kê và chốt đơn ngay. Các đơn sau sẽ được miễn cọc hoàn toàn.",
+              }
+            : showPaymentBox && order.paymentStatus === "AWAITING_CONFIRMATION"
+            ? {
+                tone: "border-blue-200 bg-blue-50/80 text-blue-950",
+                badge: "Đang đối chiếu",
+                badgeClass: "bg-blue-600 text-white",
+                title: "Đã ghi nhận thông báo chuyển khoản — Admin đang xác nhận",
+                desc: "Bạn có thể nhắn nhanh mã đơn qua Zalo Admin nếu cần ưu tiên đóng gói gấp trong ngày.",
+              }
+            : order.status === "PENDING"
+            ? {
+                tone: "border-teal-200 bg-teal-50/80 text-teal-950",
+                badge: "Bước tiếp theo",
+                badgeClass: "bg-teal-700 text-white",
+                title: "Chờ Admin liên hệ qua Zalo để chốt màu & phí vận chuyển",
+                desc: "Bạn có thể chủ động bấm nút bên cạnh để copy mã đơn và nhắn trực tiếp Zalo Admin cho nhanh.",
+              }
+            : order.status === "CONFIRMED" || order.status === "PACKING"
+            ? {
+                tone: "border-teal-200 bg-teal-50/70 text-teal-950",
+                badge: "Đang xử lý tại kho",
+                badgeClass: "bg-teal-700 text-white",
+                title: "Đơn hàng đã được chốt — Kho đang soạn & đóng gói",
+                desc: order.trackingNote
+                  ? `Ghi chú vận chuyển: ${order.trackingNote}`
+                  : "Mã vận đơn / thông tin chành xe sẽ được cập nhật ngay khi bàn giao vận chuyển.",
+              }
+            : order.status === "SHIPPED"
+            ? {
+                tone: "border-emerald-200 bg-emerald-50/80 text-emerald-950",
+                badge: "Đang giao hàng",
+                badgeClass: "bg-emerald-700 text-white",
+                title: "Đơn hàng đang trên đường giao đến bạn",
+                desc: order.trackingNote
+                  ? `Thông tin vận chuyển: ${order.trackingNote}`
+                  : "Vui lòng chú ý điện thoại khi nhà xe / đơn vị vận chuyển liên hệ.",
+              }
+            : {
+                tone: "border-emerald-200 bg-emerald-50/70 text-emerald-950",
+                badge: "Hoàn thành",
+                badgeClass: "bg-emerald-700 text-white",
+                title: "Đơn hàng đã hoàn thành!",
+                desc: "Cảm ơn đại lý đã nhập hàng tại PT.PET. Bạn có thể yêu cầu xuất Hóa đơn điện tử hoặc bấm Đặt lại 1-Click bất cứ lúc nào.",
+              };
+
+        return (
+          <div
+            className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between print:hidden ${nextStep.tone}`}
+          >
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${nextStep.badgeClass}`}
+                >
+                  {nextStep.badge}
+                </span>
+                <span className="text-xs font-bold">{nextStep.title}</span>
+              </div>
+              <p className="text-[11px] leading-relaxed opacity-85">
+                {nextStep.desc}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const msg = `Xin chào PT.PET, shop cần hỗ trợ/xác nhận đơn hàng ${order.orderCode} (Tổng ${formatVnd(order.totalAmount)}).`;
+                navigator.clipboard.writeText(msg).catch(() => {});
+                setZaloCopied(true);
+                setTimeout(() => setZaloCopied(false), 2500);
+                window.open(`https://zalo.me/${cleanAdminZalo}`, "_blank", "noopener,noreferrer");
+              }}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+            >
+              {zaloCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Đã copy mã đơn & mở Zalo
+                </>
+              ) : (
+                <>
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Copy mã đơn & Nhắn Zalo Admin
+                </>
+              )}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* 5-Step Order Progress Stepper */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5">
