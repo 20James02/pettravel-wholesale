@@ -17,16 +17,24 @@ import {
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
+import { useSettings } from "@/components/SettingsProvider";
 
 export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
   const { dict } = useI18n();
+  const settings = useSettings();
   const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
     useCartStore();
   const [copiedQuote, setCopiedQuote] = useState(false);
 
   if (!isOpen) return null;
 
-  const summary = computeCartSummary(items);
+  const baseSummary = computeCartSummary(items);
+  const dynamicFreeship = Math.max(1, settings.freeshipThreshold || 5_000_000);
+  const summary = {
+    ...baseSummary,
+    freeshipThreshold: dynamicFreeship,
+    remainingForFreeship: Math.max(0, dynamicFreeship - baseSummary.subtotal),
+  };
   const progressPct = Math.min(
     100,
     Math.round((summary.subtotal / summary.freeshipThreshold) * 100)

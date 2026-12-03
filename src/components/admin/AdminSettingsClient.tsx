@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Save, CheckCircle2, MessageCircle, CreditCard, Shield } from "lucide-react";
 import type { WholesaleSettings } from "@/lib/settings";
+import { broadcastSettingsUpdate } from "@/components/SettingsProvider";
 
 export function AdminSettingsClient({
   initialSettings,
@@ -30,7 +31,10 @@ export function AdminSettingsClient({
         setError(data.error || "Không thể lưu cấu hình");
         return;
       }
-      setMsg("Đã lưu cấu hình hệ thống thành công!");
+      const savedSettings = (data.settings as WholesaleSettings) || form;
+      setForm(savedSettings);
+      broadcastSettingsUpdate(savedSettings);
+      setMsg("Đã lưu cấu hình & đồng bộ thời gian thực tới toàn bộ khách hàng!");
     } catch {
       setError("Lỗi kết nối máy chủ");
     } finally {

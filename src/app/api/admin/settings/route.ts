@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdminPermission } from "@/lib/auth";
 import { getWholesaleSettings, saveWholesaleSettings } from "@/lib/settings";
@@ -34,5 +35,6 @@ export async function PUT(request: Request) {
     );
   }
   const saved = await saveWholesaleSettings(parsed.data);
+  revalidatePath("/", "layout");
   return NextResponse.json({ settings: saved, ok: true });
 }

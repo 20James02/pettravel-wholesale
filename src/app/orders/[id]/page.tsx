@@ -22,6 +22,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { InvoiceRequestModal } from "@/components/InvoiceRequestModal";
+import { useSettings } from "@/components/SettingsProvider";
 import {
   BANK_INFO,
   ORDER_STATUS_META,
@@ -116,6 +117,8 @@ export default function OrderDetailPage({
   const searchParams = useSearchParams();
   const isJustCreated = searchParams.get("created") === "1";
   const { addManyItems, openCart } = useCartStore();
+  const settings = useSettings();
+  const cleanAdminZalo = settings.zaloPhone.replace(/\D/g, "") || "0901888999";
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -321,7 +324,11 @@ export default function OrderDetailPage({
       ? order.totalAmount
       : order.depositAmount;
   const transferContent = `PTPET ${order.orderCode}`;
-  const qrUrl = buildVietQrUrl(transferAmount, order.orderCode);
+  const qrUrl = buildVietQrUrl(transferAmount, order.orderCode, {
+    bankName: settings.bankName,
+    accountNo: settings.bankAccountNumber,
+    accountName: settings.bankAccountName,
+  });
   const showPaymentBox =
     order.status !== "CANCELLED" &&
     transferAmount > 0 &&
@@ -523,21 +530,21 @@ export default function OrderDetailPage({
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <div className="text-[11px] text-slate-500">Ngân hàng</div>
                     <div className="mt-0.5 font-bold text-slate-900">
-                      {BANK_INFO.bankName}
+                      {settings.bankName}
                     </div>
                   </div>
                   <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <div>
                       <div className="text-[11px] text-slate-500">
-                        Số tài khoản
+                        Số tài khoản ({settings.bankAccountName})
                       </div>
                       <div className="mt-0.5 font-mono font-bold text-slate-900">
-                        {BANK_INFO.accountNo}
+                        {settings.bankAccountNumber}
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => copyText("acc", BANK_INFO.accountNo)}
+                      onClick={() => copyText("acc", settings.bankAccountNumber)}
                       className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:text-teal-700"
                     >
                       {copiedKey === "acc" ? (
@@ -688,7 +695,7 @@ export default function OrderDetailPage({
                 <span className="font-semibold tabular-nums text-slate-900">
                   {order.shippingFee > 0
                     ? formatVnd(order.shippingFee)
-                    : order.subtotal >= 5_000_000
+                    : order.subtotal >= settings.freeshipThreshold
                       ? "Miễn phí (Đơn ≥ 5tr)"
                       : order.shippingConfirmedByAdmin
                         ? "Miễn phí (Admin chốt)"
@@ -880,7 +887,7 @@ export default function OrderDetailPage({
                   </p>
                 )}
                 <a
-                  href="https://zalo.me/0901888999"
+                  href={`https://zalo.me/${cleanAdminZalo}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
@@ -1118,7 +1125,7 @@ export default function OrderDetailPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <a
-                href="https://zalo.me/0901888999"
+                href={`https://zalo.me/${cleanAdminZalo}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"

@@ -129,13 +129,15 @@ export const BANK_INFO = {
 export function computeDepositAndCod(
   totalAmount: number,
   paymentMethod: PaymentMethod,
-  isFirstOrder: boolean
+  isFirstOrder: boolean,
+  firstOrderDepositAmount: number = FIRST_ORDER_DEPOSIT_VND
 ): { depositAmount: number; codAmount: number } {
   if (paymentMethod === "BANK_TRANSFER") {
     return { depositAmount: totalAmount, codAmount: 0 };
   }
   if (paymentMethod === "DEPOSIT_300K" || isFirstOrder) {
-    const depositAmount = Math.min(totalAmount, FIRST_ORDER_DEPOSIT_VND);
+    const safeDeposit = Math.max(0, firstOrderDepositAmount);
+    const depositAmount = Math.min(totalAmount, safeDeposit);
     return {
       depositAmount,
       codAmount: Math.max(0, totalAmount - depositAmount),
@@ -145,10 +147,43 @@ export function computeDepositAndCod(
   return { depositAmount: 0, codAmount: totalAmount };
 }
 
-export function buildVietQrUrl(amount: number, orderCode: string): string {
+export function resolveVietQrBankCode(bankName: string): string {
+  const n = (bankName || "").toLowerCase();
+  if (n.includes("vietcombank") || n.includes("vcb")) return "VCB";
+  if (n.includes("techcombank") || n.includes("tcb")) return "TCB";
+  if (n.includes("vietin") || n.includes("icb")) return "ICB";
+  if (n.includes("bidv")) return "BIDV";
+  if (n.includes("acb")) return "ACB";
+  if (n.includes("vpbank") || n.includes("vpb")) return "VPB";
+  if (n.includes("tpbank") || n.includes("tpb")) return "TPB";
+  if (n.includes("sacombank") || n.includes("stb")) return "STB";
+  if (n.includes("agribank") || n.includes("vba")) return "VBA";
+  if (n.includes("ocb")) return "OCB";
+  if (n.includes("msb")) return "MSB";
+  if (n.includes("shb")) return "SHB";
+  if (n.includes("vib")) return "VIB";
+  if (n.includes("hdbank") || n.includes("hdb")) return "HDB";
+  if (n.includes("mb") || n.includes("quân đội") || n.includes("quan doi")) return "MB";
+  return BANK_INFO.bankCode;
+}
+
+export function buildVietQrUrl(
+  amount: number,
+  orderCode: string,
+  bankOverride?: {
+    bankName?: string;
+    accountNo?: string;
+    accountName?: string;
+  }
+): string {
+  const bankCode = bankOverride?.bankName
+    ? resolveVietQrBankCode(bankOverride.bankName)
+    : BANK_INFO.bankCode;
+  const accountNo = (bankOverride?.accountNo || BANK_INFO.accountNo).replace(/\s+/g, "");
+  const accountName = bankOverride?.accountName || BANK_INFO.accountName;
   const info = encodeURIComponent(`PTPET ${orderCode}`);
-  const accName = encodeURIComponent(BANK_INFO.accountName);
-  return `https://img.vietqr.io/image/${BANK_INFO.bankCode}-${BANK_INFO.accountNo}-compact2.png?amount=${amount}&addInfo=${info}&accountName=${accName}`;
+  const accName = encodeURIComponent(accountName);
+  return `https://img.vietqr.io/image/${bankCode}-${accountNo}-compact2.png?amount=${amount}&addInfo=${info}&accountName=${accName}`;
 }
 
 export function parseTimeline(raw: string | null | undefined): TimelineEvent[] {

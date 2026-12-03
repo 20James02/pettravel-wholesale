@@ -11,37 +11,33 @@ import {
   UserPlus,
   KeyRound,
 } from "lucide-react";
-import {
-  ADMIN_ZALO_NAME,
-  ADMIN_ZALO_PHONE,
-  formatPhoneDisplay,
-  getAdminZaloUrl,
-} from "@/lib/zalo-config";
+import { formatPhoneDisplay } from "@/lib/zalo-config";
+import { useSettings } from "@/components/SettingsProvider";
 
 interface ZaloRegisterModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-const SAMPLE_MESSAGE =
-  "Chào Admin PT.PET, tôi muốn đăng ký tài khoản đại lý sỉ.\n- Tên cửa hàng / Hộ kinh doanh: \n- Số điện thoại đăng nhập: \n- Địa chỉ giao hàng: ";
-
 export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
+  const settings = useSettings();
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
 
   if (!open) return null;
 
-  const zaloUrl = getAdminZaloUrl();
+  const cleanZaloPhone = settings.zaloPhone.replace(/\D/g, "") || "0901888999";
+  const zaloUrl = `https://zalo.me/${cleanZaloPhone}`;
+  const sampleMessage = settings.zaloSampleMessage;
 
   const handleCopyPhone = () => {
-    navigator.clipboard?.writeText(ADMIN_ZALO_PHONE);
+    navigator.clipboard?.writeText(settings.zaloPhone);
     setCopiedPhone(true);
     setTimeout(() => setCopiedPhone(false), 1800);
   };
 
   const handleCopyMsg = () => {
-    navigator.clipboard?.writeText(SAMPLE_MESSAGE);
+    navigator.clipboard?.writeText(sampleMessage);
     setCopiedMsg(true);
     setTimeout(() => setCopiedMsg(false), 1800);
   };
@@ -125,10 +121,10 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
               </div>
               <div>
                 <div className="text-xs font-semibold text-sky-900">
-                  {ADMIN_ZALO_NAME}
+                  {settings.zaloName}
                 </div>
                 <div className="font-mono text-sm font-bold text-sky-700">
-                  {formatPhoneDisplay(ADMIN_ZALO_PHONE)}
+                  {formatPhoneDisplay(settings.zaloPhone)}
                 </div>
               </div>
             </div>
@@ -176,7 +172,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
               </button>
             </div>
             <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-600">
-              {SAMPLE_MESSAGE}
+              {sampleMessage}
             </pre>
           </div>
 

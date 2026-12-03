@@ -5,7 +5,9 @@ import { requireActiveUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { generateOrderCode } from "@/lib/security";
+import { getWholesaleSettings } from "@/lib/settings";
 import {
+  formatVnd,
   getEffectiveUnitPrice,
   normalizeOrderQuantity,
   parseTierPrices,
@@ -218,13 +220,16 @@ export async function POST(request: Request) {
       }
     }
 
+    const settings = await getWholesaleSettings();
+
     // Phí vận chuyển sẽ được Admin chốt chính xác qua Zalo (mặc định 0 để Admin điều chỉnh sau nếu cần)
     const shippingFee = 0;
     const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
     const { depositAmount, codAmount } = computeDepositAndCod(
       totalAmount,
       effectivePaymentMethod,
-      isFirstOrder
+      isFirstOrder,
+      settings.firstOrderDepositAmount
     );
 
     const zaloPhone = parsed.data.zaloPhone.trim() || parsed.data.shippingPhone.trim();
@@ -236,7 +241,7 @@ export async function POST(request: Request) {
       {
         status: "PENDING",
         label: isFirstOrder
-          ? "Đại lý gửi đơn lần đầu (Cọc trước 300.000₫)"
+          ? `Đại lý gửi đơn lần đầu (Cọc trước ${formatVnd(settings.firstOrderDepositAmount)})`
           : "Đại lý đã gửi đơn đặt hàng sỉ",
         at: now.toISOString(),
         actor: user.shopName || user.fullName,
@@ -318,7 +323,7 @@ export async function POST(request: Request) {
         userId: user.id,
         title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
         message: isFirstOrder
-          ? `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} chốt đơn. Đơn đầu tiên vui lòng cọc trước 300.000₫.`
+          ? `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} chốt đơn. Đơn đầu tiên vui lòng cọc trước ${formatVnd(settings.firstOrderDepositAmount)}.`
           : `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
         type: "ORDER",
         linkUrl: `/orders/${createdOrder.id}`,

@@ -26,6 +26,7 @@ import {
   type PaymentMethod,
 } from "@/lib/order-workflow";
 import { useI18n } from "@/components/I18nProvider";
+import { useSettings } from "@/components/SettingsProvider";
 
 interface VoucherDTO {
   id: string;
@@ -41,6 +42,7 @@ function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { dict } = useI18n();
+  const settings = useSettings();
   const voucherFromUrl = searchParams.get("voucher") || "";
   const { items, updateQuantity, updateNote, removeItem, clearCart } =
     useCartStore();
@@ -120,7 +122,8 @@ function CheckoutContent() {
   const { depositAmount, codAmount } = computeDepositAndCod(
     totalAmount,
     paymentMethod,
-    isFirstOrder
+    isFirstOrder,
+    settings.firstOrderDepositAmount
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -332,14 +335,14 @@ function CheckoutContent() {
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-bold text-slate-900">
-                      Cọc trước 300.000₫ + COD
+                      Cọc trước {formatVnd(settings.firstOrderDepositAmount)} + COD
                     </span>
                     <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                       Đơn đầu tiên
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Cọc 300k giữ hàng, thanh toán phần còn lại khi nhận hàng. Sau khi Admin xác nhận cọc, các đơn sau sẽ không cần cọc nữa.
+                    Cọc {formatVnd(settings.firstOrderDepositAmount)} giữ hàng, thanh toán phần còn lại khi nhận hàng. Sau khi Admin xác nhận cọc, các đơn sau sẽ không cần cọc nữa.
                   </p>
                 </button>
               ) : (
@@ -386,7 +389,8 @@ function CheckoutContent() {
             {isFirstOrder ? (
               <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-amber-800">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                Khách đặt lần đầu vui lòng cọc trước 300.000₫ (mã QR hiện ngay
+                Khách đặt lần đầu vui lòng cọc trước{" "}
+                {formatVnd(settings.firstOrderDepositAmount)} (mã QR hiện ngay
                 sau khi bấm gửi đơn). Khi Admin đã xác nhận cọc, các đơn sau sẽ
                 được đặt không cần cọc.
               </div>
@@ -596,7 +600,7 @@ function CheckoutContent() {
             </div>
 
             <p className="text-[11px] leading-relaxed text-slate-500">
-              Admin PT.PET (Zalo <strong>{BANK_INFO.zaloSupport}</strong>) sẽ
+              {settings.zaloName} (Zalo <strong>{settings.zaloPhone}</strong>) sẽ
               liên hệ trực tiếp qua Zalo của bạn để xác nhận đơn.
             </p>
 
