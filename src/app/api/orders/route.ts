@@ -112,15 +112,25 @@ export async function POST(request: Request) {
     }
     const aggregatedItems = Array.from(aggregatedMap.values());
 
-    const priorOrders = await prisma.order.count({
-      where: { userId: user.id, status: { not: "CANCELLED" } },
+    // Once Admin has confirmed deposit/payment (DEPOSIT_PAID or PAID) on any non-cancelled order,
+    // subsequent orders no longer require a deposit.
+    const confirmedDepositOrders = await prisma.order.count({
+      where: {
+        userId: user.id,
+        status: { not: "CANCELLED" },
+        paymentStatus: { in: ["DEPOSIT_PAID", "PAID"] },
+      },
     });
-    const isFirstOrder = priorOrders === 0;
+    const isFirstOrder = confirmedDepositOrders === 0;
 
-    // First order requires at least 300k deposit (or 100% transfer)
-    const effectivePaymentMethod: PaymentMethod =
-      isFirstOrder && parsed.data.paymentMethod === "COD"
+    // First order (until Admin confirms deposit) requires 300k deposit (or 100% transfer).
+    // Returning verified dealers (Admin already confirmed deposit) never need DEPOSIT_300K -> COD or 100% transfer.
+    const effectivePaymentMethod: PaymentMethod = isFirstOrder
+      ? parsed.data.paymentMethod === "COD"
         ? "DEPOSIT_300K"
+        : parsed.data.paymentMethod
+      : parsed.data.paymentMethod === "DEPOSIT_300K"
+        ? "COD"
         : parsed.data.paymentMethod;
 
     const variantIds = aggregatedItems.map((i) => i.variantId);

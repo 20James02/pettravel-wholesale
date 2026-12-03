@@ -320,29 +320,51 @@ function CheckoutContent() {
               2. Hình thức thanh toán
             </h2>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("DEPOSIT_300K")}
-                className={`rounded-xl border p-3.5 text-left transition-colors ${
-                  paymentMethod === "DEPOSIT_300K"
-                    ? "border-teal-700 bg-teal-50/60"
-                    : "border-slate-200 hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-slate-900">
-                    Cọc trước 300.000₫ + COD
-                  </span>
-                  {isFirstOrder && (
+              {isFirstOrder ? (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("DEPOSIT_300K")}
+                  className={`rounded-xl border p-3.5 text-left transition-colors ${
+                    paymentMethod === "DEPOSIT_300K"
+                      ? "border-teal-700 bg-teal-50/60"
+                      : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-slate-900">
+                      Cọc trước 300.000₫ + COD
+                    </span>
                     <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                       Đơn đầu tiên
                     </span>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Cọc 300k giữ hàng, thanh toán phần còn lại khi nhận hàng.
-                </p>
-              </button>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Cọc 300k giữ hàng, thanh toán phần còn lại khi nhận hàng. Sau khi Admin xác nhận cọc, các đơn sau sẽ không cần cọc nữa.
+                  </p>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("COD")}
+                  className={`rounded-xl border p-3.5 text-left transition-colors ${
+                    paymentMethod === "COD"
+                      ? "border-teal-700 bg-teal-50/60"
+                      : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-slate-900">
+                      Thanh toán khi nhận hàng (COD 100%)
+                    </span>
+                    <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      Không cần cọc
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Tài khoản đã được Admin xác nhận cọc trước đó — đặt đơn ngay không cần chuyển cọc.
+                  </p>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -360,28 +382,19 @@ function CheckoutContent() {
                   Ưu tiên soạn hàng & giao chành xe ngay sau khi Zalo chốt đơn.
                 </p>
               </button>
-
-              {!isFirstOrder && (
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("COD")}
-                  className={`rounded-xl border p-3.5 text-left transition-colors sm:col-span-2 ${
-                    paymentMethod === "COD"
-                      ? "border-teal-700 bg-teal-50/60"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <div className="text-xs font-bold text-slate-900">
-                    Thanh toán khi nhận hàng (COD 100% — Khách sỉ quen)
-                  </div>
-                </button>
-              )}
             </div>
-            {isFirstOrder && (
+            {isFirstOrder ? (
               <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-amber-800">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                 Khách đặt lần đầu vui lòng cọc trước 300.000₫ (mã QR hiện ngay
-                sau khi bấm gửi đơn).
+                sau khi bấm gửi đơn). Khi Admin đã xác nhận cọc, các đơn sau sẽ
+                được đặt không cần cọc.
+              </div>
+            ) : (
+              <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                Tài khoản đã được Admin xác nhận cọc trước đó — các đơn hàng mới
+                không yêu cầu đặt cọc nữa.
               </div>
             )}
           </div>
