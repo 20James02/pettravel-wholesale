@@ -47,7 +47,7 @@ export async function POST(
         productName: v.product.name,
         variantName: v.variantName,
         sku: v.sku,
-        imageUrl: v.product.imageUrl,
+        imageUrl: v.imageUrl || v.product.imageUrl,
         packUnit: v.packUnit,
         packSize: v.packSize,
         moq: v.moq,

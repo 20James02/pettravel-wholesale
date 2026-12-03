@@ -17,6 +17,7 @@ import {
 import type { CatalogProductDTO } from "@/types/wholesale";
 import { useCartStore } from "@/store/cart-store";
 import {
+  cleanDimensionText,
   formatVnd,
   getEffectiveUnitPrice,
   normalizeOrderQuantity,
@@ -38,11 +39,13 @@ export function QuickViewDrawer({
   const { addManyItems, openCart } = useCartStore();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [selectedVariantImg, setSelectedVariantImg] = useState<string | null>(null);
   const [selectedSizeFilter, setSelectedSizeFilter] = useState<string>("ALL");
   const [addedFeedback, setAddedFeedback] = useState(false);
 
   useEffect(() => {
     setActiveImageIdx(0);
+    setSelectedVariantImg(null);
     setQuantities({});
     setSelectedSizeFilter("ALL");
   }, [product?.id]);
@@ -77,7 +80,7 @@ export function QuickViewDrawer({
   if (!product) return null;
 
   const images = product.images?.length ? product.images : [product.imageUrl];
-  const currentImg = images[activeImageIdx] || images[0];
+  const currentImg = selectedVariantImg || images[activeImageIdx] || images[0];
 
   const displayedVariants =
     selectedSizeFilter === "ALL"
@@ -109,7 +112,7 @@ export function QuickViewDrawer({
           productName: product.name,
           variantName: variant.variantName,
           sku: variant.sku,
-          imageUrl: product.imageUrl,
+          imageUrl: variant.imageUrl || product.imageUrl,
           packUnit: variant.packUnit,
           packSize: variant.packSize,
           moq: variant.moq,
@@ -191,7 +194,10 @@ export function QuickViewDrawer({
                     <button
                       key={src}
                       type="button"
-                      onClick={() => setActiveImageIdx(idx)}
+                      onClick={() => {
+                        setSelectedVariantImg(null);
+                        setActiveImageIdx(idx);
+                      }}
                       className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition-all sm:h-12 sm:w-12 ${
                         idx === activeImageIdx
                           ? "border-teal-700 ring-2 ring-teal-700/20"
@@ -210,30 +216,48 @@ export function QuickViewDrawer({
             </div>
 
             <div className="space-y-2.5 text-xs sm:col-span-7">
-              {product.dimensions && (
+              {cleanDimensionText(product.dimensions) && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center gap-1.5 font-bold text-slate-800">
                     <Ruler className="h-3.5 w-3.5 text-teal-700" />
                     Kích thước ({uniqueSizes.length} phân loại)
                   </div>
-                  <p className="mt-1 text-slate-700">{product.dimensions}</p>
+                  <p className="mt-1 text-slate-700">
+                    {cleanDimensionText(product.dimensions)}
+                  </p>
                 </div>
               )}
               {uniqueColors.length > 0 && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center gap-1.5 font-bold text-slate-800">
                     <Palette className="h-3.5 w-3.5 text-teal-700" />
-                    Màu sắc ({uniqueColors.length} màu — tồn kho riêng từng màu)
+                    Màu sắc ({uniqueColors.length} màu — bấm màu để xem ảnh)
                   </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {uniqueColors.map((c) => (
-                      <span
-                        key={c}
-                        className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                      >
-                        {c}
-                      </span>
-                    ))}
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {uniqueColors.map((c) => {
+                      const matchVar = product.variants.find((v) => v.color === c);
+                      const isActive =
+                        selectedVariantImg &&
+                        matchVar?.imageUrl === selectedVariantImg;
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() =>
+                            setSelectedVariantImg(
+                              matchVar?.imageUrl || product.imageUrl
+                            )
+                          }
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                            isActive
+                              ? "border-teal-600 bg-teal-600 text-white"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-700"
+                          }`}
+                        >
+                          {c}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -303,20 +327,35 @@ export function QuickViewDrawer({
                         : "border-slate-200 bg-white"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {v.color && v.color !== "Mặc định" && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-800">
-                              {v.color}
+                    <div
+                      onClick={() =>
+                        setSelectedVariantImg(v.imageUrl || product.imageUrl)
+                      }
+                      className="flex cursor-pointer items-start justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <img
+                          src={v.imageUrl || product.imageUrl}
+                          alt={v.variantName}
+                          className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
+                        />
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {v.color && v.color !== "Mặc định" && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-800">
+                                {v.color}
+                              </span>
+                            )}
+                            <span className="text-xs font-bold text-slate-900">
+                              {v.size || v.variantName}
                             </span>
-                          )}
-                          <span className="text-xs font-bold text-slate-900">
-                            {v.size || v.variantName}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                          {v.sku} {v.dimensions ? `· ${v.dimensions}` : ""}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                            {v.sku}{" "}
+                            {cleanDimensionText(v.dimensions)
+                              ? `· ${cleanDimensionText(v.dimensions)}`
+                              : ""}
+                          </div>
                         </div>
                       </div>
                       {isAuthenticated && v.wholesalePrice !== null ? (

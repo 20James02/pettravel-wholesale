@@ -74,3 +74,30 @@ export function normalizeOrderQuantity(
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
 }
+
+/**
+ * Timezone-locked Vietnamese datetime formatter (Asia/Ho_Chi_Minh).
+ * Prevents React Hydration #418 mismatches between UTC servers (Vercel) and UTC+7 browsers.
+ */
+export function formatDateTimeVN(input: string | Date | null | undefined): string {
+  if (!input) return "—";
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+}
+
+/**
+ * Clean stray leading colons / whitespace from imported catalog dimensions (e.g. ": 42x25x30cm" -> "42x25x30cm").
+ */
+export function cleanDimensionText(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw.replace(/^[:\s-]+/, "").trim();
+}

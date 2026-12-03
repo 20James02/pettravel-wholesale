@@ -12,7 +12,7 @@ import {
   Download,
   Truck,
 } from "lucide-react";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import {
   NEXT_ORDER_ACTION,
   ORDER_STATUS_META,
@@ -246,7 +246,7 @@ export function AdminOrdersClient({
                     <div className="mt-1 text-xs text-slate-600">
                       <strong className="text-slate-900">{o.shopName}</strong> ·{" "}
                       {o.shippingName} ({o.shippingPhone}) · {o.itemCount} SKU ·{" "}
-                      {new Date(o.createdAt).toLocaleString("vi-VN")}
+                      {formatDateTimeVN(o.createdAt)}
                     </div>
                     {o.paymentReference && (
                       <div className="mt-1 text-[11px] font-medium text-amber-800">

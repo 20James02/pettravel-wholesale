@@ -108,6 +108,7 @@ export async function POST(request: Request) {
       sku: string;
       productName: string;
       variantName: string;
+      imageUrl: string;
       packUnit: string;
       quantity: number;
       unitPrice: number;
@@ -143,6 +144,7 @@ export async function POST(request: Request) {
         sku: v.sku,
         productName: v.product.name,
         variantName: v.variantName,
+        imageUrl: v.imageUrl || v.product.imageUrl,
         packUnit: v.packUnit,
         quantity: qty,
         unitPrice,

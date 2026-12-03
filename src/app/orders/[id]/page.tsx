@@ -33,7 +33,7 @@ import {
   type OrderStatus,
   type PaymentStatus,
 } from "@/lib/order-workflow";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import { useCartStore } from "@/store/cart-store";
 
 interface OrderDetail {
@@ -86,6 +86,7 @@ interface OrderDetail {
     sku: string;
     productName: string;
     variantName: string;
+    imageUrl?: string;
     packUnit: string;
     quantity: number;
     unitPrice: number;
@@ -582,24 +583,37 @@ export default function OrderDetailPage({
               {order.items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start justify-between gap-4 py-3 text-xs"
+                  className="flex items-start justify-between gap-3 py-3 text-xs"
                 >
-                  <div className="min-w-0">
-                    <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                      {item.sku}
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {item.productName}
-                    </span>
-                    <div className="mt-0.5 text-[11px] text-slate-500">
-                      {item.variantName} · {formatVnd(item.unitPrice)}/
-                      {item.packUnit}
-                    </div>
-                    {item.note && (
-                      <div className="mt-0.5 text-[11px] italic text-teal-700">
-                        Ghi chú SKU: {item.note}
+                  <div className="flex min-w-0 items-start gap-3">
+                    {item.imageUrl ? (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.variantName || item.productName}
+                        className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-slate-50 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 font-mono text-[10px] font-bold text-slate-400">
+                        {item.sku.slice(0, 4)}
                       </div>
                     )}
+                    <div className="min-w-0">
+                      <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                        {item.sku}
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        {item.productName}
+                      </span>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        {item.variantName} · {formatVnd(item.unitPrice)}/
+                        {item.packUnit}
+                      </div>
+                      {item.note && (
+                        <div className="mt-0.5 text-[11px] italic text-teal-700">
+                          Ghi chú SKU: {item.note}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
                     <div className="font-bold text-slate-900">
@@ -622,9 +636,13 @@ export default function OrderDetailPage({
               <div className="flex justify-between text-slate-600">
                 <span>Phí vận chuyển</span>
                 <span className="font-semibold tabular-nums text-slate-900">
-                  {order.shippingFee === 0
-                    ? "Miễn phí"
-                    : formatVnd(order.shippingFee)}
+                  {order.shippingFee > 0
+                    ? formatVnd(order.shippingFee)
+                    : order.subtotal >= 5_000_000
+                      ? "Miễn phí (Đơn ≥ 5tr)"
+                      : order.shippingConfirmedByAdmin
+                        ? "Miễn phí (Admin chốt)"
+                        : "Báo theo thực tế qua Zalo"}
                 </span>
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
@@ -637,7 +655,7 @@ export default function OrderDetailPage({
                 <span>
                   {order.paymentMethod === "BANK_TRANSFER"
                     ? "Chuyển khoản 100%"
-                    : "Đặt cọc 30%"}
+                    : "Tiền cọc xác nhận đơn"}
                 </span>
                 <span className="font-semibold tabular-nums text-slate-800">
                   {formatVnd(transferAmount)}
@@ -825,7 +843,7 @@ export default function OrderDetailPage({
                     <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-teal-600" />
                     <div className="font-bold text-slate-900">{ev.label}</div>
                     <div className="text-[10px] text-slate-400">
-                      {new Date(ev.at).toLocaleString("vi-VN")} · {ev.actor}
+                      {formatDateTimeVN(ev.at)} · {ev.actor}
                     </div>
                     {ev.note && (
                       <div className="mt-0.5 text-[11px] text-slate-600">

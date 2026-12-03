@@ -12,7 +12,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatVnd } from "@/lib/text";
 
 export interface AdminInvoiceRow {
   id: string;
@@ -230,7 +230,7 @@ export function AdminInvoicesClient({
                       <span>
                         {" "}
                         · Yêu cầu lúc{" "}
-                        {new Date(r.invoiceRequestedAt).toLocaleString("vi-VN")}
+                        {formatDateTimeVN(r.invoiceRequestedAt)}
                       </span>
                     )}
                   </div>

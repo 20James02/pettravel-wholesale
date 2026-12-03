@@ -11,7 +11,7 @@ export default async function AdminProductsPage({
   const sp = await searchParams;
   const [variants, products, categories] = await Promise.all([
     prisma.productVariant.findMany({
-      include: { product: { select: { name: true } } },
+      include: { product: { select: { name: true, imageUrl: true } } },
       orderBy: { sku: "asc" },
     }),
     prisma.product.findMany({
@@ -37,6 +37,7 @@ export default async function AdminProductsPage({
         variantName: v.variantName,
         color: v.color,
         size: v.size,
+        imageUrl: v.imageUrl || v.product.imageUrl,
         packUnit: v.packUnit,
         moq: v.moq,
         wholesalePrice: v.wholesalePrice,

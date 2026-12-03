@@ -11,7 +11,7 @@ import {
   Package,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatVnd } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 
@@ -378,36 +378,42 @@ export default async function AdminDashboardPage() {
             Quản lý tất cả đơn <ArrowRight className="h-3 w-3" />
           </Link>
         </div>
-        <div className="divide-y divide-slate-100 text-xs">
-          {recentOrders.map((o) => (
-            <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-              <div>
-                <Link
-                  href={`/admin/orders/${o.id}`}
-                  className="font-mono font-bold text-teal-800 hover:underline"
-                >
-                  {o.orderCode}
-                </Link>
-                <span className="mx-1.5 text-slate-300">·</span>
-                <span className="font-semibold text-slate-800">{o.user.shopName}</span>
-                <span className="ml-2 text-[11px] text-slate-400">
-                  {o.createdAt.toLocaleString("vi-VN")}
-                </span>
+        {recentOrders.length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-400">
+            Chưa có đơn hàng nào.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 text-xs">
+            {recentOrders.map((o) => (
+              <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div>
+                  <Link
+                    href={`/admin/orders/${o.id}`}
+                    className="font-mono font-bold text-teal-800 hover:underline"
+                  >
+                    {o.orderCode}
+                  </Link>
+                  <span className="mx-1.5 text-slate-300">·</span>
+                  <span className="font-semibold text-slate-800">{o.user.shopName}</span>
+                  <span className="ml-2 text-[11px] text-slate-400">
+                    {formatDateTimeVN(o.createdAt)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold tabular-nums text-slate-900">
+                    {formatVnd(o.totalAmount)}
+                  </span>
+                  <Link
+                    href={`/admin/orders/${o.id}`}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                  >
+                    Xử lý
+                  </Link>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold tabular-nums text-slate-900">
-                  {formatVnd(o.totalAmount)}
-                </span>
-                <Link
-                  href={`/admin/orders/${o.id}`}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
-                >
-                  Xử lý
-                </Link>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

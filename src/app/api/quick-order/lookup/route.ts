@@ -70,7 +70,7 @@ export async function POST(request: Request) {
         productName: found.product.name,
         variantName: found.variantName,
         sku: found.sku,
-        imageUrl: found.product.imageUrl,
+        imageUrl: found.imageUrl || found.product.imageUrl,
         packUnit: found.packUnit,
         packSize: found.packSize,
         moq: found.moq,

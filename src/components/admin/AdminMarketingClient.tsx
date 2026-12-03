@@ -234,50 +234,68 @@ export function AdminMarketingClient({
             className="w-full rounded-xl border border-slate-200 px-3 py-2"
           />
           <div className="grid grid-cols-2 gap-2.5">
-            <input
-              type="number"
-              required
-              min={1}
-              placeholder={
-                vForm.discountType === "PERCENT" ? "Phần trăm (%)" : "Số tiền giảm"
-              }
-              value={vForm.discountValue}
-              onChange={(e) =>
-                setVForm({ ...vForm, discountValue: e.target.value })
-              }
-              className="rounded-xl border border-slate-200 px-3 py-2"
-            />
-            <input
-              type="number"
-              min={0}
-              placeholder="Đơn tối thiểu (VND)"
-              value={vForm.minOrderValue}
-              onChange={(e) =>
-                setVForm({ ...vForm, minOrderValue: e.target.value })
-              }
-              className="rounded-xl border border-slate-200 px-3 py-2"
-            />
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                {vForm.discountType === "PERCENT"
+                  ? "Phần trăm giảm (%)"
+                  : "Số tiền giảm (VND)"}
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={vForm.discountValue}
+                onChange={(e) =>
+                  setVForm({ ...vForm, discountValue: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Đơn tối thiểu (VND)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={vForm.minOrderValue}
+                onChange={(e) =>
+                  setVForm({ ...vForm, minOrderValue: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
-            <input
-              type="number"
-              min={0}
-              placeholder="Giảm tối đa (nếu %)"
-              value={vForm.maxDiscount}
-              onChange={(e) =>
-                setVForm({ ...vForm, maxDiscount: e.target.value })
-              }
-              className="rounded-xl border border-slate-200 px-3 py-2"
-            />
-            <input
-              type="date"
-              required
-              value={vForm.expiresAt}
-              onChange={(e) =>
-                setVForm({ ...vForm, expiresAt: e.target.value })
-              }
-              className="rounded-xl border border-slate-200 px-3 py-2"
-            />
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Giảm tối đa (nếu %)
+              </label>
+              <input
+                type="number"
+                min={0}
+                placeholder="Không giới hạn"
+                value={vForm.maxDiscount}
+                onChange={(e) =>
+                  setVForm({ ...vForm, maxDiscount: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Ngày hết hạn *
+              </label>
+              <input
+                type="date"
+                required
+                value={vForm.expiresAt}
+                onChange={(e) =>
+                  setVForm({ ...vForm, expiresAt: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
           </div>
           {vMsg && (
             <div className="rounded-lg bg-teal-50 px-3 py-2 font-semibold text-teal-800">

@@ -10,6 +10,7 @@ export interface CatalogVariantDTO {
   color: string;
   size: string;
   dimensions: string;
+  imageUrl: string;
   packUnit: string;
   packSize: number;
   moq: number;

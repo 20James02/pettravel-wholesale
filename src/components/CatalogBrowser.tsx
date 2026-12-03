@@ -26,6 +26,7 @@ import type {
 } from "@/types/wholesale";
 import { useCartStore } from "@/store/cart-store";
 import {
+  cleanDimensionText,
   formatVnd,
   getEffectiveUnitPrice,
   normalizeOrderQuantity,
@@ -170,7 +171,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
         productName: product.name,
         variantName: variant.variantName,
         sku: variant.sku,
-        imageUrl: product.imageUrl,
+        imageUrl: variant.imageUrl || product.imageUrl,
         packUnit: variant.packUnit,
         packSize: variant.packSize,
         moq: variant.moq,
@@ -198,7 +199,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             productName: product.name,
             variantName: variant.variantName,
             sku: variant.sku,
-            imageUrl: product.imageUrl,
+            imageUrl: variant.imageUrl || product.imageUrl,
             packUnit: variant.packUnit,
             packSize: variant.packSize,
             moq: variant.moq,
@@ -226,16 +227,22 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
               <p className="text-xs font-bold text-amber-950 sm:text-sm">
                 {dict.catalog.guestBannerTitle}
               </p>
-              <p className="mt-0.5 text-[11px] text-amber-900 sm:text-xs">
-                {dict.catalog.guestBannerDemo}:{" "}
-                <code className="rounded bg-amber-100 px-1 font-mono font-semibold">
-                  daily@petshop.vn
-                </code>{" "}
-                /{" "}
-                <code className="rounded bg-amber-100 px-1 font-mono font-semibold">
-                  123456
-                </code>
-              </p>
+              {process.env.NODE_ENV !== "production" ? (
+                <p className="mt-0.5 text-[11px] text-amber-900 sm:text-xs">
+                  {dict.catalog.guestBannerDemo}:{" "}
+                  <code className="rounded bg-amber-100 px-1 font-mono font-semibold">
+                    0909123456
+                  </code>{" "}
+                  /{" "}
+                  <code className="rounded bg-amber-100 px-1 font-mono font-semibold">
+                    123456
+                  </code>
+                </p>
+              ) : (
+                <p className="mt-0.5 text-[11px] text-amber-900 sm:text-xs">
+                  Đăng nhập bằng SĐT đại lý hoặc liên hệ Zalo Admin để mở khóa toàn bộ bảng giá sỉ.
+                </p>
+              )}
             </div>
           </div>
           <Link
@@ -570,8 +577,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           aria-label={`Xem chi tiết ${product.name}`}
                         >
                           <img
-                            src={product.imageUrl}
-                            alt={product.name}
+                            src={activeVar.imageUrl || product.imageUrl}
+                            alt={`${product.name} - ${activeVar.variantName}`}
                             loading="lazy"
                             decoding="async"
                             className="h-20 w-20 rounded-xl border border-slate-200 bg-slate-50 object-cover"
@@ -612,9 +619,9 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           >
                             {product.name}
                           </button>
-                          {activeVar.dimensions && (
+                          {cleanDimensionText(activeVar.dimensions) && (
                             <div className="mt-0.5 truncate text-[11px] text-slate-600">
-                              KT: {activeVar.dimensions}
+                              KT: {cleanDimensionText(activeVar.dimensions)}
                             </div>
                           )}
                         </div>
@@ -805,8 +812,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     aria-label={`Xem ảnh ${product.name}`}
                                   >
                                     <img
-                                      src={product.imageUrl}
-                                      alt={product.name}
+                                      src={activeVar.imageUrl || product.imageUrl}
+                                      alt={`${product.name} - ${activeVar.variantName}`}
                                       loading="lazy"
                                       decoding="async"
                                       className="h-12 w-12 rounded-lg border border-slate-200 bg-slate-50 object-cover transition-transform hover:scale-105"
@@ -835,9 +842,9 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     >
                                       {product.name}
                                     </button>
-                                    {activeVar.dimensions && (
+                                    {cleanDimensionText(activeVar.dimensions) && (
                                       <div className="mt-0.5 text-[10px] text-slate-500">
-                                        KT: {activeVar.dimensions} · Tổng kho:{" "}
+                                        KT: {cleanDimensionText(activeVar.dimensions)} · Tổng kho:{" "}
                                         {product.totalStock}
                                       </div>
                                     )}
@@ -1082,8 +1089,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           className="relative aspect-[4/3] w-full overflow-hidden border-b border-slate-100 bg-slate-50"
                         >
                           <img
-                            src={product.imageUrl}
-                            alt={product.name}
+                            src={activeVar.imageUrl || product.imageUrl}
+                            alt={`${product.name} - ${activeVar.variantName}`}
                             loading="lazy"
                             decoding="async"
                             className="h-full w-full object-contain p-2 transition-transform duration-200 hover:scale-105"

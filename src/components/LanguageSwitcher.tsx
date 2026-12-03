@@ -32,9 +32,9 @@ export function LanguageSwitcher() {
         onClick={() => setOpen((o) => !o)}
         aria-label="Chọn ngôn ngữ"
         aria-expanded={open}
-        className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-800"
+        className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 px-2 text-xs font-bold text-slate-200 hover:border-teal-500 hover:text-white"
       >
-        <Globe className="h-3.5 w-3.5 text-teal-700" />
+        <Globe className="h-3.5 w-3.5 text-teal-400" />
         <span className="font-mono text-[11px]">{current.shortCode}</span>
         <ChevronDown className="h-3 w-3 text-slate-400" />
       </button>

@@ -24,11 +24,9 @@ interface PadRow {
   qty: string;
 }
 
-const SAMPLE_PASTE = `S01, 5
-MS01\t3
-D01-M 4
-D01-L, 4
-A02-SET, 2
+const SAMPLE_PASTE = `S01-HONG, 5
+S01-VANG\t3
+S02-XANHR 4
 H01, 10`;
 
 export default function QuickOrderPage() {
@@ -204,7 +202,7 @@ export default function QuickOrderPage() {
               rows={7}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder={`Ví dụ:\nRC-IN27-2KG, 10\nCC-SC71-TUNA\t48\nCT-TF-6L-ORIG 12`}
+              placeholder={`Ví dụ:\nS01-HONG, 5\nS02-XANHR\t3\nH01 10`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/15"
             />
           </div>
@@ -225,7 +223,7 @@ export default function QuickOrderPage() {
                       )
                     )
                   }
-                  placeholder="Nhập mã SKU (vd: RC-IN27-2KG)"
+                  placeholder="Nhập mã SKU (vd: S01-HONG, H01)"
                   className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
                 />
                 <input
@@ -345,14 +343,25 @@ export default function QuickOrderPage() {
                         #{r.inputLine}
                       </td>
                       <td className="px-3 py-3">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                          {r.variant?.sku || r.rawSku}
-                        </span>
-                        {r.variant && (
-                          <div className="mt-0.5 font-semibold text-slate-900">
-                            {r.variant.productName} — {r.variant.variantName}
+                        <div className="flex items-center gap-2.5">
+                          {r.variant?.imageUrl && (
+                            <img
+                              src={r.variant.imageUrl}
+                              alt={r.variant.variantName}
+                              className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
+                            />
+                          )}
+                          <div>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                              {r.variant?.sku || r.rawSku}
+                            </span>
+                            {r.variant && (
+                              <div className="mt-0.5 font-semibold text-slate-900">
+                                {r.variant.productName} — {r.variant.variantName}
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums text-slate-600">
                         {r.requestedQty}

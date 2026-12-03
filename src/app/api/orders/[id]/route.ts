@@ -43,7 +43,16 @@ export async function GET(
             invoiceEmail: true,
           },
         },
-        items: true,
+        items: {
+          include: {
+            variant: {
+              select: {
+                imageUrl: true,
+                product: { select: { imageUrl: true } },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -51,7 +60,19 @@ export async function GET(
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
-    return NextResponse.json({ order });
+    const normalizedOrder = {
+      ...order,
+      items: order.items.map((it) => ({
+        ...it,
+        imageUrl:
+          it.imageUrl ||
+          it.variant?.imageUrl ||
+          it.variant?.product?.imageUrl ||
+          "",
+      })),
+    };
+
+    return NextResponse.json({ order: normalizedOrder });
   } catch (err) {
     console.error("GET /api/orders/[id] error:", err);
     return NextResponse.json({ error: "Lỗi tải chi tiết đơn hàng" }, { status: 500 });

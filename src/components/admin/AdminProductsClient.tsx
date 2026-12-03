@@ -22,6 +22,7 @@ export interface AdminVariantItem {
   variantName: string;
   color: string;
   size: string;
+  imageUrl?: string;
   packUnit: string;
   moq: number;
   wholesalePrice: number;
@@ -83,6 +84,8 @@ export function AdminProductsClient({
   // Products state
   const [products, setProducts] = useState(initialProducts);
   const [prodSearch, setProdSearch] = useState("");
+  const [prodLimit, setProdLimit] = useState(50);
+  const [uploadingVarId, setUploadingVarId] = useState<string | null>(null);
   const [showCreateProd, setShowCreateProd] = useState(false);
   const [creatingProd, setCreatingProd] = useState(false);
   const [createMsg, setCreateMsg] = useState("");
@@ -144,6 +147,41 @@ export function AdminProductsClient({
     if (res.ok) {
       setSavedId(row.id);
       setTimeout(() => setSavedId(null), 1200);
+    }
+  };
+
+  const handleUploadVariantImage = async (
+    v: AdminVariantItem,
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    setUploadingVarId(v.id);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const upRes = await fetch("/api/admin/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const upData = await upRes.json();
+      if (!upRes.ok || !upData.url) {
+        setCreateMsg(upData.error || "Không thể tải ảnh phân loại lên R2");
+        return;
+      }
+      const patchRes = await fetch(`/api/admin/variants/${v.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: upData.url }),
+      });
+      if (patchRes.ok) {
+        setVariants((prev) =>
+          prev.map((x) => (x.id === v.id ? { ...x, imageUrl: upData.url } : x))
+        );
+        setSavedId(v.id);
+        setTimeout(() => setSavedId(null), 1200);
+      }
+    } finally {
+      setUploadingVarId(null);
     }
   };
 
@@ -384,14 +422,45 @@ export function AdminProductsClient({
                     return (
                       <tr key={v.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-2.5">
-                          <div className="font-mono text-[11px] font-bold text-teal-800">
-                            {v.sku}
-                          </div>
-                          <div className="font-semibold text-slate-900">
-                            {v.productName}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {v.color} · {v.size || v.variantName}
+                          <div className="flex items-center gap-2.5">
+                            <label
+                              title="Bấm để tải ảnh riêng cho phân loại này lên Cloudflare R2"
+                              className="group relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                            >
+                              {v.imageUrl ? (
+                                <img
+                                  src={v.imageUrl}
+                                  alt={v.variantName}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-[9px] text-slate-400">
+                                  R2
+                                </div>
+                              )}
+                              <span className="absolute inset-0 flex items-center justify-center bg-slate-900/60 text-[9px] font-bold text-white opacity-0 transition-opacity group-hover:opacity-100">
+                                {uploadingVarId === v.id ? "..." : "Đổi"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleUploadVariantImage(v, e.target.files?.[0])
+                                }
+                              />
+                            </label>
+                            <div className="min-w-0">
+                              <div className="font-mono text-[11px] font-bold text-teal-800">
+                                {v.sku}
+                              </div>
+                              <div className="font-semibold text-slate-900">
+                                {v.productName}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {v.color} · {v.size || v.variantName}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-right">
@@ -538,7 +607,10 @@ export function AdminProductsClient({
             <input
               type="search"
               value={prodSearch}
-              onChange={(e) => setProdSearch(e.target.value)}
+              onChange={(e) => {
+                setProdSearch(e.target.value);
+                setProdLimit(50);
+              }}
               placeholder="Tìm tên sản phẩm, mã SP, danh mục..."
               className="w-full max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs"
             />
@@ -642,7 +714,7 @@ export function AdminProductsClient({
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="divide-y divide-slate-100">
-              {filteredProducts.slice(0, 80).map((p) => (
+              {filteredProducts.slice(0, prodLimit).map((p) => (
                 <div
                   key={p.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
@@ -731,6 +803,17 @@ export function AdminProductsClient({
                 </div>
               ))}
             </div>
+            {prodLimit < filteredProducts.length && (
+              <div className="border-t border-slate-100 p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setProdLimit((n) => n + 50)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Xem thêm 50 sản phẩm ({prodLimit}/{filteredProducts.length})
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -13,6 +13,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { ROLE_LABELS, type UserRole } from "@/lib/rbac";
+import { formatDateTimeVN } from "@/lib/text";
 
 export interface AuditLogRow {
   id: string;
@@ -202,6 +203,7 @@ export function AdminSecurityClient({
               <option value="LOGIN_SUCCESS">LOGIN_SUCCESS</option>
               <option value="LOGIN_FAILED">LOGIN_FAILED</option>
               <option value="LOGIN_LOCKED">LOGIN_LOCKED</option>
+              <option value="LOGOUT">LOGOUT</option>
               <option value="FIRST_PASSWORD_CHANGED">FIRST_PASSWORD_CHANGED</option>
               <option value="PASSWORD_CHANGED">PASSWORD_CHANGED</option>
               <option value="ADMIN_CREATED_ACCOUNT">ADMIN_CREATED_ACCOUNT</option>
@@ -228,7 +230,7 @@ export function AdminSecurityClient({
                   {filteredLogs.map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50">
                       <td className="whitespace-nowrap px-4 py-2.5 text-[11px] text-slate-500">
-                        {new Date(l.createdAt).toLocaleString("vi-VN")}
+                        {formatDateTimeVN(l.createdAt)}
                       </td>
                       <td className="px-3 py-2.5">
                         <span
@@ -287,7 +289,7 @@ export function AdminSecurityClient({
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500">
                     {s.deviceLabel} · IP: {s.ipAddress || "—"} · Hoạt động:{" "}
-                    {new Date(s.lastActiveAt).toLocaleString("vi-VN")}
+                    {formatDateTimeVN(s.lastActiveAt)}
                   </div>
                 </div>
 

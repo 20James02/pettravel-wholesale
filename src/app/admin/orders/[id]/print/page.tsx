@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Printer, Package, Truck } from "lucide-react";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatVnd } from "@/lib/text";
 
 interface PrintOrder {
   id: string;
@@ -28,6 +28,7 @@ interface PrintOrder {
     sku: string;
     productName: string;
     variantName: string;
+    imageUrl?: string;
     packUnit: string;
     quantity: number;
     unitPrice: number;
@@ -129,7 +130,7 @@ export default function AdminOrderPrintPage({
               {order.orderCode}
             </div>
             <div className="text-[11px] text-slate-500">
-              Ngày lập: {new Date(order.createdAt).toLocaleString("vi-VN")}
+              Ngày lập: {formatDateTimeVN(order.createdAt)}
             </div>
           </div>
         </div>
@@ -180,6 +181,7 @@ export default function AdminOrderPrintPage({
           <thead>
             <tr className="border-y-2 border-slate-900 bg-slate-50 text-[11px] font-bold uppercase">
               <th className="py-2 pl-2">STT</th>
+              <th className="py-2">Ảnh</th>
               <th className="py-2">Mã SKU</th>
               <th className="py-2">Tên sản phẩm & Phân loại</th>
               <th className="py-2 text-right">SL</th>
@@ -197,6 +199,17 @@ export default function AdminOrderPrintPage({
             {order.items.map((it, idx) => (
               <tr key={it.id}>
                 <td className="py-2 pl-2">{idx + 1}</td>
+                <td className="py-2 pr-2">
+                  {it.imageUrl ? (
+                    <img
+                      src={it.imageUrl}
+                      alt={it.variantName || it.productName}
+                      className="h-10 w-10 rounded border border-slate-200 object-cover"
+                    />
+                  ) : (
+                    <div className="h-10 w-10 rounded border border-slate-200 bg-slate-50" />
+                  )}
+                </td>
                 <td className="py-2 font-mono font-bold">{it.sku}</td>
                 <td className="py-2">
                   <div className="font-semibold">{it.productName}</div>

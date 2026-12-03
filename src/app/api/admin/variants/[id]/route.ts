@@ -9,6 +9,7 @@ const updateVariantSchema = z.object({
   stockQty: z.number().int().min(0).optional(),
   moq: z.number().int().positive().optional(),
   packSize: z.number().int().positive().optional(),
+  imageUrl: z.string().max(500).optional(),
   stockStatus: z
     .enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK", "INCOMING"])
     .optional(),

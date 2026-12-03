@@ -176,6 +176,7 @@ model ProductVariant {
   color          String      @default("")
   size           String      @default("")
   dimensions     String      @default("")
+  imageUrl       String      @default("")
   packUnit       String      @default("Cái")
   packSize       Int         @default(1)
   moq            Int         @default(1)
@@ -248,6 +249,7 @@ model OrderItem {
   sku         String
   productName String
   variantName String
+  imageUrl    String          @default("")
   packUnit    String
   quantity    Int
   unitPrice   Int

@@ -27,6 +27,7 @@ interface EditableItem {
   sku: string;
   productName: string;
   variantName: string;
+  imageUrl: string;
   packUnit: string;
   quantity: number;
   unitPrice: number;
@@ -65,6 +66,7 @@ interface OrderPayload {
     sku: string;
     productName: string;
     variantName: string;
+    imageUrl?: string;
     packUnit: string;
     quantity: number;
     unitPrice: number;
@@ -120,6 +122,7 @@ export default function AdminEditOrderPage({
                 sku: it.sku,
                 productName: it.productName,
                 variantName: it.variantName,
+                imageUrl: it.imageUrl || "",
                 packUnit: it.packUnit,
                 quantity: it.quantity,
                 unitPrice: it.unitPrice,
@@ -179,6 +182,7 @@ export default function AdminEditOrderPage({
           sku: v.sku,
           productName: product.name,
           variantName: v.variantName,
+          imageUrl: v.imageUrl || product.imageUrl,
           packUnit: v.packUnit,
           quantity: 1,
           unitPrice: v.wholesalePrice ?? 0,
@@ -220,6 +224,7 @@ export default function AdminEditOrderPage({
             sku: i.sku,
             productName: i.productName,
             variantName: i.variantName,
+            imageUrl: i.imageUrl,
             packUnit: i.packUnit,
             quantity: Math.max(1, i.quantity),
             unitPrice: Math.max(0, i.unitPrice),
@@ -309,7 +314,7 @@ export default function AdminEditOrderPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
-            href="/admin"
+            href="/admin/orders"
             className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -498,30 +503,45 @@ export default function AdminEditOrderPage({
               {items.map((item) => (
                 <tr key={item.key}>
                   <td className="px-4 py-3">
-                    <div className="font-bold text-slate-900">
-                      <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
-                        {item.sku}
-                      </span>
-                      {item.productName}
+                    <div className="flex items-start gap-2.5">
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.variantName || item.productName}
+                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-mono text-[9px] text-slate-400">
+                          {item.sku.slice(0, 4)}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-900">
+                          <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                            {item.sku}
+                          </span>
+                          {item.productName}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {item.variantName}
+                        </div>
+                        <input
+                          type="text"
+                          value={item.note}
+                          onChange={(e) =>
+                            setItems((prev) =>
+                              prev.map((x) =>
+                                x.key === item.key
+                                  ? { ...x, note: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          placeholder="Ghi chú màu sắc / phân loại..."
+                          className="mt-1 w-full max-w-sm rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
+                        />
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {item.variantName}
-                    </div>
-                    <input
-                      type="text"
-                      value={item.note}
-                      onChange={(e) =>
-                        setItems((prev) =>
-                          prev.map((x) =>
-                            x.key === item.key
-                              ? { ...x, note: e.target.value }
-                              : x
-                          )
-                        )
-                      }
-                      placeholder="Ghi chú màu sắc / phân loại..."
-                      className="mt-1 w-full max-w-sm rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
-                    />
                   </td>
                   <td className="px-3 py-3 text-right">
                     <input

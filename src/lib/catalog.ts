@@ -58,6 +58,8 @@ export async function queryCatalog(
     score: number;
     catSort: number;
   }> = rawProducts.map((p) => {
+    const images = parseImagesJson(p.imagesJson, p.imageUrl);
+    const defaultImg = images[0] || p.imageUrl;
     const variants = p.variants.map((v) => ({
       id: v.id,
       sku: v.sku,
@@ -66,6 +68,7 @@ export async function queryCatalog(
       color: v.color,
       size: v.size,
       dimensions: v.dimensions,
+      imageUrl: v.imageUrl || defaultImg,
       packUnit: v.packUnit,
       packSize: v.packSize,
       moq: v.moq,
@@ -110,8 +113,6 @@ export async function queryCatalog(
       score = 1;
     }
 
-    const images = parseImagesJson(p.imagesJson, p.imageUrl);
-
     return {
       dto: {
         id: p.id,
@@ -119,7 +120,7 @@ export async function queryCatalog(
         name: p.name,
         slug: p.slug,
         description: p.description,
-        imageUrl: images[0] || p.imageUrl,
+        imageUrl: defaultImg,
         images,
         colors: p.colors,
         dimensions: p.dimensions,
