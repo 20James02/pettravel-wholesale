@@ -177,7 +177,7 @@ export function Header({
         </Link>
 
         {/* Instant Omni-Search */}
-        <div ref={containerRef} className="relative min-w-[160px] flex-1 lg:min-w-[280px] max-w-xl">
+        <div ref={containerRef} className="relative min-w-0 flex-1 lg:min-w-[280px] max-w-xl">
           <form onSubmit={handleSearchSubmit} className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
@@ -190,8 +190,8 @@ export function Header({
                 setShowDropdown(true);
               }}
               aria-label={dict.nav.searchPlaceholder}
-              placeholder="Tìm mã S01, tên SP (không dấu)..."
-              className="min-h-[38px] w-full rounded-xl border border-slate-700/80 bg-slate-900/90 py-1.5 pl-9 pr-9 text-xs text-slate-100 placeholder:text-slate-400 focus:border-teal-400 focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 sm:pr-14"
+              placeholder="Tìm mã S01, tên SP..."
+              className="min-h-[38px] w-full rounded-xl border border-slate-700/80 bg-slate-900/90 py-1.5 pl-9 pr-8 text-xs text-slate-100 placeholder:text-slate-400 focus:border-teal-400 focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 xl:pr-14"
             />
             {query ? (
               <button
@@ -207,7 +207,7 @@ export function Header({
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : (
-              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400 sm:inline-block">
+              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400 xl:inline-block">
                 Ctrl K
               </kbd>
             )}
