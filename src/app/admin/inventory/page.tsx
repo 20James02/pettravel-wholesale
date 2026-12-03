@@ -19,7 +19,12 @@ export default async function AdminInventoryPage() {
           },
         },
       },
-      orderBy: [{ stockQty: "asc" }, { sku: "asc" }],
+      orderBy: [
+        { product: { code: "asc" } },
+        { color: "asc" },
+        { size: "asc" },
+        { sku: "asc" },
+      ],
     }),
     prisma.category.findMany({
       orderBy: { sortOrder: "asc" },
@@ -35,6 +40,7 @@ export default async function AdminInventoryPage() {
         productId: v.productId,
         productCode: v.product.code,
         productName: v.product.name,
+        productImageUrl: v.product.imageUrl,
         categoryId: v.product.categoryId,
         categoryName: v.product.category.name,
         sku: v.sku,

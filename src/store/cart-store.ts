@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { CartItem } from "@/types/wholesale";
 import { getEffectiveUnitPrice, normalizeOrderQuantity } from "@/lib/text";
+import type { LiveStockMap } from "@/lib/inventory-sync";
 
 interface CartState {
   items: CartItem[];
@@ -15,6 +16,7 @@ interface CartState {
   addManyItems: (entries: Array<{ item: Omit<CartItem, "quantity">; qty: number }>) => void;
   updateQuantity: (variantId: string, qty: number) => void;
   updateNote: (variantId: string, note: string) => void;
+  syncLiveStock: (variantsMap: LiveStockMap) => void;
   removeItem: (variantId: string) => void;
   clearCart: () => void;
 }
@@ -94,6 +96,39 @@ export const useCartStore = create<CartState>()(
             i.variantId === variantId ? { ...i, note } : i
           ),
         })),
+
+      syncLiveStock: (variantsMap) =>
+        set((state) => {
+          if (!state.items.length || !variantsMap) return state;
+          let changed = false;
+          const nextItems = state.items.map((item) => {
+            const live = variantsMap[item.variantId];
+            if (!live) return item;
+            const nextPrice =
+              live.wholesalePrice !== undefined
+                ? live.wholesalePrice
+                : item.basePrice;
+            const nextQty =
+              live.stockQty > 0
+                ? Math.min(item.quantity, live.stockQty)
+                : item.quantity;
+            if (
+              live.stockQty === item.stockQty &&
+              nextPrice === item.basePrice &&
+              nextQty === item.quantity
+            ) {
+              return item;
+            }
+            changed = true;
+            return {
+              ...item,
+              stockQty: live.stockQty,
+              basePrice: nextPrice,
+              quantity: nextQty,
+            };
+          });
+          return changed ? { items: nextItems } : state;
+        }),
 
       removeItem: (variantId) =>
         set((state) => ({

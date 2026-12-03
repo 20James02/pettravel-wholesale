@@ -271,7 +271,7 @@ export async function PATCH(
       });
     });
 
-    revalidatePath("/");
+    revalidatePath("/", "layout");
     return NextResponse.json({ product: updated });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Không thể cập nhật sản phẩm";

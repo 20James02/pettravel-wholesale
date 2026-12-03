@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Save,
@@ -16,6 +16,10 @@ import {
   Edit3,
 } from "lucide-react";
 import { parseTierPrices } from "@/lib/text";
+import {
+  broadcastInventoryUpdate,
+  subscribeInventoryUpdates,
+} from "@/lib/inventory-sync";
 
 export interface AdminVariantItem {
   id: string;
@@ -75,7 +79,43 @@ export function AdminProductsClient({
   const [limit, setLimit] = useState(50);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(() => new Set());
+  const dirtyIdsRef = useRef(dirtyIds);
+  dirtyIdsRef.current = dirtyIds;
   const [bulkSaving, setBulkSaving] = useState(false);
+
+  // Real-time sync with /admin/inventory across tabs
+  useEffect(() => {
+    const applyLive = (map: Record<string, { stockQty: number; stockStatus: string; wholesalePrice?: number }>) => {
+      setVariants((prev) =>
+        prev.map((v) => {
+          if (dirtyIdsRef.current.has(v.id)) return v;
+          const live = map[v.id];
+          if (!live) return v;
+          return {
+            ...v,
+            stockQty: live.stockQty,
+            stockStatus: live.stockStatus,
+            wholesalePrice:
+              live.wholesalePrice !== undefined ? live.wholesalePrice : v.wholesalePrice,
+          };
+        })
+      );
+    };
+
+    const unsub = subscribeInventoryUpdates((liveMap) => {
+      if (liveMap) {
+        applyLive(liveMap);
+      } else {
+        fetch("/api/products/live-stock", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.variants) applyLive(d.variants);
+          })
+          .catch(() => {});
+      }
+    });
+    return unsub;
+  }, []);
 
   const markDirty = (id: string) => {
     setDirtyIds((prev) => {
@@ -162,6 +202,14 @@ export function AdminProductsClient({
         const next = new Set(prev);
         next.delete(row.id);
         return next;
+      });
+      broadcastInventoryUpdate({
+        [row.id]: {
+          stockQty: row.stockQty,
+          stockStatus: row.stockStatus,
+          wholesalePrice: row.wholesalePrice,
+          imageUrl: row.imageUrl,
+        },
       });
       setSavedId(row.id);
       setTimeout(() => setSavedId(null), 1200);

@@ -28,6 +28,7 @@ import {
 } from "@/lib/order-workflow";
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
+import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
 interface VoucherDTO {
   id: string;
@@ -92,6 +93,22 @@ function CheckoutContent() {
       .then((r) => (r.ok ? r.json() : { vouchers: [] }))
       .then((data) => setVouchers(data.vouchers || []))
       .catch(() => {});
+
+    // Sync cart stock & wholesale prices with live inventory
+    const pullStock = () => {
+      fetch("/api/products/live-stock", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.variants) useCartStore.getState().syncLiveStock(d.variants);
+        })
+        .catch(() => {});
+    };
+    pullStock();
+    const unsub = subscribeInventoryUpdates((variants) => {
+      if (variants) useCartStore.getState().syncLiveStock(variants);
+      else pullStock();
+    });
+    return unsub;
   }, []);
 
   // Compute preview voucher discount

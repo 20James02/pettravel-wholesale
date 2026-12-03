@@ -76,7 +76,7 @@ export async function PATCH(
       data,
     });
 
-    revalidatePath("/");
+    revalidatePath("/", "layout");
     return NextResponse.json({ variant: updated });
   } catch (err) {
     console.error("PATCH /api/admin/variants/[id] error:", err);
@@ -109,7 +109,7 @@ export async function DELETE(
       });
     }
 
-    revalidatePath("/");
+    revalidatePath("/", "layout");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/admin/variants/[id] error:", err);

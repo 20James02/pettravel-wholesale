@@ -33,6 +33,7 @@ import {
 } from "@/lib/text";
 import { QuickViewDrawer } from "@/components/QuickViewDrawer";
 import { useI18n } from "@/components/I18nProvider";
+import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
 interface CatalogBrowserProps {
   initialData: CatalogResponseDTO;
@@ -162,11 +163,23 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
         const data = await res.json();
         if (active && data?.variants) {
           setLiveStockMap(data.variants);
+          useCartStore.getState().syncLiveStock(data.variants);
         }
       } catch {
         // Silent retry on next interval
       }
     };
+
+    // Instant cross-tab sync when Admin updates inventory in another tab
+    const unsubBroadcast = subscribeInventoryUpdates((variants) => {
+      if (!active) return;
+      if (variants) {
+        setLiveStockMap((prev) => ({ ...prev, ...variants }));
+        useCartStore.getState().syncLiveStock(variants);
+      } else {
+        syncLiveStock();
+      }
+    });
 
     const interval = setInterval(syncLiveStock, 15_000);
     const onFocusOrVisible = () => {
@@ -179,6 +192,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
     return () => {
       active = false;
+      unsubBroadcast();
       clearInterval(interval);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
@@ -241,14 +255,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
       variant: CatalogVariantDTO;
       qty: number;
     }> = [];
-    for (const product of initialData.products) {
+    for (const product of liveProducts) {
       for (const variant of product.variants) {
         const qty = inlineQty[variant.id] || 0;
         if (qty > 0) entries.push({ product, variant, qty });
       }
     }
     return entries;
-  }, [initialData.products, inlineQty]);
+  }, [liveProducts, inlineQty]);
 
   const handleAddSingleVariant = (
     product: CatalogProductDTO,

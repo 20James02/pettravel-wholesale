@@ -17,6 +17,7 @@ import {
   Check,
 } from "lucide-react";
 import { normalizeVietnamese } from "@/lib/text";
+import { broadcastInventoryUpdate } from "@/lib/inventory-sync";
 
 export interface CategoryOption {
   id: string;
@@ -400,6 +401,7 @@ export function ProductEditorForm({
         return;
       }
 
+      broadcastInventoryUpdate();
       setSuccessMsg(
         mode === "create"
           ? "Đã tạo sản phẩm mới thành công!"

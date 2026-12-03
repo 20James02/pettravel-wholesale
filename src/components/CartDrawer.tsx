@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   X,
@@ -18,6 +18,7 @@ import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
+import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
 export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
   const { dict } = useI18n();
@@ -25,6 +26,27 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
   const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
     useCartStore();
   const [copiedQuote, setCopiedQuote] = useState(false);
+
+  // Sync live stock whenever CartDrawer opens or Admin updates inventory
+  useEffect(() => {
+    const pull = () => {
+      if (useCartStore.getState().items.length === 0) return;
+      fetch("/api/products/live-stock", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.variants) useCartStore.getState().syncLiveStock(d.variants);
+        })
+        .catch(() => {});
+    };
+
+    if (isOpen) pull();
+
+    const unsub = subscribeInventoryUpdates((variants) => {
+      if (variants) useCartStore.getState().syncLiveStock(variants);
+      else pull();
+    });
+    return unsub;
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
