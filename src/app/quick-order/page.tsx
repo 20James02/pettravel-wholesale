@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Zap,
@@ -13,10 +13,22 @@ import {
   XCircle,
   ShoppingCart,
   FileSpreadsheet,
+  Search,
 } from "lucide-react";
-import type { QuickLookupMatch } from "@/types/wholesale";
+import type { CatalogProductDTO, QuickLookupMatch } from "@/types/wholesale";
 import { useCartStore } from "@/store/cart-store";
-import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
+import { formatVnd, getEffectiveUnitPrice, normalizeVietnamese } from "@/lib/text";
+
+interface SkuOption {
+  sku: string;
+  productCode: string;
+  productName: string;
+  variantName: string;
+  imageUrl: string;
+  stockQty: number;
+  wholesalePrice: number | null;
+  searchHay: string;
+}
 
 interface PadRow {
   id: number;
@@ -42,6 +54,50 @@ export default function QuickOrderPage() {
   const [results, setResults] = useState<QuickLookupMatch[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [skuOptions, setSkuOptions] = useState<SkuOption[]>([]);
+  const [focusedRowId, setFocusedRowId] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetch("/api/products")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { products?: CatalogProductDTO[] } | null) => {
+        if (!data?.products) return;
+        const flat: SkuOption[] = [];
+        for (const p of data.products) {
+          for (const v of p.variants) {
+            flat.push({
+              sku: v.sku,
+              productCode: p.code,
+              productName: p.name,
+              variantName: v.variantName || `${v.color} · ${v.size}`,
+              imageUrl: v.imageUrl || p.imageUrl,
+              stockQty: v.stockQty,
+              wholesalePrice: v.wholesalePrice,
+              searchHay: normalizeVietnamese(
+                `${v.sku} ${p.code} ${p.name} ${v.color} ${v.size} ${v.variantName}`
+              ),
+            });
+          }
+        }
+        setSkuOptions(flat);
+      })
+      .catch(() => {});
+  }, []);
+
+  const getSuggestions = useMemo(() => {
+    return (query: string): SkuOption[] => {
+      const q = normalizeVietnamese(query.trim());
+      if (!q) return [];
+      const matches: SkuOption[] = [];
+      for (const opt of skuOptions) {
+        if (opt.searchHay.includes(q)) {
+          matches.push(opt);
+          if (matches.length >= 8) break;
+        }
+      }
+      return matches;
+    };
+  }, [skuOptions]);
 
   const parsePasteToLines = (raw: string) => {
     const lines: Array<{ sku: string; qty: number }> = [];
@@ -220,53 +276,129 @@ export default function QuickOrderPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {rows.map((row, idx) => (
-              <div key={row.id} className="flex items-center gap-2">
-                <span className="w-6 text-right text-xs font-semibold text-slate-400">
-                  {idx + 1}.
-                </span>
-                <input
-                  type="text"
-                  value={row.sku}
-                  onChange={(e) =>
-                    setRows((prev) =>
-                      prev.map((r) =>
-                        r.id === row.id ? { ...r, sku: e.target.value } : r
+            <p className="text-[11px] text-slate-500">
+              Gõ <strong>Mã SP</strong> (vd: S01), <strong>Tên sản phẩm</strong> (vd: balo), hoặc <strong>Màu sắc</strong> để chọn nhanh đúng mã SKU:
+            </p>
+            {rows.map((row, idx) => {
+              const suggestions =
+                focusedRowId === row.id ? getSuggestions(row.sku) : [];
+              return (
+                <div key={row.id} className="relative flex items-center gap-2">
+                  <span className="w-6 text-right text-xs font-semibold text-slate-400">
+                    {idx + 1}.
+                  </span>
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={row.sku}
+                      onFocus={() => setFocusedRowId(row.id)}
+                      onBlur={() =>
+                        setTimeout(() => {
+                          setFocusedRowId((cur) => (cur === row.id ? null : cur));
+                        }, 160)
+                      }
+                      onChange={(e) => {
+                        setFocusedRowId(row.id);
+                        setRows((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? { ...r, sku: e.target.value } : r
+                          )
+                        );
+                      }}
+                      placeholder="Nhập mã SP, tên mẫu, màu hoặc SKU (vd: S01, balo hồng)..."
+                      className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+                    />
+                    {suggestions.length > 0 && (
+                      <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                        {suggestions.map((opt) => (
+                          <button
+                            key={opt.sku}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setRows((prev) =>
+                                prev.map((r) =>
+                                  r.id === row.id ? { ...r, sku: opt.sku } : r
+                                )
+                              );
+                              setFocusedRowId(null);
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-teal-50"
+                          >
+                            <img
+                              src={opt.imageUrl}
+                              alt={opt.sku}
+                              className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800">
+                                  {opt.sku}
+                                </span>
+                                <span className="truncate font-bold text-slate-900">
+                                  {opt.productName}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">
+                                {opt.variantName} ·{" "}
+                                <span
+                                  className={
+                                    opt.stockQty > 0
+                                      ? "font-semibold text-emerald-700"
+                                      : "font-semibold text-rose-600"
+                                  }
+                                >
+                                  {opt.stockQty > 0
+                                    ? `Kho: ${opt.stockQty}`
+                                    : "Hết hàng"}
+                                </span>
+                                {opt.wholesalePrice !== null && (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    <strong className="text-teal-700">
+                                      {formatVnd(opt.wholesalePrice)}
+                                    </strong>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    value={row.qty}
+                    onChange={(e) =>
+                      setRows((prev) =>
+                        prev.map((r) =>
+                          r.id === row.id ? { ...r, qty: e.target.value } : r
+                        )
                       )
-                    )
-                  }
-                  placeholder="Nhập mã SKU (vd: S01-HONG, H01)"
-                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs uppercase text-slate-900 focus:border-teal-600 focus:outline-none"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={row.qty}
-                  onChange={(e) =>
-                    setRows((prev) =>
-                      prev.map((r) =>
-                        r.id === row.id ? { ...r, qty: e.target.value } : r
+                    }
+                    placeholder="SL"
+                    className="w-20 rounded-xl border border-slate-200 px-2.5 py-2 text-right text-xs font-bold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none sm:w-24"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRows((prev) =>
+                        prev.length > 1
+                          ? prev.filter((r) => r.id !== row.id)
+                          : prev
                       )
-                    )
-                  }
-                  placeholder="SL"
-                  className="w-24 rounded-xl border border-slate-200 px-3 py-2 text-right text-xs font-bold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRows((prev) =>
-                      prev.length > 1
-                        ? prev.filter((r) => r.id !== row.id)
-                        : prev
-                    )
-                  }
-                  className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
+                    }
+                    className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })}
 
             <button
               type="button"

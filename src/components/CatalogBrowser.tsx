@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   X,
   Lock,
+  Minus,
   Plus,
   Check,
   ShoppingCart,
@@ -57,7 +58,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { dict, tCategory } = useI18n();
-  const { items: cartItems, addItem, addManyItems, openCart } = useCartStore();
+  const { items: cartItems, addItem, addManyItems, updateQuantity, openCart } =
+    useCartStore();
   const cartQtyByVariant = useMemo(() => {
     const map = new Map<string, number>();
     for (const it of cartItems) {
@@ -835,42 +837,101 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                             <button
                               type="button"
                               onClick={() => setQuickViewProduct(product)}
-                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"
+                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
                             >
                               <Layers className="h-3.5 w-3.5" />
-                              Bảng kho
+                              Đặt đủ màu
                             </button>
                           )}
-                          {initialData.isAuthenticated && (
-                            <button
-                              type="button"
-                              disabled={outOfStock}
-                              onClick={() =>
-                                handleAddSingleVariant(
-                                  product,
-                                  activeVar,
-                                  activeVar.moq
-                                )
+                          {initialData.isAuthenticated &&
+                            (() => {
+                              const inCartQty =
+                                cartQtyByVariant.get(activeVar.id) || 0;
+                              if (inCartQty > 0 && !outOfStock) {
+                                return (
+                                  <div className="flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50/70 p-0.5">
+                                    <button
+                                      type="button"
+                                      aria-label="Giảm số lượng"
+                                      onClick={() =>
+                                        updateQuantity(
+                                          activeVar.id,
+                                          inCartQty - activeVar.packSize
+                                        )
+                                      }
+                                      className="flex h-9 w-8 items-center justify-center rounded-lg bg-white text-teal-800 shadow-2xs active:bg-slate-100"
+                                    >
+                                      <Minus className="h-3.5 w-3.5" />
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={activeVar.stockQty}
+                                      value={inCartQty}
+                                      onChange={(e) => {
+                                        const val = parseInt(
+                                          e.target.value || "0",
+                                          10
+                                        );
+                                        if (!Number.isNaN(val)) {
+                                          updateQuantity(
+                                            activeVar.id,
+                                            Math.min(activeVar.stockQty, Math.max(0, val))
+                                          );
+                                        }
+                                      }}
+                                      className="h-9 w-11 bg-transparent text-center text-sm font-bold tabular-nums text-teal-900 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      aria-label="Tăng số lượng"
+                                      onClick={() =>
+                                        updateQuantity(
+                                          activeVar.id,
+                                          Math.min(
+                                            activeVar.stockQty,
+                                            inCartQty + activeVar.packSize
+                                          )
+                                        )
+                                      }
+                                      className="flex h-9 w-8 items-center justify-center rounded-lg bg-teal-700 text-white active:bg-teal-800"
+                                    >
+                                      <Plus className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                );
                               }
-                              className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl px-4 text-xs font-bold text-white transition-colors disabled:bg-slate-300 ${
-                                isJustAdded
-                                  ? "bg-emerald-600"
-                                  : "bg-teal-700 active:bg-teal-800"
-                              }`}
-                            >
-                              {isJustAdded ? (
-                                <>
-                                  <Check className="h-4 w-4" /> Đã thêm
-                                </>
-                              ) : outOfStock ? (
-                                "Tạm hết"
-                              ) : (
-                                <>
-                                  <Plus className="h-4 w-4" /> Thêm
-                                </>
-                              )}
-                            </button>
-                          )}
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={outOfStock}
+                                  onClick={() =>
+                                    handleAddSingleVariant(
+                                      product,
+                                      activeVar,
+                                      activeVar.moq
+                                    )
+                                  }
+                                  className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl px-4 text-xs font-bold text-white transition-colors disabled:bg-slate-300 ${
+                                    isJustAdded
+                                      ? "bg-emerald-600"
+                                      : "bg-teal-700 active:bg-teal-800"
+                                  }`}
+                                >
+                                  {isJustAdded ? (
+                                    <>
+                                      <Check className="h-4 w-4" /> Đã thêm
+                                    </>
+                                  ) : outOfStock ? (
+                                    "Tạm hết"
+                                  ) : (
+                                    <>
+                                      <Plus className="h-4 w-4" /> Thêm
+                                    </>
+                                  )}
+                                </button>
+                              );
+                            })()}
                         </div>
                       </div>
                     </article>

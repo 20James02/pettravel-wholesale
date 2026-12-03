@@ -315,6 +315,48 @@ export function QuickViewDrawer({
               </div>
             )}
 
+            {/* Quick-Fill "All Colors" Strip for Wholesale Speed */}
+            {isAuthenticated && displayedVariants.length > 1 && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2">
+                <span className="text-[11px] font-bold text-teal-900">
+                  Đặt nhanh đủ phân loại ({displayedVariants.filter((v) => v.stockQty > 0).length} sẵn kho):
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[1, 2, 5, 10].map((step) => (
+                    <button
+                      key={step}
+                      type="button"
+                      onClick={() => {
+                        setQuantities((prev) => {
+                          const next = { ...prev };
+                          for (const v of displayedVariants) {
+                            if (v.stockQty <= 0) continue;
+                            next[v.id] = Math.min(
+                              v.stockQty,
+                              (next[v.id] || 0) + step
+                            );
+                          }
+                          return next;
+                        });
+                      }}
+                      className="min-h-[30px] rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 shadow-2xs transition-colors hover:bg-teal-700 hover:text-white active:scale-95"
+                    >
+                      Mỗi loại +{step}
+                    </button>
+                  ))}
+                  {selectedEntries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setQuantities({})}
+                      className="min-h-[30px] rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      Xóa SL
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Mobile Variant Cards */}
             <div className="space-y-2 md:hidden">
               {displayedVariants.map((v) => {
