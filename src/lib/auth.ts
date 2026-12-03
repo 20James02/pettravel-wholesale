@@ -1,7 +1,13 @@
 import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateSessionToken, hashToken } from "@/lib/security";
-import { normalizeRole, type UserRole } from "@/lib/rbac";
+import {
+  hasPermission,
+  normalizeRole,
+  type AdminPermission,
+  type UserRole,
+} from "@/lib/rbac";
 
 export const SESSION_COOKIE = "ptw_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -213,4 +219,63 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     status: "ACTIVE",
     mustChangePassword: Boolean(user.mustChangePassword),
   };
+}
+
+/**
+ * Centralized guard for authenticated customer/staff APIs.
+ * Rejects unauthenticated users (401) AND users who have not yet completed
+ * their mandatory first-login password change (403).
+ */
+export async function requireActiveUser(): Promise<
+  { user: SessionUser; response?: never } | { user?: never; response: NextResponse }
+> {
+  const user = await getSessionUser();
+  if (!user) {
+    return {
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  if (user.mustChangePassword) {
+    return {
+      response: NextResponse.json(
+        { error: "Vui lòng đổi mật khẩu lần đầu trước khi sử dụng tính năng này" },
+        { status: 403 }
+      ),
+    };
+  }
+  return { user };
+}
+
+/**
+ * Centralized guard for Admin Portal APIs.
+ * Enforces authentication, completed password change, and granular RBAC permission.
+ */
+export async function requireAdminPermission(
+  permission: AdminPermission
+): Promise<
+  { user: SessionUser; response?: never } | { user?: never; response: NextResponse }
+> {
+  const user = await getSessionUser();
+  if (!user) {
+    return {
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  if (user.mustChangePassword) {
+    return {
+      response: NextResponse.json(
+        { error: "Vui lòng đổi mật khẩu lần đầu trước khi truy cập trang quản trị" },
+        { status: 403 }
+      ),
+    };
+  }
+  if (!hasPermission(user.role, permission)) {
+    return {
+      response: NextResponse.json(
+        { error: "Bạn không có quyền thực hiện thao tác này" },
+        { status: 403 }
+      ),
+    };
+  }
+  return { user };
 }

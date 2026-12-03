@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireAdminPermission } from "@/lib/auth";
 import {
   generateTempPassword,
   getClientMeta,
@@ -32,10 +32,8 @@ const createCustomerSchema = z.object({
 });
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user || user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("customers:manage");
+  if (auth.response) return auth.response;
 
   const customers = await prisma.user.findMany({
     where: { role: "CUSTOMER" },
@@ -60,6 +58,7 @@ export async function GET() {
       _count: { select: { orders: true } },
     },
     orderBy: { createdAt: "desc" },
+    take: 500,
   });
 
   return NextResponse.json({ customers });
@@ -69,10 +68,9 @@ export async function POST(request: Request) {
   const { ipAddress, userAgent } = getClientMeta(request);
 
   try {
-    const admin = await getSessionUser();
-    if (!admin || admin.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const auth = await requireAdminPermission("customers:manage");
+    if (auth.response) return auth.response;
+    const admin = auth.user;
 
     const body = await request.json();
     const parsed = createCustomerSchema.safeParse(body);

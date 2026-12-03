@@ -1,13 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser, revokeAllUserSessions } from "@/lib/auth";
+import {
+  createSession,
+  requireActiveUser,
+  revokeAllUserSessions,
+} from "@/lib/auth";
 import {
   getClientMeta,
   hashPassword,
   strongPasswordSchema,
   verifyPassword,
 } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { recordAuditLog } from "@/lib/audit";
 
 const changePasswordSchema = z
@@ -22,12 +27,23 @@ const changePasswordSchema = z
   });
 
 export async function POST(request: Request) {
-  const { ipAddress, userAgent } = getClientMeta(request);
+  const { ipAddress, userAgent, deviceLabel } = getClientMeta(request);
 
   try {
-    const sessionUser = await getSessionUser();
-    if (!sessionUser) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const sessionUser = auth.user;
+
+    const rl = checkRateLimit(
+      `change-pw:${sessionUser.id}`,
+      5,
+      15 * 60 * 1000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Bạn thao tác quá nhiều lần, vui lòng thử lại sau 15 phút" },
+        { status: 429 }
+      );
     }
 
     const body = await request.json();
@@ -83,10 +99,16 @@ export async function POST(request: Request) {
       },
     });
 
-    const revokedOtherSessions = await revokeAllUserSessions(
-      dbUser.id,
-      sessionUser.sessionId
-    );
+    // Rotate session token: revoke ALL sessions (including current) and issue a fresh token
+    const revokedSessions = await revokeAllUserSessions(dbUser.id);
+    await createSession({
+      userId: dbUser.id,
+      ipAddress,
+      userAgent,
+      deviceLabel,
+    });
+
+    const revokedOtherSessions = Math.max(0, revokedSessions - 1);
 
     await recordAuditLog({
       actorUserId: dbUser.id,
@@ -94,7 +116,7 @@ export async function POST(request: Request) {
       action: "PASSWORD_CHANGED",
       ipAddress,
       userAgent,
-      metadata: { revokedOtherSessions },
+      metadata: { revokedOtherSessions, sessionRotated: true },
     });
 
     return NextResponse.json({

@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser, revokeAllUserSessions } from "@/lib/auth";
+import { requireActiveUser, revokeAllUserSessions } from "@/lib/auth";
 import { getClientMeta } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireActiveUser();
+  if (auth.response) return auth.response;
+  const user = auth.user;
 
   const now = new Date();
   const sessions = await prisma.userSession.findMany({
@@ -37,10 +36,9 @@ export async function GET() {
 }
 
 export async function DELETE(request: Request) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireActiveUser();
+  if (auth.response) return auth.response;
+  const user = auth.user;
 
   const { ipAddress, userAgent } = getClientMeta(request);
   const count = await revokeAllUserSessions(user.id, user.sessionId);

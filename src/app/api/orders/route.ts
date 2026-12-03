@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { canAccessWholesale, getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { generateOrderCode } from "@/lib/security";
 import {
   getEffectiveUnitPrice,
   normalizeOrderQuantity,
@@ -12,6 +15,13 @@ import {
   type PaymentMethod,
   type TimelineEvent,
 } from "@/lib/order-workflow";
+
+class OutOfStockError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OutOfStockError";
+  }
+}
 
 const createOrderSchema = z.object({
   shippingMethod: z.enum(["DELIVERY", "BUS_CARGO"]).default("DELIVERY"),
@@ -26,22 +36,22 @@ const createOrderSchema = z.object({
     .array(
       z.object({
         variantId: z.string().min(1),
-        quantity: z.number().int().positive(),
+        quantity: z.number().int().positive().max(100_000),
         note: z.string().max(200).optional().default(""),
       })
     )
-    .min(1),
+    .min(1)
+    .max(100),
 });
 
 export async function GET() {
   try {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const orders = await prisma.order.findMany({
-      where: user.role === "ADMIN" ? undefined : { userId: user.id },
+      where: hasPermission(user.role, "orders:view") ? undefined : { userId: user.id },
       include: {
         user: {
           select: { id: true, fullName: true, shopName: true, phone: true, email: true },
@@ -61,17 +71,15 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const user = await getSessionUser();
-    if (!user) {
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
+
+    const rl = checkRateLimit(`create-order:${user.id}`, 10, 5 * 60 * 1000);
+    if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Vui lòng đăng nhập để đặt hàng" },
-        { status: 401 }
-      );
-    }
-    if (!canAccessWholesale(user)) {
-      return NextResponse.json(
-        { error: "Vui lòng đổi mật khẩu lần đầu trước khi đặt hàng" },
-        { status: 403 }
+        { error: "Bạn đang đặt đơn quá nhanh, vui lòng thử lại sau vài phút" },
+        { status: 429 }
       );
     }
 
@@ -84,6 +92,26 @@ export async function POST(request: Request) {
       );
     }
 
+    // Deduplicate & aggregate quantities per variantId to prevent duplicate-SKU stock bypass
+    const aggregatedMap = new Map<string, { variantId: string; quantity: number; notes: string[] }>();
+    for (const rawItem of parsed.data.items) {
+      const existing = aggregatedMap.get(rawItem.variantId);
+      const cleanNote = rawItem.note.trim();
+      if (existing) {
+        existing.quantity += rawItem.quantity;
+        if (cleanNote && !existing.notes.includes(cleanNote)) {
+          existing.notes.push(cleanNote);
+        }
+      } else {
+        aggregatedMap.set(rawItem.variantId, {
+          variantId: rawItem.variantId,
+          quantity: rawItem.quantity,
+          notes: cleanNote ? [cleanNote] : [],
+        });
+      }
+    }
+    const aggregatedItems = Array.from(aggregatedMap.values());
+
     const priorOrders = await prisma.order.count({
       where: { userId: user.id, status: { not: "CANCELLED" } },
     });
@@ -95,7 +123,7 @@ export async function POST(request: Request) {
         ? "DEPOSIT_300K"
         : parsed.data.paymentMethod;
 
-    const variantIds = parsed.data.items.map((i) => i.variantId);
+    const variantIds = aggregatedItems.map((i) => i.variantId);
     const dbVariants = await prisma.productVariant.findMany({
       where: { id: { in: variantIds }, isActive: true },
       include: { product: true },
@@ -116,7 +144,7 @@ export async function POST(request: Request) {
       note: string;
     }> = [];
 
-    for (const reqItem of parsed.data.items) {
+    for (const reqItem of aggregatedItems) {
       const v = variantMap.get(reqItem.variantId);
       if (!v) {
         return NextResponse.json(
@@ -149,7 +177,7 @@ export async function POST(request: Request) {
         quantity: qty,
         unitPrice,
         lineTotal,
-        note: reqItem.note || "",
+        note: reqItem.notes.join("; ").slice(0, 200),
       });
     }
 
@@ -169,12 +197,13 @@ export async function POST(request: Request) {
         subtotal >= voucher.minOrderValue
       ) {
         if (voucher.discountType === "PERCENT") {
-          const pctDiscount = Math.round((subtotal * voucher.discountValue) / 100);
+          const safePct = Math.min(100, Math.max(0, voucher.discountValue));
+          const pctDiscount = Math.round((subtotal * safePct) / 100);
           discountAmount = voucher.maxDiscount
             ? Math.min(pctDiscount, voucher.maxDiscount)
             : pctDiscount;
         } else {
-          discountAmount = Math.min(subtotal, voucher.discountValue);
+          discountAmount = Math.min(subtotal, Math.max(0, voucher.discountValue));
         }
       }
     }
@@ -191,12 +220,7 @@ export async function POST(request: Request) {
     const zaloPhone = parsed.data.zaloPhone.trim() || parsed.data.shippingPhone.trim();
 
     const now = new Date();
-    const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}${String(now.getDate()).padStart(2, "0")}`;
-    const randPart = String(Math.floor(100 + Math.random() * 900));
-    const orderCode = `PTW-${datePart}-${randPart}`;
+    const orderCode = generateOrderCode(now);
 
     const initialTimeline: TimelineEvent[] = [
       {
@@ -211,23 +235,41 @@ export async function POST(request: Request) {
     ];
 
     const createdOrder = await prisma.$transaction(async (tx) => {
+      // Atomic conditional stock decrement prevents TOCTOU race conditions & negative stock
       for (const item of orderItemsData) {
-        const updated = await tx.productVariant.update({
-          where: { id: item.variantId },
+        const decremented = await tx.productVariant.updateMany({
+          where: {
+            id: item.variantId,
+            isActive: true,
+            stockQty: { gte: item.quantity },
+          },
           data: {
             stockQty: { decrement: item.quantity },
           },
         });
-        if (updated.stockQty <= 0) {
-          await tx.productVariant.update({
-            where: { id: item.variantId },
-            data: { stockStatus: "OUT_OF_STOCK" },
-          });
-        } else if (updated.stockQty < 10) {
-          await tx.productVariant.update({
-            where: { id: item.variantId },
-            data: { stockStatus: "LOW_STOCK" },
-          });
+        if (decremented.count === 0) {
+          throw new OutOfStockError(
+            `SKU ${item.sku} không đủ tồn kho tại thời điểm chốt đơn (vui lòng tải lại giỏ hàng)`
+          );
+        }
+
+        const current = await tx.productVariant.findUnique({
+          where: { id: item.variantId },
+          select: { stockQty: true },
+        });
+        if (current) {
+          const nextStatus =
+            current.stockQty <= 0
+              ? "OUT_OF_STOCK"
+              : current.stockQty < 10
+                ? "LOW_STOCK"
+                : undefined;
+          if (nextStatus) {
+            await tx.productVariant.update({
+              where: { id: item.variantId },
+              data: { stockStatus: nextStatus },
+            });
+          }
         }
       }
 
@@ -275,6 +317,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ order: createdOrder }, { status: 201 });
   } catch (err) {
+    if (err instanceof OutOfStockError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     console.error("POST /api/orders error:", err);
     return NextResponse.json({ error: "Không thể tạo đơn hàng" }, { status: 500 });
   }

@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
+
+class OrderStateConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OrderStateConflictError";
+  }
+}
 
 const customerActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -20,10 +28,9 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id } = await context.params;
     const order = await prisma.order.findUnique({
@@ -56,7 +63,10 @@ export async function GET(
       },
     });
 
-    if (!order || (order.userId !== user.id && user.role !== "ADMIN")) {
+    if (
+      !order ||
+      (order.userId !== user.id && !hasPermission(user.role, "orders:view"))
+    ) {
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
@@ -84,10 +94,9 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id } = await context.params;
     const body = await request.json();
@@ -101,7 +110,10 @@ export async function PATCH(
       include: { items: true },
     });
 
-    if (!order || (order.userId !== user.id && user.role !== "ADMIN")) {
+    if (
+      !order ||
+      (order.userId !== user.id && !hasPermission(user.role, "orders:edit"))
+    ) {
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
@@ -111,6 +123,12 @@ export async function PATCH(
       if (order.status === "CANCELLED") {
         return NextResponse.json(
           { error: "Đơn hàng đã hủy không thể xác nhận chuyển khoản" },
+          { status: 400 }
+        );
+      }
+      if (order.paymentStatus === "PAID") {
+        return NextResponse.json(
+          { error: "Đơn hàng đã được xác nhận thanh toán trước đó" },
           { status: 400 }
         );
       }
@@ -141,7 +159,7 @@ export async function PATCH(
       return NextResponse.json({ order: updated });
     }
 
-    // CANCEL order (only when PENDING) + restore stock
+    // CANCEL order (only when PENDING) + atomic status transition BEFORE restoring stock
     if (order.status !== "PENDING") {
       return NextResponse.json(
         { error: "Chỉ có thể tự hủy đơn khi đơn đang ở trạng thái Chờ xác nhận" },
@@ -161,6 +179,20 @@ export async function PATCH(
     ];
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Atomically claim PENDING -> CANCELLED first to prevent double stock restoration
+      const transition = await tx.order.updateMany({
+        where: { id, status: "PENDING" },
+        data: {
+          status: "CANCELLED",
+          timelineJson: JSON.stringify(cancelTimeline),
+        },
+      });
+      if (transition.count !== 1) {
+        throw new OrderStateConflictError(
+          "Đơn hàng đã thay đổi trạng thái hoặc đã được hủy trước đó"
+        );
+      }
+
       for (const item of order.items) {
         if (!item.variantId) continue;
         const v = await tx.productVariant.update({
@@ -175,18 +207,17 @@ export async function PATCH(
         });
       }
 
-      return tx.order.update({
+      return tx.order.findUniqueOrThrow({
         where: { id },
-        data: {
-          status: "CANCELLED",
-          timelineJson: JSON.stringify(cancelTimeline),
-        },
         include: { items: true },
       });
     });
 
     return NextResponse.json({ order: updated });
   } catch (err) {
+    if (err instanceof OrderStateConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     console.error("PATCH /api/orders/[id] error:", err);
     return NextResponse.json({ error: "Không thể cập nhật đơn hàng" }, { status: 500 });
   }

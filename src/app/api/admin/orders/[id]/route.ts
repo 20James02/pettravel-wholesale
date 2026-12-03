@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { getClientMeta } from "@/lib/security";
+import { requireAdminPermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
+import { getClientMeta, isSafeMediaUrl } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 import {
   ORDER_STATUS_META,
@@ -52,16 +53,35 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await getSessionUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const auth = await requireAdminPermission("orders:edit");
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id } = await context.params;
     const body = await request.json();
     const parsed = updateOrderSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Dữ liệu cập nhật không hợp lệ" }, { status: 400 });
+    }
+
+    if (
+      parsed.data.paymentStatus !== undefined &&
+      !hasPermission(user.role, "orders:confirm_payment")
+    ) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền xác nhận/thay đổi trạng thái thanh toán" },
+        { status: 403 }
+      );
+    }
+
+    if (
+      parsed.data.items &&
+      parsed.data.items.some((it) => it.imageUrl && !isSafeMediaUrl(it.imageUrl))
+    ) {
+      return NextResponse.json(
+        { error: "Đường dẫn ảnh sản phẩm trong đơn không hợp lệ" },
+        { status: 400 }
+      );
     }
 
     const existing = await prisma.order.findUnique({

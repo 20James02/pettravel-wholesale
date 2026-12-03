@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
+import { sanitizeFileName } from "@/lib/security";
 import { readInvoicePdf } from "@/lib/invoice-storage";
 
 export async function GET(
@@ -9,10 +10,9 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id } = await context.params;
     const order = await prisma.order.findUnique({
@@ -59,7 +59,9 @@ export async function GET(
     }
 
     const isDownload = request.nextUrl.searchParams.get("download") === "1";
-    const fileName = order.invoiceFileName || `HoaDon-${order.orderCode}.pdf`;
+    const fileName = sanitizeFileName(
+      order.invoiceFileName || `HoaDon-${order.orderCode}.pdf`
+    );
 
     return new NextResponse(new Uint8Array(fileBuffer), {
       status: 200,

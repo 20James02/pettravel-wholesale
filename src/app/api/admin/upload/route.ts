@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_IMAGE_BYTES,
   detectImageType,
@@ -9,9 +9,15 @@ import {
 
 export async function POST(request: Request) {
   try {
-    const user = await getSessionUser();
-    if (!user || !hasPermission(user.role, "products:manage")) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const auth = await requireAdminPermission("products:manage");
+    if (auth.response) return auth.response;
+
+    const rl = checkRateLimit(`admin-upload:${auth.user.id}`, 30, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Tải ảnh quá nhanh, vui lòng thử lại sau ít phút" },
+        { status: 429 }
+      );
     }
 
     const formData = await request.formData();

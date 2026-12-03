@@ -40,12 +40,14 @@ export function QuickViewDrawer({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedVariantImg, setSelectedVariantImg] = useState<string | null>(null);
+  const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const [selectedSizeFilter, setSelectedSizeFilter] = useState<string>("ALL");
   const [addedFeedback, setAddedFeedback] = useState(false);
 
   useEffect(() => {
     setActiveImageIdx(0);
     setSelectedVariantImg(null);
+    setSelectedColor(null);
     setQuantities({});
     setSelectedSizeFilter("ALL");
   }, [product?.id]);
@@ -196,6 +198,7 @@ export function QuickViewDrawer({
                       type="button"
                       onClick={() => {
                         setSelectedVariantImg(null);
+                        setSelectedColor(null);
                         setActiveImageIdx(idx);
                       }}
                       className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition-all sm:h-12 sm:w-12 ${
@@ -236,21 +239,20 @@ export function QuickViewDrawer({
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {uniqueColors.map((c) => {
                       const matchVar = product.variants.find((v) => v.color === c);
-                      const isActive =
-                        selectedVariantImg &&
-                        matchVar?.imageUrl === selectedVariantImg;
+                      const isActive = selectedColor === c;
                       return (
                         <button
                           key={c}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setSelectedColor(c);
                             setSelectedVariantImg(
                               matchVar?.imageUrl || product.imageUrl
-                            )
-                          }
+                            );
+                          }}
                           className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                             isActive
-                              ? "border-teal-600 bg-teal-600 text-white"
+                              ? "border-slate-900 bg-slate-900 text-white shadow-xs"
                               : "border-slate-200 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-700"
                           }`}
                         >
@@ -470,16 +472,42 @@ export function QuickViewDrawer({
                         }
                       >
                         <td className="px-3.5 py-2.5">
-                          <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
-                            {v.color || "Mặc định"}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedColor(v.color || null);
+                              setSelectedVariantImg(
+                                v.imageUrl || product.imageUrl
+                              );
+                            }}
+                            className="flex items-center gap-2 text-left group"
+                            title="Bấm xem ảnh phân loại này"
+                          >
+                            <img
+                              src={v.imageUrl || product.imageUrl}
+                              alt={v.variantName}
+                              className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover transition-transform group-hover:scale-105"
+                            />
+                            <span
+                              className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold transition-colors ${
+                                selectedColor === v.color
+                                  ? "bg-slate-900 text-white"
+                                  : "bg-slate-100 text-slate-800 group-hover:bg-teal-50 group-hover:text-teal-800"
+                              }`}
+                            >
+                              {v.color || "Mặc định"}
+                            </span>
+                          </button>
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-slate-900">
                             {v.size || v.variantName}
                           </div>
                           <div className="font-mono text-[10px] text-slate-500">
-                            {v.sku} {v.dimensions ? `· ${v.dimensions}` : ""}
+                            {v.sku}{" "}
+                            {cleanDimensionText(v.dimensions)
+                              ? `· ${cleanDimensionText(v.dimensions)}`
+                              : ""}
                           </div>
                         </td>
                         <td className="px-3 py-2.5">

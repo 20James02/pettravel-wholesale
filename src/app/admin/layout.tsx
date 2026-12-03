@@ -12,7 +12,7 @@ export default async function AdminLayout({
   children: React.ReactNode;
 }) {
   const user = await getSessionUser();
-  if (!user || !isAdminPortalRole(user.role)) {
+  if (!user || user.mustChangePassword || !isAdminPortalRole(user.role)) {
     redirect("/login?next=/admin");
   }
 

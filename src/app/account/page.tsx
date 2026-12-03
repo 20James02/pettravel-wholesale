@@ -14,7 +14,7 @@ export default async function AccountPage() {
     getSessionUser(),
     getServerLocale(),
   ]);
-  if (!user) {
+  if (!user || user.mustChangePassword) {
     redirect("/login");
   }
 

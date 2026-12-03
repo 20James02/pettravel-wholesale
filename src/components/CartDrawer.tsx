@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   X,
@@ -10,6 +11,8 @@ import {
   Sparkles,
   Minus,
   Plus,
+  Copy,
+  Check,
 } from "lucide-react";
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
@@ -19,6 +22,7 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
   const { dict } = useI18n();
   const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
     useCartStore();
+  const [copiedQuote, setCopiedQuote] = useState(false);
 
   if (!isOpen) return null;
 
@@ -27,6 +31,22 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
     100,
     Math.round((summary.subtotal / summary.freeshipThreshold) * 100)
   );
+
+  const handleCopyZaloQuote = () => {
+    const lines = items.map((it, idx) => {
+      const unit = getEffectiveUnitPrice(it.basePrice, it.tierPrices, it.quantity);
+      return `${idx + 1}. [${it.sku}] ${it.productName} (${it.variantName}) x ${it.quantity} ${it.packUnit} = ${formatVnd(unit * it.quantity)}`;
+    });
+    const text = [
+      `BÁO GIÁ ĐƠN SỈ PT.PET (${summary.skuCount} SKU · ${summary.totalUnits} SP):`,
+      ...lines,
+      `Tạm tính: ${formatVnd(summary.subtotal)}`,
+      `(Phí ship xác nhận theo thực tế qua Zalo)`,
+    ].join("\n");
+    navigator.clipboard.writeText(text);
+    setCopiedQuote(true);
+    setTimeout(() => setCopiedQuote(false), 2000);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -220,6 +240,29 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
                         </div>
                       </div>
                     </div>
+
+                    {(() => {
+                      const nextTier = [...item.tierPrices]
+                        .sort((a, b) => a.minQty - b.minQty)
+                        .find((t) => t.minQty > item.quantity && t.price < effectivePrice);
+                      if (!nextTier) return null;
+                      const diff = nextTier.minQty - item.quantity;
+                      return (
+                        <div className="mt-1.5 flex items-center justify-between rounded-md bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-900">
+                          <span>
+                            Thêm <strong>+{diff}</strong> nữa giảm còn{" "}
+                            <strong>{formatVnd(nextTier.price)}</strong>/{item.packUnit}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.variantId, nextTier.minQty)}
+                            className="ml-2 shrink-0 rounded bg-amber-200/80 px-1.5 py-0.5 font-bold text-amber-950 hover:bg-amber-300"
+                          >
+                            +{diff}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );
@@ -263,14 +306,33 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
             </div>
 
             {isAuthenticated ? (
-              <Link
-                href="/checkout"
-                onClick={closeCart}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
-              >
-                {dict.cart.checkoutCta}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+              <div className="mt-4 space-y-2">
+                <Link
+                  href="/checkout"
+                  onClick={closeCart}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
+                >
+                  {dict.cart.checkoutCta}
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleCopyZaloQuote}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                >
+                  {copiedQuote ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      Đã copy báo giá để gửi Zalo!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-teal-700" />
+                      Copy báo giá gửi Zalo
+                    </>
+                  )}
+                </button>
+              </div>
             ) : (
               <Link
                 href="/login"

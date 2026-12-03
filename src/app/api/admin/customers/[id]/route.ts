@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser, revokeAllUserSessions } from "@/lib/auth";
+import { requireAdminPermission, revokeAllUserSessions } from "@/lib/auth";
 import {
   generateTempPassword,
   getClientMeta,
@@ -34,10 +34,9 @@ export async function PATCH(
   const { ipAddress, userAgent } = getClientMeta(request);
 
   try {
-    const admin = await getSessionUser();
-    if (!admin || admin.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const auth = await requireAdminPermission("customers:manage");
+    if (auth.response) return auth.response;
+    const admin = auth.user;
 
     const { id } = await context.params;
     const target = await prisma.user.findUnique({

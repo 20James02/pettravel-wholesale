@@ -204,3 +204,67 @@ export function sanitizeFileName(name: string): string {
     .replace(/_{2,}/g, "_")
     .slice(0, 120);
 }
+
+/**
+ * Validate internal relative path (prevents open redirect & javascript: XSS).
+ * Allows "" or paths starting with single "/" (rejects "//" and "/\").
+ */
+export function isSafeInternalPath(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.startsWith("/\\")
+  );
+}
+
+/**
+ * Validate product/variant media URLs: allows "", relative "/..." (not "//"),
+ * or valid "https://" URLs. Rejects javascript:, data:, vbscript:, etc.
+ */
+export function isSafeMediaUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (isSafeInternalPath(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validate user avatar URLs: allows "", safe media URL, or strict raster base64
+ * data URI (JPEG/PNG/WebP only — explicitly rejects image/svg+xml).
+ */
+export function isSafeAvatarUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (isSafeMediaUrl(trimmed)) return true;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed);
+}
+
+/**
+ * Neutralize CSV Formula Injection (CWE-1236) and escape double quotes.
+ */
+export function escapeCsvCell(val: unknown): string {
+  let str = String(val ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Cryptographically strong order code: PTW-YYYYMMDD-XXXXXX
+ */
+export function generateOrderCode(now: Date = new Date()): string {
+  const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}${String(now.getDate()).padStart(2, "0")}`;
+  const randPart = crypto.randomBytes(3).toString("hex").toUpperCase();
+  return `PTW-${datePart}-${randPart}`;
+}

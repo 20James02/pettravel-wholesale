@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
 import { getClientMeta } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
 export async function GET() {
-  const admin = await getSessionUser();
-  if (!admin || !hasPermission(admin.role, "security:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("security:manage");
+  if (auth.response) return auth.response;
 
   const sessions = await prisma.userSession.findMany({
     where: { revokedAt: null, expiresAt: { gt: new Date() } },
@@ -24,10 +21,9 @@ export async function GET() {
 }
 
 export async function DELETE(request: Request) {
-  const admin = await getSessionUser();
-  if (!admin || !hasPermission(admin.role, "security:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("security:manage");
+  if (auth.response) return auth.response;
+  const admin = auth.user;
 
   const { sessionId } = await request.json().catch(() => ({ sessionId: "" }));
   if (!sessionId) {

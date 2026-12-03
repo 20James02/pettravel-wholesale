@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
+import { isSafeMediaUrl } from "@/lib/security";
 
 const updateVariantSchema = z.object({
   wholesalePrice: z.number().int().positive().optional(),
@@ -29,10 +29,8 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const user = await getSessionUser();
-    if (!user || !hasPermission(user.role, "products:manage")) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const auth = await requireAdminPermission("products:manage");
+    if (auth.response) return auth.response;
 
     const { id } = await context.params;
     const body = await request.json();
@@ -40,6 +38,13 @@ export async function PATCH(
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Dữ liệu cập nhật không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.imageUrl !== undefined && !isSafeMediaUrl(parsed.data.imageUrl)) {
+      return NextResponse.json(
+        { error: "Đường dẫn ảnh biến thể không hợp lệ" },
         { status: 400 }
       );
     }

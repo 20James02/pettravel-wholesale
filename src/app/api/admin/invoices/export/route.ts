@@ -1,21 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
-
-function csvCell(val: unknown): string {
-  return `"${String(val ?? "").replace(/"/g, '""')}"`;
-}
+import { requireAdminPermission } from "@/lib/auth";
+import { escapeCsvCell } from "@/lib/security";
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "invoices:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("invoices:manage");
+  if (auth.response) return auth.response;
 
   const orders = await prisma.order.findMany({
     where: { invoiceStatus: { in: ["REQUESTED", "ISSUED"] } },
     orderBy: [{ invoiceStatus: "desc" }, { invoiceRequestedAt: "desc" }],
+    take: 5000,
   });
 
   const headers = [
@@ -46,11 +41,11 @@ export async function GET() {
       o.invoiceIssuedAt?.toISOString() || "",
       o.invoiceFileName,
     ]
-      .map(csvCell)
+      .map(escapeCsvCell)
       .join(",")
   );
 
-  const csv = "\uFEFF" + [headers.map(csvCell).join(","), ...rows].join("\r\n");
+  const csv = "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\r\n");
 
   return new NextResponse(csv, {
     status: 200,

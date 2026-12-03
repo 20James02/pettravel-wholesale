@@ -56,10 +56,18 @@ function LoginFormContent() {
       }
 
       const nextUrl = searchParams.get("next");
-      if (nextUrl && nextUrl.startsWith("/")) {
+      const isSafeNext =
+        Boolean(nextUrl) &&
+        nextUrl!.startsWith("/") &&
+        !nextUrl!.startsWith("//") &&
+        !nextUrl!.startsWith("/\\");
+      if (isSafeNext && nextUrl) {
         router.push(nextUrl);
       } else {
-        router.push(data.user?.role === "ADMIN" ? "/admin" : "/");
+        const isStaff = ["ADMIN", "SALES_STAFF", "WAREHOUSE_STAFF", "ACCOUNTANT"].includes(
+          data.user?.role || ""
+        );
+        router.push(isStaff ? "/admin" : "/");
       }
       router.refresh();
     } catch {

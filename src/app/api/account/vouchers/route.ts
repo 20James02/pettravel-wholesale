@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireActiveUser();
+  if (auth.response) return auth.response;
 
   const vouchers = await prisma.voucher.findMany({
     where: {
@@ -14,6 +12,7 @@ export async function GET() {
       expiresAt: { gt: new Date() },
     },
     orderBy: { minOrderValue: "asc" },
+    take: 50,
   });
 
   return NextResponse.json({ vouchers });

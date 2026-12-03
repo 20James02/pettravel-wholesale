@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import {
   getClientMeta,
   hasCompleteInvoiceProfile,
@@ -25,10 +26,9 @@ export async function POST(
   const { ipAddress, userAgent } = getClientMeta(request);
 
   try {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const { id } = await context.params;
     const order = await prisma.order.findUnique({
@@ -55,7 +55,7 @@ export async function POST(
       );
     }
 
-    if (user.role !== "ADMIN" && order.userId !== user.id) {
+    if (!hasPermission(user.role, "invoices:manage") && order.userId !== user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

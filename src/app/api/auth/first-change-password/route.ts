@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser, revokeAllUserSessions } from "@/lib/auth";
+import { createSession, getSessionUser, revokeAllUserSessions } from "@/lib/auth";
 import {
   getClientMeta,
   hashPassword,
   strongPasswordSchema,
   verifyPassword,
 } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { recordAuditLog } from "@/lib/audit";
 
 const firstChangeSchema = z
@@ -21,7 +22,7 @@ const firstChangeSchema = z
   });
 
 export async function POST(request: Request) {
-  const { ipAddress, userAgent } = getClientMeta(request);
+  const { ipAddress, userAgent, deviceLabel } = getClientMeta(request);
 
   try {
     const sessionUser = await getSessionUser();
@@ -29,6 +30,18 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Phiên đăng nhập không hợp lệ, vui lòng đăng nhập lại" },
         { status: 401 }
+      );
+    }
+
+    const rl = checkRateLimit(
+      `first-pw:${sessionUser.id}:${ipAddress}`,
+      5,
+      15 * 60 * 1000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút" },
+        { status: 429 }
       );
     }
 
@@ -46,6 +59,14 @@ export async function POST(request: Request) {
     });
     if (!dbUser) {
       return NextResponse.json({ error: "Không tìm thấy tài khoản" }, { status: 404 });
+    }
+
+    // CRITICAL: Only accounts flagged for mandatory first-login password change may use this endpoint
+    if (!dbUser.mustChangePassword) {
+      return NextResponse.json(
+        { error: "Tài khoản đã đổi mật khẩu lần đầu. Vui lòng dùng mục Đổi mật khẩu trong Tài khoản." },
+        { status: 403 }
+      );
     }
 
     const isSameAsTemp = await verifyPassword(
@@ -69,11 +90,14 @@ export async function POST(request: Request) {
       },
     });
 
-    // Revoke any other sessions for safety while keeping the current session active
-    const revokedCount = await revokeAllUserSessions(
-      dbUser.id,
-      sessionUser.sessionId
-    );
+    // Rotate session token: revoke ALL existing sessions (including current) and issue a fresh token
+    const revokedCount = await revokeAllUserSessions(dbUser.id);
+    await createSession({
+      userId: dbUser.id,
+      ipAddress,
+      userAgent,
+      deviceLabel,
+    });
 
     await recordAuditLog({
       actorUserId: dbUser.id,
@@ -81,7 +105,7 @@ export async function POST(request: Request) {
       action: "FIRST_PASSWORD_CHANGED",
       ipAddress,
       userAgent,
-      metadata: { revokedOtherSessions: revokedCount },
+      metadata: { revokedSessions: revokedCount, sessionRotated: true },
     });
 
     return NextResponse.json({

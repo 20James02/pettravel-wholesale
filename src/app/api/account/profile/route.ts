@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isValidTaxCode } from "@/lib/security";
+import { requireActiveUser } from "@/lib/auth";
+import { isSafeAvatarUrl, isValidTaxCode } from "@/lib/security";
 
 const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
@@ -28,10 +28,9 @@ const updateProfileSchema = z.object({
 });
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireActiveUser();
+  if (auth.response) return auth.response;
+  const user = auth.user;
 
   const [orderStats, unreadNotifications] = await Promise.all([
     prisma.order.aggregate({
@@ -56,16 +55,25 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    const user = await getSessionUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
 
     const body = await request.json();
     const parsed = updateProfileSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Thông tin hồ sơ chưa hợp lệ, vui lòng kiểm tra lại" },
+        { status: 400 }
+      );
+    }
+
+    if (
+      parsed.data.avatarUrl !== undefined &&
+      !isSafeAvatarUrl(parsed.data.avatarUrl)
+    ) {
+      return NextResponse.json(
+        { error: "Ảnh đại diện không hợp lệ (chỉ chấp nhận JPEG/PNG/WebP hoặc link HTTPS)" },
         { status: 400 }
       );
     }

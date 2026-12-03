@@ -466,7 +466,7 @@ export default function OrderDetailPage({
                   Thông tin chuyển khoản{" "}
                   {order.paymentMethod === "BANK_TRANSFER"
                     ? "(Thanh toán 100%)"
-                    : "(Đặt cọc 30%)"}
+                    : "(Đặt cọc giữ hàng)"}
                 </h2>
 
                 <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">

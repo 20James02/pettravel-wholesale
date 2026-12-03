@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
+import { isSafeInternalPath } from "@/lib/security";
 
 const broadcastSchema = z.object({
   title: z.string().trim().min(2).max(150),
@@ -12,16 +12,21 @@ const broadcastSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "marketing:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("marketing:manage");
+  if (auth.response) return auth.response;
 
   const body = await request.json();
   const parsed = broadcastSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Vui lòng nhập tiêu đề và nội dung thông báo" },
+      { status: 400 }
+    );
+  }
+
+  if (!isSafeInternalPath(parsed.data.linkUrl)) {
+    return NextResponse.json(
+      { error: "Đường dẫn thông báo chỉ được phép là đường dẫn nội bộ bắt đầu bằng /" },
       { status: 400 }
     );
   }

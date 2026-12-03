@@ -56,7 +56,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { dict, tCategory } = useI18n();
-  const { addItem, addManyItems, openCart } = useCartStore();
+  const { items: cartItems, addItem, addManyItems, openCart } = useCartStore();
+  const cartQtyByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of cartItems) {
+      map.set(it.variantId, (map.get(it.variantId) || 0) + it.quantity);
+    }
+    return map;
+  }, [cartItems]);
 
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
@@ -611,6 +618,11 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                   : "Tạm hết"
                                 : `Còn ${activeVar.stockQty}`}
                             </span>
+                            {(cartQtyByVariant.get(activeVar.id) || 0) > 0 && (
+                              <span className="rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                Trong giỏ: {cartQtyByVariant.get(activeVar.id)}
+                              </span>
+                            )}
                           </div>
                           <button
                             type="button"
@@ -1098,6 +1110,11 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           <span className="absolute left-2.5 top-2.5 rounded-md bg-slate-900/80 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
                             {product.code}
                           </span>
+                          {(cartQtyByVariant.get(activeVar.id) || 0) > 0 && (
+                            <span className="absolute left-2.5 bottom-2 rounded-md bg-teal-600/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                              Trong giỏ: {cartQtyByVariant.get(activeVar.id)}
+                            </span>
+                          )}
                           <span
                             className={`absolute right-2.5 top-2.5 rounded-full px-2 py-0.5 text-[10px] font-bold shadow-xs ${
                               outOfStock
@@ -1200,11 +1217,25 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           <div>
                             {initialData.isAuthenticated &&
                             activeVar.wholesalePrice !== null ? (
-                              <div className="text-sm font-bold tabular-nums text-teal-700">
-                                {formatVnd(activeVar.wholesalePrice)}
-                                <span className="text-[10px] font-normal text-slate-500">
-                                  /{activeVar.packUnit}
-                                </span>
+                              <div>
+                                <div className="text-sm font-bold tabular-nums text-teal-700">
+                                  {formatVnd(activeVar.wholesalePrice)}
+                                  <span className="text-[10px] font-normal text-slate-500">
+                                    /{activeVar.packUnit}
+                                  </span>
+                                </div>
+                                {activeVar.tierPrices.length > 0 && (
+                                  <div className="mt-0.5 flex flex-wrap gap-1">
+                                    {activeVar.tierPrices.slice(0, 2).map((t) => (
+                                      <span
+                                        key={t.minQty}
+                                        className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-emerald-800"
+                                      >
+                                        {t.minQty}+: {Math.round(t.price / 1000)}k
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <Link

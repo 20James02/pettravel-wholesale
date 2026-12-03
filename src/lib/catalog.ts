@@ -58,6 +58,11 @@ export async function queryCatalog(
     score: number;
     catSort: number;
   }> = rawProducts.map((p) => {
+    const cleanDim = (raw: string | null | undefined) =>
+      (raw || "").replace(/^[\s:–—-]+/, "").trim();
+    const cleanDesc = (raw: string | null | undefined) =>
+      (raw || "").replace(/(Kích thước|KT)\s*:\s*:\s*/gi, "$1: ").trim();
+
     const images = parseImagesJson(p.imagesJson, p.imageUrl);
     const defaultImg = images[0] || p.imageUrl;
     const variants = p.variants.map((v) => ({
@@ -67,7 +72,7 @@ export async function queryCatalog(
       variantName: v.variantName,
       color: v.color,
       size: v.size,
-      dimensions: v.dimensions,
+      dimensions: cleanDim(v.dimensions),
       imageUrl: v.imageUrl || defaultImg,
       packUnit: v.packUnit,
       packSize: v.packSize,
@@ -119,11 +124,11 @@ export async function queryCatalog(
         code: p.code,
         name: p.name,
         slug: p.slug,
-        description: p.description,
+        description: cleanDesc(p.description),
         imageUrl: defaultImg,
         images,
         colors: p.colors,
-        dimensions: p.dimensions,
+        dimensions: cleanDim(p.dimensions),
         stockNote: p.stockNote,
         tags,
         category: {

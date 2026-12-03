@@ -1,8 +1,8 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_INVOICE_PDF_BYTES,
   getClientMeta,
@@ -23,9 +23,16 @@ export async function POST(
   const { ipAddress, userAgent } = getClientMeta(request);
 
   try {
-    const admin = await getSessionUser();
-    if (!admin || !hasPermission(admin.role, "invoices:manage")) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const auth = await requireAdminPermission("invoices:manage");
+    if (auth.response) return auth.response;
+    const admin = auth.user;
+
+    const rl = checkRateLimit(`invoice-upload:${admin.id}`, 20, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Tải hóa đơn quá nhanh, vui lòng thử lại sau ít phút" },
+        { status: 429 }
+      );
     }
 
     const { id } = await context.params;

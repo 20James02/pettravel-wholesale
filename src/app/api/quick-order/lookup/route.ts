@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { canAccessWholesale, getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { normalizeOrderQuantity, parseTierPrices } from "@/lib/text";
 import type { QuickLookupMatch } from "@/types/wholesale";
 
@@ -18,11 +19,15 @@ const lookupSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const user = await getSessionUser();
-    if (!canAccessWholesale(user)) {
+    const auth = await requireActiveUser();
+    if (auth.response) return auth.response;
+    const user = auth.user;
+
+    const rl = checkRateLimit(`quick-lookup:${user.id}`, 30, 60 * 1000);
+    if (!rl.allowed) {
       return NextResponse.json(
-        { error: "Vui lòng đăng nhập và hoàn tất đổi mật khẩu lần đầu để đặt hàng nhanh" },
-        { status: 401 }
+        { error: "Thao tác tra cứu quá nhanh, vui lòng thử lại sau giây lát" },
+        { status: 429 }
       );
     }
 

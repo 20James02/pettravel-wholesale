@@ -12,6 +12,11 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const limitParam = sp.get("limit");
 
+    const parsedLimit = limitParam !== null ? Number(limitParam) : NaN;
+    const safeLimit = Number.isFinite(parsedLimit)
+      ? Math.min(100, Math.max(1, Math.floor(parsedLimit)))
+      : undefined;
+
     const data = await queryCatalog(
       {
         q: sp.get("q") || undefined,
@@ -20,7 +25,7 @@ export async function GET(request: NextRequest) {
         stock: sp.get("stock") || undefined,
         tag: sp.get("tag") || undefined,
         sort: sp.get("sort") || undefined,
-        limit: limitParam ? Math.min(100, Math.max(1, Number(limitParam))) : undefined,
+        limit: safeLimit,
       },
       canAccessWholesale(user),
       locale

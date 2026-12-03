@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
   Zap,
-  ShoppingCart,
+  ClipboardList,
   User as UserIcon,
   ShieldCheck,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { isAdminPortalRole } from "@/lib/rbac";
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
@@ -25,10 +26,14 @@ export function MobileBottomNav({
   const { dict } = useI18n();
   const { items, openCart } = useCartStore();
   const summary = computeCartSummary(items);
+  const hideFloatingCart =
+    pathname === "/checkout" ||
+    pathname === "/login" ||
+    pathname.startsWith("/admin");
 
   return (
     <>
-      {summary.skuCount > 0 && pathname !== "/checkout" && (
+      {summary.skuCount > 0 && !hideFloatingCart && (
         <div className="fixed bottom-[72px] left-3 right-3 z-30 lg:hidden">
           <button
             type="button"
@@ -70,7 +75,7 @@ export function MobileBottomNav({
             }`}
           >
             <LayoutGrid className="h-5 w-5" />
-            <span className="truncate max-w-[76px]">{dict.nav.catalog}</span>
+            <span className="truncate max-w-[80px]">{dict.nav.catalog}</span>
           </Link>
 
           <Link
@@ -82,26 +87,22 @@ export function MobileBottomNav({
             }`}
           >
             <Zap className="h-5 w-5" />
-            <span className="truncate max-w-[76px]">{dict.nav.quickOrder}</span>
+            <span className="truncate max-w-[80px]">Đặt nhanh</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={openCart}
-            className="relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold text-slate-600 hover:text-teal-700"
+          <Link
+            href={user ? "/orders" : "/login?next=/orders"}
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+              pathname.startsWith("/orders")
+                ? "text-teal-700"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
           >
-            <div className="relative">
-              <ShoppingCart className="h-5 w-5" />
-              {summary.skuCount > 0 && (
-                <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-bold text-white">
-                  {summary.skuCount}
-                </span>
-              )}
-            </div>
-            <span className="truncate max-w-[76px]">{dict.nav.cart}</span>
-          </button>
+            <ClipboardList className="h-5 w-5" />
+            <span className="truncate max-w-[80px]">{dict.nav.orders}</span>
+          </Link>
 
-          {user?.role === "ADMIN" ? (
+          {isAdminPortalRole(user?.role) ? (
             <Link
               href="/admin"
               className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
 import { getWholesaleSettings, saveWholesaleSettings } from "@/lib/settings";
 
 const settingsSchema = z.object({
@@ -17,19 +16,15 @@ const settingsSchema = z.object({
 });
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "settings:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("settings:manage");
+  if (auth.response) return auth.response;
   const settings = await getWholesaleSettings();
   return NextResponse.json({ settings });
 }
 
 export async function PUT(request: Request) {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "settings:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("settings:manage");
+  if (auth.response) return auth.response;
   const body = await request.json();
   const parsed = settingsSchema.safeParse(body);
   if (!parsed.success) {

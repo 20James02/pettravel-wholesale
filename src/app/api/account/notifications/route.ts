@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
 
 const markReadSchema = z.object({
   id: z.string().optional(),
@@ -9,10 +9,9 @@ const markReadSchema = z.object({
 });
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireActiveUser();
+  if (auth.response) return auth.response;
+  const user = auth.user;
 
   const notifications = await prisma.notification.findMany({
     where: { userId: user.id },
@@ -25,10 +24,9 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await requireActiveUser();
+  if (auth.response) return auth.response;
+  const user = auth.user;
 
   const body = await request.json();
   const parsed = markReadSchema.safeParse(body);

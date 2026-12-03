@@ -7,25 +7,43 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 1. CSRF Origin check on mutating API calls
+  // 1. Strict CSRF check on mutating API calls (Origin -> Referer fallback + Sec-Fetch-Site)
   if (pathname.startsWith("/api/") && MUTATING_METHODS.has(request.method)) {
+    const secFetchSite = request.headers.get("sec-fetch-site");
+    if (secFetchSite === "cross-site") {
+      return NextResponse.json(
+        { error: "Yêu cầu bị từ chối (Cross-site request không hợp lệ)" },
+        { status: 403 }
+      );
+    }
+
+    const expectedHost =
+      request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+      request.headers.get("host");
     const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (origin && host) {
-      try {
-        const originHost = new URL(origin).host;
-        if (originHost !== host) {
-          return NextResponse.json(
-            { error: "Yêu cầu bị từ chối (CSRF Origin không hợp lệ)" },
-            { status: 403 }
-          );
-        }
-      } catch {
+    const referer = request.headers.get("referer");
+    const sourceUrl = origin || referer;
+
+    if (!sourceUrl || !expectedHost) {
+      return NextResponse.json(
+        { error: "Yêu cầu bị từ chối (Thiếu Origin/Referer hợp lệ)" },
+        { status: 403 }
+      );
+    }
+
+    try {
+      const sourceHost = new URL(sourceUrl).host;
+      if (sourceHost !== expectedHost) {
         return NextResponse.json(
-          { error: "Origin không hợp lệ" },
+          { error: "Yêu cầu bị từ chối (CSRF Origin không hợp lệ)" },
           { status: 403 }
         );
       }
+    } catch {
+      return NextResponse.json(
+        { error: "Origin/Referer không hợp lệ" },
+        { status: 403 }
+      );
     }
   }
 

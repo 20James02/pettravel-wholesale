@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission } from "@/lib/auth";
 
 const createVoucherSchema = z.object({
   code: z.string().trim().min(3).max(40),
@@ -21,25 +20,39 @@ const patchVoucherSchema = z.object({
 });
 
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "marketing:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("marketing:manage");
+  if (auth.response) return auth.response;
+
   const vouchers = await prisma.voucher.findMany({
     orderBy: { createdAt: "desc" },
+    take: 200,
   });
   return NextResponse.json({ vouchers });
 }
 
 export async function POST(request: Request) {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "marketing:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("marketing:manage");
+  if (auth.response) return auth.response;
+
   const body = await request.json();
   const parsed = createVoucherSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Thông tin voucher chưa hợp lệ" }, { status: 400 });
+  }
+
+  if (parsed.data.discountType === "PERCENT" && parsed.data.discountValue > 100) {
+    return NextResponse.json(
+      { error: "Mức giảm phần trăm không được vượt quá 100%" },
+      { status: 400 }
+    );
+  }
+
+  const expiresDate = new Date(parsed.data.expiresAt);
+  if (Number.isNaN(expiresDate.getTime())) {
+    return NextResponse.json(
+      { error: "Ngày hết hạn voucher không hợp lệ" },
+      { status: 400 }
+    );
   }
 
   const code = parsed.data.code.toUpperCase();
@@ -57,7 +70,7 @@ export async function POST(request: Request) {
       discountValue: parsed.data.discountValue,
       minOrderValue: parsed.data.minOrderValue,
       maxDiscount: parsed.data.maxDiscount,
-      expiresAt: new Date(parsed.data.expiresAt),
+      expiresAt: expiresDate,
       isActive: true,
     },
   });
@@ -66,10 +79,9 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "marketing:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("marketing:manage");
+  if (auth.response) return auth.response;
+
   const body = await request.json();
   const parsed = patchVoucherSchema.safeParse(body);
   if (!parsed.success) {
@@ -89,10 +101,9 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const user = await getSessionUser();
-  if (!user || !hasPermission(user.role, "marketing:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("marketing:manage");
+  if (auth.response) return auth.response;
+
   const { id } = await request.json().catch(() => ({ id: "" }));
   if (!id) {
     return NextResponse.json({ error: "Thiếu ID voucher" }, { status: 400 });

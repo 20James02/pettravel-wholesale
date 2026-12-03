@@ -11,6 +11,8 @@ import {
   Printer,
   Download,
   Truck,
+  Copy,
+  Check,
 } from "lucide-react";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import {
@@ -57,6 +59,58 @@ export function AdminOrdersClient({
   const [paymentFilter, setPaymentFilter] = useState(initialPayment);
   const [shippingFilter, setShippingFilter] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState("");
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+
+  const triageCounts = useMemo(() => {
+    let pending = 0;
+    let awaitingPay = 0;
+    let packing = 0;
+    let busCargo = 0;
+    let invoiceReq = 0;
+    for (const o of orders) {
+      if (o.status === "PENDING") pending++;
+      if (o.paymentStatus === "AWAITING_CONFIRMATION") awaitingPay++;
+      if (o.status === "PACKING") packing++;
+      if (o.shippingMethod === "BUS_CARGO" && o.status !== "CANCELLED") busCargo++;
+      if (o.invoiceStatus === "REQUESTED") invoiceReq++;
+    }
+    return { pending, awaitingPay, packing, busCargo, invoiceReq };
+  }, [orders]);
+
+  const applyTriagePreset = (preset: string) => {
+    setStatusFilter("");
+    setPaymentFilter("");
+    setShippingFilter("");
+    setInvoiceFilter("");
+    if (preset === "PENDING") setStatusFilter("PENDING");
+    if (preset === "AWAITING_CONFIRMATION") setPaymentFilter("AWAITING_CONFIRMATION");
+    if (preset === "PACKING") setStatusFilter("PACKING");
+    if (preset === "BUS_CARGO") setShippingFilter("BUS_CARGO");
+    if (preset === "INVOICE_REQUESTED") setInvoiceFilter("REQUESTED");
+  };
+
+  const handleCopyZaloOrder = (o: AdminOrderListRow) => {
+    const payLine =
+      o.paymentMethod === "BANK_TRANSFER"
+        ? `Tổng thanh toán 100%: ${formatVnd(o.totalAmount)}`
+        : o.depositAmount > 0
+          ? `Cọc giữ hàng: ${formatVnd(o.depositAmount)} (Còn lại COD: ${formatVnd(Math.max(0, o.totalAmount - o.depositAmount))})`
+          : `Thanh toán COD: ${formatVnd(o.totalAmount)}`;
+    const text = [
+      `PT.PET XÁC NHẬN ĐƠN HÀNG ${o.orderCode}`,
+      `Đại lý: ${o.shopName} (${o.shippingPhone})`,
+      `Số lượng: ${o.itemCount} SKU · Tổng tiền: ${formatVnd(o.totalAmount)}`,
+      payLine,
+      `Vận chuyển: ${o.shippingMethod === "BUS_CARGO" ? "Gửi chành xe" : "Giao tận nơi"}`,
+      o.trackingNote ? `Ghi chú VC: ${o.trackingNote}` : "",
+      `Shop kiểm tra giúp em thông tin trên để kho tiến hành đóng gói ạ!`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    navigator.clipboard.writeText(text);
+    setCopiedOrderId(o.id);
+    setTimeout(() => setCopiedOrderId(null), 1800);
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -115,6 +169,61 @@ export function AdminOrdersClient({
           <Download className="h-3.5 w-3.5 text-teal-700" />
           Xuất CSV
         </a>
+      </div>
+
+      {/* 1-Click Triage Pill Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[
+          {
+            key: "ALL",
+            label: `Tất cả (${orders.length})`,
+            active: !statusFilter && !paymentFilter && !shippingFilter && !invoiceFilter,
+            badgeClass: "bg-slate-900 text-white",
+          },
+          {
+            key: "PENDING",
+            label: `Chờ chốt (${triageCounts.pending})`,
+            active: statusFilter === "PENDING",
+            badgeClass: "bg-amber-600 text-white",
+          },
+          {
+            key: "AWAITING_CONFIRMATION",
+            label: `Khách báo đã CK (${triageCounts.awaitingPay})`,
+            active: paymentFilter === "AWAITING_CONFIRMATION",
+            badgeClass: "bg-blue-600 text-white",
+          },
+          {
+            key: "PACKING",
+            label: `Đang đóng gói (${triageCounts.packing})`,
+            active: statusFilter === "PACKING",
+            badgeClass: "bg-teal-700 text-white",
+          },
+          {
+            key: "BUS_CARGO",
+            label: `Gửi chành xe (${triageCounts.busCargo})`,
+            active: shippingFilter === "BUS_CARGO",
+            badgeClass: "bg-indigo-600 text-white",
+          },
+          {
+            key: "INVOICE_REQUESTED",
+            label: `Yêu cầu HĐĐT (${triageCounts.invoiceReq})`,
+            active: invoiceFilter === "REQUESTED",
+            badgeClass: "bg-rose-600 text-white",
+          },
+        ].map((pill) => (
+          <button
+            key={pill.key}
+            type="button"
+            onClick={() => applyTriagePreset(pill.key)}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
+              pill.active
+                ? pill.badgeClass
+                : "border border-slate-200 bg-white text-slate-700 hover:border-teal-600 hover:text-teal-700"
+            }`}
+          >
+            {pill.label}
+          </button>
+        ))}
       </div>
 
       {/* Multi-Filter Bar */}
@@ -294,6 +403,23 @@ export function AdminOrdersClient({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyZaloOrder(o)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+                    >
+                      {copiedOrderId === o.id ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          Đã copy
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy Zalo
+                        </>
+                      )}
+                    </button>
                     <a
                       href={`https://zalo.me/${(o.zaloPhone || o.shippingPhone).replace(/\D/g, "")}`}
                       target="_blank"
@@ -328,7 +454,9 @@ export function AdminOrdersClient({
                           className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
                         >
                           <CreditCard className="h-3.5 w-3.5" />
-                          Xác nhận cọc
+                          {o.paymentMethod === "BANK_TRANSFER"
+                            ? "Xác nhận đã TT"
+                            : "Xác nhận cọc"}
                         </button>
                       )}
                     {nextAction && (

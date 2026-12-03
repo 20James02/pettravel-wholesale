@@ -1,17 +1,28 @@
 interface RateBucket {
   timestamps: number[];
+  expiresAt: number;
 }
 
 const buckets = new Map<string, RateBucket>();
+const MAX_BUCKETS = 10_000;
 
-// Periodically prune stale buckets to prevent unbounded memory growth
+// Periodically prune expired buckets to prevent unbounded memory growth
 let lastPrune = Date.now();
 function pruneIfNeeded(now: number) {
-  if (now - lastPrune < 60_000) return;
+  if (now - lastPrune < 60_000 && buckets.size < MAX_BUCKETS) return;
   lastPrune = now;
   for (const [key, bucket] of buckets.entries()) {
-    if (bucket.timestamps.length === 0) {
+    if (bucket.timestamps.length === 0 || bucket.expiresAt <= now) {
       buckets.delete(key);
+    }
+  }
+  // Hard cap fallback: evict oldest entries if map still exceeds MAX_BUCKETS
+  if (buckets.size >= MAX_BUCKETS) {
+    const excess = buckets.size - Math.floor(MAX_BUCKETS * 0.8);
+    let removed = 0;
+    for (const key of buckets.keys()) {
+      buckets.delete(key);
+      if (++removed >= excess) break;
     }
   }
 }
@@ -34,8 +45,9 @@ export function checkRateLimit(
   pruneIfNeeded(now);
 
   const windowStart = now - windowMs;
-  const bucket = buckets.get(key) || { timestamps: [] };
+  const bucket = buckets.get(key) || { timestamps: [], expiresAt: now + windowMs };
   bucket.timestamps = bucket.timestamps.filter((ts) => ts > windowStart);
+  bucket.expiresAt = now + windowMs;
 
   if (bucket.timestamps.length >= maxRequests) {
     const oldest = bucket.timestamps[0];

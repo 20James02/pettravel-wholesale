@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser, revokeAllUserSessions } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireAdminPermission, revokeAllUserSessions } from "@/lib/auth";
 import {
   generateTempPassword,
   getClientMeta,
@@ -28,10 +27,8 @@ const patchStaffSchema = z.object({
 });
 
 export async function GET() {
-  const admin = await getSessionUser();
-  if (!admin || !hasPermission(admin.role, "security:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("security:manage");
+  if (auth.response) return auth.response;
 
   const staff = await prisma.user.findMany({
     where: {
@@ -55,10 +52,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const admin = await getSessionUser();
-  if (!admin || !hasPermission(admin.role, "security:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("security:manage");
+  if (auth.response) return auth.response;
+  const admin = auth.user;
 
   const body = await request.json();
   const parsed = createStaffSchema.safeParse(body);
@@ -128,20 +124,42 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const admin = await getSessionUser();
-  if (!admin || !hasPermission(admin.role, "security:manage")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminPermission("security:manage");
+  if (auth.response) return auth.response;
+  const admin = auth.user;
 
+  const { ipAddress, userAgent } = getClientMeta(request);
   const body = await request.json();
   const parsed = patchStaffSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Dữ liệu không hợp lệ" }, { status: 400 });
   }
 
+  const target = await prisma.user.findUnique({
+    where: { id: parsed.data.id },
+    select: { id: true, role: true, fullName: true, phone: true },
+  });
+  if (!target || target.role === "CUSTOMER") {
+    return NextResponse.json(
+      { error: "Không tìm thấy tài khoản nhân sự hợp lệ" },
+      { status: 404 }
+    );
+  }
+
   if (parsed.data.id === admin.id && parsed.data.action === "SUSPEND") {
     return NextResponse.json(
       { error: "Không thể tự khóa tài khoản của chính mình" },
+      { status: 400 }
+    );
+  }
+
+  if (
+    parsed.data.id === admin.id &&
+    parsed.data.role &&
+    parsed.data.role !== admin.role
+  ) {
+    return NextResponse.json(
+      { error: "Không thể tự thay đổi quyền của chính mình" },
       { status: 400 }
     );
   }
@@ -152,6 +170,14 @@ export async function PATCH(request: Request) {
       data: { status: "SUSPENDED", isActive: false },
     });
     await revokeAllUserSessions(parsed.data.id);
+    await recordAuditLog({
+      actorUserId: admin.id,
+      targetUserId: target.id,
+      action: "ADMIN_SUSPENDED_ACCOUNT",
+      ipAddress,
+      userAgent,
+      metadata: { targetRole: target.role, phone: target.phone },
+    });
     return NextResponse.json({ ok: true, status: "SUSPENDED" });
   }
 
@@ -159,6 +185,14 @@ export async function PATCH(request: Request) {
     await prisma.user.update({
       where: { id: parsed.data.id },
       data: { status: "ACTIVE", isActive: true },
+    });
+    await recordAuditLog({
+      actorUserId: admin.id,
+      targetUserId: target.id,
+      action: "ADMIN_ACTIVATED_ACCOUNT",
+      ipAddress,
+      userAgent,
+      metadata: { targetRole: target.role, phone: target.phone },
     });
     return NextResponse.json({ ok: true, status: "ACTIVE" });
   }
@@ -168,6 +202,14 @@ export async function PATCH(request: Request) {
       where: { id: parsed.data.id },
       data: { role: parsed.data.role },
       select: { id: true, role: true },
+    });
+    await recordAuditLog({
+      actorUserId: admin.id,
+      targetUserId: target.id,
+      action: "ADMIN_UPDATED_ACCOUNT",
+      ipAddress,
+      userAgent,
+      metadata: { fromRole: target.role, toRole: parsed.data.role },
     });
     return NextResponse.json({ ok: true, staff: updated });
   }

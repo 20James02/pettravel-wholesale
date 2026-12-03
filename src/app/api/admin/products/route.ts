@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
+import { requireAdminPermission } from "@/lib/auth";
+import { isSafeMediaUrl } from "@/lib/security";
 import { normalizeVietnamese } from "@/lib/text";
 import { prewarmAllLocales } from "@/lib/i18n/translator";
 
@@ -26,16 +27,21 @@ function slugifySimple(text: string): string {
 
 export async function POST(request: Request) {
   try {
-    const user = await getSessionUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const auth = await requireAdminPermission("products:manage");
+    if (auth.response) return auth.response;
 
     const body = await request.json();
     const parsed = createProductSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Thông tin sản phẩm chưa đầy đủ hoặc không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.imageUrl && !isSafeMediaUrl(parsed.data.imageUrl)) {
+      return NextResponse.json(
+        { error: "Đường dẫn ảnh sản phẩm không hợp lệ" },
         { status: 400 }
       );
     }

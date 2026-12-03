@@ -48,6 +48,18 @@ export default function QuickOrderPage() {
     for (const rawLine of raw.split(/\r?\n/)) {
       const cleaned = rawLine.trim();
       if (!cleaned) continue;
+      // Support Zalo-style messages: "S01-HONG x 5 cái", "H01: 10", "S02-XANHR - 4", "S01-VANG\t6"
+      const zaloMatch = cleaned.match(
+        /^([A-Za-z0-9._-]+)\s*(?:[x×*:\-,;\t ]+)\s*(\d+)/i
+      );
+      if (zaloMatch) {
+        const sku = zaloMatch[1].trim();
+        const qtyNum = parseInt(zaloMatch[2], 10);
+        if (sku && !Number.isNaN(qtyNum) && qtyNum > 0) {
+          lines.push({ sku, qty: qtyNum });
+          continue;
+        }
+      }
       const parts = cleaned.split(/[\t,; ]+/).filter(Boolean);
       if (parts.length === 0) continue;
       const sku = parts[0].trim();
@@ -315,7 +327,71 @@ export default function QuickOrderPage() {
             </button>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile stacked cards (prevents horizontal overflow on 390px) */}
+          <div className="divide-y divide-slate-100 sm:hidden">
+            {results.map((r) => {
+              const unitPrice = r.variant
+                ? getEffectiveUnitPrice(
+                    r.variant.wholesalePrice,
+                    r.variant.tierPrices,
+                    r.normalizedQty
+                  )
+                : 0;
+              return (
+                <div key={`m-${r.inputLine}-${r.rawSku}`} className="p-3.5 space-y-2">
+                  <div className="flex items-start gap-2.5">
+                    {r.variant?.imageUrl && (
+                      <img
+                        src={r.variant.imageUrl}
+                        alt={r.variant.variantName}
+                        className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                          #{r.inputLine} · {r.variant?.sku || r.rawSku}
+                        </span>
+                        {r.status === "OK" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            <CheckCircle2 className="h-3 w-3" /> Hợp lệ
+                          </span>
+                        )}
+                        {r.status === "EXCEEDS_STOCK" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            <AlertTriangle className="h-3 w-3" /> Vượt kho
+                          </span>
+                        )}
+                        {(r.status === "NOT_FOUND" || r.status === "OUT_OF_STOCK") && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                            <XCircle className="h-3 w-3" /> Lỗi
+                          </span>
+                        )}
+                      </div>
+                      {r.variant && (
+                        <div className="mt-1 text-xs font-semibold text-slate-900 line-clamp-2">
+                          {r.variant.productName} — {r.variant.variantName}
+                        </div>
+                      )}
+                      {r.message && r.status !== "OK" && (
+                        <div className="mt-0.5 text-[11px] text-rose-600">{r.message}</div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
+                    <span className="text-slate-500">
+                      SL đặt: <strong className="text-slate-900">{r.normalizedQty || r.requestedQty}</strong>
+                    </span>
+                    <span className="font-bold tabular-nums text-teal-700">
+                      {unitPrice > 0 ? formatVnd(unitPrice) : "—"}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-white text-[11px] font-bold uppercase text-slate-500">
                 <tr>

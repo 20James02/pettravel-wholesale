@@ -72,6 +72,17 @@ export function AdminProductsClient({
   const [stockFilter, setStockFilter] = useState(initialStockFilter);
   const [limit, setLimit] = useState(50);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [dirtyIds, setDirtyIds] = useState<Set<string>>(() => new Set());
+  const [bulkSaving, setBulkSaving] = useState(false);
+
+  const markDirty = (id: string) => {
+    setDirtyIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
 
   // Tier Price modal
   const [tierModalVariant, setTierModalVariant] =
@@ -145,8 +156,24 @@ export function AdminProductsClient({
       }),
     });
     if (res.ok) {
+      setDirtyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(row.id);
+        return next;
+      });
       setSavedId(row.id);
       setTimeout(() => setSavedId(null), 1200);
+    }
+  };
+
+  const handleSaveAllDirty = async () => {
+    if (dirtyIds.size === 0) return;
+    setBulkSaving(true);
+    try {
+      const targets = variants.filter((v) => dirtyIds.has(v.id));
+      await Promise.all(targets.map((row) => handleSaveVariant(row)));
+    } finally {
+      setBulkSaving(false);
     }
   };
 
@@ -402,6 +429,23 @@ export function AdminProductsClient({
             </span>
           </div>
 
+          {dirtyIds.size > 0 && (
+            <div className="sticky top-[68px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs shadow-sm">
+              <span className="font-bold text-amber-950">
+                Có {dirtyIds.size} SKU đã chỉnh sửa chưa lưu
+              </span>
+              <button
+                type="button"
+                disabled={bulkSaving}
+                onClick={handleSaveAllDirty}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {bulkSaving ? "Đang lưu..." : `Lưu tất cả (${dirtyIds.size} SKU)`}
+              </button>
+            </div>
+          )}
+
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -419,8 +463,14 @@ export function AdminProductsClient({
                 <tbody className="divide-y divide-slate-100">
                   {filteredVariants.slice(0, limit).map((v) => {
                     const tiers = parseTierPrices(v.tierPricesJson);
+                    const isDirty = dirtyIds.has(v.id);
                     return (
-                      <tr key={v.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={v.id}
+                        className={
+                          isDirty ? "bg-amber-50/60" : "hover:bg-slate-50/70"
+                        }
+                      >
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-2.5">
                             <label
@@ -467,7 +517,8 @@ export function AdminProductsClient({
                           <input
                             type="number"
                             value={v.wholesalePrice}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              markDirty(v.id);
                               setVariants((prev) =>
                                 prev.map((x) =>
                                   x.id === v.id
@@ -480,8 +531,8 @@ export function AdminProductsClient({
                                       }
                                     : x
                                 )
-                              )
-                            }
+                              );
+                            }}
                             className="w-24 rounded-lg border border-slate-200 px-2 py-1 text-right font-bold tabular-nums"
                           />
                         </td>
@@ -499,21 +550,30 @@ export function AdminProductsClient({
                           <input
                             type="number"
                             value={v.stockQty}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextQty = Math.max(
+                                0,
+                                parseInt(e.target.value || "0", 10)
+                              );
+                              const nextStatus =
+                                nextQty === 0
+                                  ? "OUT_OF_STOCK"
+                                  : nextQty < 10
+                                    ? "LOW_STOCK"
+                                    : "IN_STOCK";
+                              markDirty(v.id);
                               setVariants((prev) =>
                                 prev.map((x) =>
                                   x.id === v.id
                                     ? {
                                         ...x,
-                                        stockQty: Math.max(
-                                          0,
-                                          parseInt(e.target.value || "0", 10)
-                                        ),
+                                        stockQty: nextQty,
+                                        stockStatus: nextStatus,
                                       }
                                     : x
                                 )
-                              )
-                            }
+                              );
+                            }}
                             className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-right font-bold tabular-nums"
                           />
                         </td>
