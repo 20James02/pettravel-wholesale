@@ -19,7 +19,13 @@ export default async function AdminLayout({
   const [pendingOrdersCount, pendingInvoicesCount, lowStockCount] =
     await Promise.all([
       prisma.order.count({ where: { status: "PENDING" } }),
-      prisma.order.count({ where: { invoiceStatus: "REQUESTED" } }),
+      prisma.order.count({
+        where: {
+          invoiceStatus: {
+            in: ["REQUESTED", "CUSTOMER_CONFIRMED", "CUSTOMER_REJECTED"],
+          },
+        },
+      }),
       prisma.productVariant.count({
         where: {
           isActive: true,

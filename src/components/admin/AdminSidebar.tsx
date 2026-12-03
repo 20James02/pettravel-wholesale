@@ -8,6 +8,7 @@ import {
   ClipboardList,
   FileText,
   Package,
+  Warehouse,
   Users,
   Megaphone,
   Settings,
@@ -77,11 +78,17 @@ export function AdminSidebar({
     },
     {
       href: "/admin/products",
-      label: "Sản phẩm & Kho",
+      label: "Sản phẩm",
       icon: Package,
       permission: "products:manage",
+    },
+    {
+      href: "/admin/inventory",
+      label: "Kho hàng (Live)",
+      icon: Warehouse,
+      permission: "products:manage",
       badge: lowStockCount > 0 ? lowStockCount : undefined,
-      badgeColor: "bg-slate-200 text-slate-700",
+      badgeColor: "bg-amber-100 text-amber-900",
     },
     {
       href: "/admin/customers",

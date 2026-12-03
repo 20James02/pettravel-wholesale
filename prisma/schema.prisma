@@ -219,13 +219,20 @@ model Order {
   shippingConfirmedByAdmin Boolean    @default(false)
   adminConfirmedAt        DateTime?
   adminConfirmedById      String?
-  // E-Invoice workflow
-  invoiceStatus           String      @default("NONE") // NONE | REQUESTED | ISSUED
+  // E-Invoice 2-step workflow: NONE | REQUESTED | DRAFT_SENT | CUSTOMER_CONFIRMED | CUSTOMER_REJECTED | ISSUED
+  invoiceStatus           String      @default("NONE")
   invoiceRequestedAt      DateTime?
   invoiceBusinessName     String      @default("")
   invoiceTaxCode          String      @default("")
   invoiceTaxAddress       String      @default("")
   invoiceEmail            String      @default("")
+  invoiceDraftFileName    String      @default("")
+  invoiceDraftStorageKey  String      @default("")
+  invoiceDraftNote        String      @default("")
+  invoiceDraftSentAt      DateTime?
+  invoiceConfirmedAt      DateTime?
+  invoiceRejectReason     String      @default("")
+  invoiceRejectedAt       DateTime?
   invoiceNumber           String      @default("")
   invoiceFileName         String      @default("")
   invoiceStorageKey       String      @default("")

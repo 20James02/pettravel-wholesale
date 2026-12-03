@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -137,15 +137,103 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     setSelectedChoice((prev) => ({ ...prev, [product.id]: { size, color } }));
   };
 
+  // Real-time inventory & wholesale price sync from /api/products/live-stock
+  const [liveStockMap, setLiveStockMap] = useState<
+    Record<
+      string,
+      {
+        stockQty: number;
+        stockStatus: string;
+        wholesalePrice?: number;
+        imageUrl?: string;
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    let active = true;
+    const syncLiveStock = async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        const res = await fetch("/api/products/live-stock", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data?.variants) {
+          setLiveStockMap(data.variants);
+        }
+      } catch {
+        // Silent retry on next interval
+      }
+    };
+
+    const interval = setInterval(syncLiveStock, 15_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        syncLiveStock();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, []);
+
+  const liveProducts = useMemo(() => {
+    if (Object.keys(liveStockMap).length === 0) return initialData.products;
+    return initialData.products.map((p) => {
+      let changed = false;
+      const nextVariants = p.variants.map((v) => {
+        const live = liveStockMap[v.id];
+        if (!live) return v;
+        const nextPrice =
+          initialData.isAuthenticated && live.wholesalePrice !== undefined
+            ? live.wholesalePrice
+            : v.wholesalePrice;
+        const nextImg = live.imageUrl || v.imageUrl;
+        if (
+          live.stockQty === v.stockQty &&
+          live.stockStatus === v.stockStatus &&
+          nextPrice === v.wholesalePrice &&
+          nextImg === v.imageUrl
+        ) {
+          return v;
+        }
+        changed = true;
+        return {
+          ...v,
+          stockQty: live.stockQty,
+          stockStatus: live.stockStatus as CatalogVariantDTO["stockStatus"],
+          wholesalePrice: nextPrice,
+          imageUrl: nextImg,
+        };
+      });
+      if (!changed) return p;
+      const totalStock = nextVariants.reduce((sum, v) => sum + v.stockQty, 0);
+      return { ...p, variants: nextVariants, totalStock };
+    });
+  }, [initialData.products, initialData.isAuthenticated, liveStockMap]);
+
   const visibleProducts = useMemo(
-    () => initialData.products.slice(0, visibleCount),
-    [initialData.products, visibleCount]
+    () => liveProducts.slice(0, visibleCount),
+    [liveProducts, visibleCount]
   );
 
   const totalVariantCount = useMemo(
-    () => initialData.products.reduce((sum, p) => sum + p.variants.length, 0),
-    [initialData.products]
+    () => liveProducts.reduce((sum, p) => sum + p.variants.length, 0),
+    [liveProducts]
   );
+
+  const activeQuickViewProduct = useMemo(() => {
+    if (!quickViewProduct) return null;
+    return liveProducts.find((p) => p.id === quickViewProduct.id) || quickViewProduct;
+  }, [liveProducts, quickViewProduct]);
 
   const pendingBulkEntries = useMemo(() => {
     const entries: Array<{
@@ -1422,7 +1510,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
       {/* Quick View Color x Size Matrix Drawer */}
       <QuickViewDrawer
-        product={quickViewProduct}
+        product={activeQuickViewProduct}
         isAuthenticated={initialData.isAuthenticated}
         onClose={() => setQuickViewProduct(null)}
       />

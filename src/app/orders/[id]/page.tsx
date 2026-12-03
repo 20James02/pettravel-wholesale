@@ -60,13 +60,25 @@ interface OrderDetail {
   timelineJson: string;
   shippingConfirmedByAdmin?: boolean;
   adminConfirmedAt?: string | null;
-  invoiceStatus?: "NONE" | "REQUESTED" | "ISSUED";
+  invoiceStatus?:
+    | "NONE"
+    | "REQUESTED"
+    | "DRAFT_SENT"
+    | "CUSTOMER_CONFIRMED"
+    | "CUSTOMER_REJECTED"
+    | "ISSUED";
   invoiceRequestedAt?: string | null;
   invoiceBusinessName?: string;
   invoiceTaxCode?: string;
   invoiceTaxAddress?: string;
   invoiceEmail?: string;
   invoiceNumber?: string;
+  invoiceDraftFileName?: string;
+  invoiceDraftNote?: string;
+  invoiceDraftSentAt?: string | null;
+  invoiceConfirmedAt?: string | null;
+  invoiceRejectReason?: string;
+  invoiceRejectedAt?: string | null;
   invoiceFileName?: string;
   invoiceIssuedAt?: string | null;
   createdAt: string;
@@ -113,6 +125,44 @@ export default function OrderDetailPage({
   const [busyAction, setBusyAction] = useState(false);
   const [actionMsg, setActionMsg] = useState("");
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  // Customer Draft Invoice Confirmation / Rejection Popups
+  const [showConfirmDraftPopup, setShowConfirmDraftPopup] = useState(false);
+  const [showRejectDraftPopup, setShowRejectDraftPopup] = useState(false);
+  const [showRejectFinalConfirm, setShowRejectFinalConfirm] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const [draftActionBusy, setDraftActionBusy] = useState(false);
+  const [draftActionErr, setDraftActionErr] = useState("");
+
+  const handleDraftDecision = async (action: "CONFIRM" | "REJECT") => {
+    setDraftActionBusy(true);
+    setDraftActionErr("");
+    try {
+      const res = await fetch(`/api/orders/${id}/invoice-confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          action === "CONFIRM"
+            ? { action: "CONFIRM" }
+            : { action: "REJECT", reason: rejectReason.trim() }
+        ),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDraftActionErr(data.error || "Không thể gửi phản hồi bản nháp");
+        return;
+      }
+      setActionMsg(data.message || "Đã gửi phản hồi hóa đơn!");
+      setShowConfirmDraftPopup(false);
+      setShowRejectDraftPopup(false);
+      setShowRejectFinalConfirm(false);
+      setRejectReason("");
+      await fetchOrder();
+    } catch {
+      setDraftActionErr("Lỗi kết nối máy chủ");
+    } finally {
+      setDraftActionBusy(false);
+    }
+  };
 
   const fetchOrder = async () => {
     try {
@@ -689,7 +739,22 @@ export default function OrderDetailPage({
               )}
               {order.invoiceStatus === "REQUESTED" && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  Đang xử lý
+                  Đang tạo bản nháp
+                </span>
+              )}
+              {order.invoiceStatus === "DRAFT_SENT" && (
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                  Chờ bạn xác nhận
+                </span>
+              )}
+              {order.invoiceStatus === "CUSTOMER_CONFIRMED" && (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  Đã xác nhận nháp
+                </span>
+              )}
+              {order.invoiceStatus === "CUSTOMER_REJECTED" && (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                  Đang chỉnh sửa
                 </span>
               )}
             </h3>
@@ -712,8 +777,7 @@ export default function OrderDetailPage({
                   )}
                   {order.invoiceIssuedAt && (
                     <div className="mt-0.5 text-[10px] text-emerald-700">
-                      Phát hành:{" "}
-                      {new Date(order.invoiceIssuedAt).toLocaleString("vi-VN")}
+                      Phát hành: {formatDateTimeVN(order.invoiceIssuedAt)}
                     </div>
                   )}
                 </div>
@@ -722,19 +786,107 @@ export default function OrderDetailPage({
                     href={`/api/orders/${order.id}/invoice`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800"
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     Xem PDF
                   </a>
                   <a
                     href={`/api/orders/${order.id}/invoice?download=1`}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:border-teal-600 hover:text-teal-700"
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:border-teal-600 hover:text-teal-700"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Tải PDF
                   </a>
                 </div>
+              </div>
+            ) : order.invoiceStatus === "DRAFT_SENT" ? (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-blue-200 bg-blue-50/80 p-3 text-blue-950">
+                  <div className="font-bold">
+                    Admin đã gửi Bản nháp Hóa đơn điện tử
+                  </div>
+                  <p className="mt-1 text-[11px] text-blue-900">
+                    Vui lòng mở xem bản nháp PDF để đối chiếu Tên đơn vị, MST, địa chỉ, danh sách hàng hóa và tổng tiền trước khi Admin phát hành chính thức.
+                  </p>
+                  {order.invoiceDraftNote && (
+                    <div className="mt-1.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] italic text-blue-900">
+                      Ghi chú Admin: {order.invoiceDraftNote}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={`/api/orders/${order.id}/invoice?type=draft`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-blue-300 bg-white px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Xem bản nháp
+                  </a>
+                  <a
+                    href={`/api/orders/${order.id}/invoice?type=draft&download=1`}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Tải bản nháp
+                  </a>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftActionErr("");
+                      setShowConfirmDraftPopup(true);
+                    }}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Xác nhận chính xác
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftActionErr("");
+                      setShowRejectDraftPopup(true);
+                    }}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                  >
+                    <XCircle className="h-4 w-4" />
+                    Từ chối / Báo sai
+                  </button>
+                </div>
+              </div>
+            ) : order.invoiceStatus === "CUSTOMER_CONFIRMED" ? (
+              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-emerald-900">
+                <div className="font-bold">
+                  Bạn đã xác nhận Bản nháp HĐĐT chính xác
+                </div>
+                <p className="text-[11px] text-emerald-800">
+                  Admin đã nhận thông báo và đang tiến hành xuất Hóa đơn điện tử chính thức. Bản PDF chính thức sẽ xuất hiện ngay tại đây sau vài phút.
+                </p>
+              </div>
+            ) : order.invoiceStatus === "CUSTOMER_REJECTED" ? (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-rose-900">
+                <div className="font-bold">
+                  Đã gửi yêu cầu chỉnh sửa bản nháp tới Admin
+                </div>
+                {order.invoiceRejectReason && (
+                  <p className="text-[11px] text-rose-800">
+                    Lý do: <strong>{order.invoiceRejectReason}</strong>
+                  </p>
+                )}
+                <a
+                  href="https://zalo.me/0901888999"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                >
+                  Liên hệ trực tiếp qua Zalo
+                </a>
               </div>
             ) : order.invoiceStatus === "REQUESTED" ? (
               <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-amber-900">
@@ -882,6 +1034,163 @@ export default function OrderDetailPage({
           fetchOrder();
         }}
       />
+
+      {/* Customer Confirm Draft Invoice Popup */}
+      {showConfirmDraftPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Chắc chắn xác nhận bản nháp Hóa đơn điện tử chính xác?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Sau khi bạn xác nhận, Admin sẽ tiến hành <strong>phát hành Hóa đơn điện tử chính thức</strong> theo đúng thông tin trên bản nháp (Tên đơn vị, MST, địa chỉ, danh sách hàng hóa, tổng tiền). Hóa đơn sau khi phát hành sẽ không thể tự chỉnh sửa.
+                </p>
+              </div>
+            </div>
+            {draftActionErr && (
+              <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {draftActionErr}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                disabled={draftActionBusy}
+                onClick={() => setShowConfirmDraftPopup(false)}
+                className="min-h-[40px] rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Kiểm tra lại
+              </button>
+              <button
+                type="button"
+                disabled={draftActionBusy}
+                onClick={() => handleDraftDecision("CONFIRM")}
+                className="min-h-[40px] rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {draftActionBusy ? "Đang xác nhận..." : "Chắc chắn xác nhận chính xác"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Reject Draft Invoice Popup */}
+      {showRejectDraftPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
+                <XCircle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Từ chối bản nháp & Yêu cầu chỉnh sửa
+                </h3>
+                <p className="mt-1 text-xs text-slate-600">
+                  Nhập rõ nội dung sai sót (MST, địa chỉ, tên hàng, số lượng...) để Admin sửa lại bản nháp mới, hoặc liên hệ trực tiếp qua Zalo.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Ghi chú lý do từ chối / cần chỉnh sửa *
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="VD: Sai địa chỉ xuất hóa đơn, vui lòng đổi thành Phường 6 Quận 3..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-rose-500 focus:outline-none"
+              />
+            </div>
+
+            {draftActionErr && (
+              <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {draftActionErr}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <a
+                href="https://zalo.me/0901888999"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+              >
+                Liên hệ qua Zalo
+              </a>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRejectDraftPopup(false);
+                    setShowRejectFinalConfirm(false);
+                  }}
+                  className="min-h-[38px] rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (rejectReason.trim().length < 3) {
+                      setDraftActionErr("Vui lòng nhập lý do từ chối (tối thiểu 3 ký tự)");
+                      return;
+                    }
+                    setDraftActionErr("");
+                    setShowRejectFinalConfirm(true);
+                  }}
+                  className="min-h-[38px] rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  Gửi yêu cầu sửa
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Final Confirm Popup for Rejecting Draft */}
+      {showRejectFinalConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/70 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+            <h4 className="text-sm font-bold text-slate-900">
+              Chắc chắn từ chối bản nháp hóa đơn này?
+            </h4>
+            <p className="text-xs text-slate-600">
+              Hệ thống sẽ thông báo ngay cho Admin tạm dừng xuất hóa đơn và chỉnh sửa theo ghi chú của bạn:
+              <br />
+              <strong className="mt-1 inline-block text-rose-700">
+                &ldquo;{rejectReason.trim()}&rdquo;
+              </strong>
+            </p>
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                disabled={draftActionBusy}
+                onClick={() => setShowRejectFinalConfirm(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                disabled={draftActionBusy}
+                onClick={() => handleDraftDecision("REJECT")}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {draftActionBusy ? "Đang gửi..." : "Chắc chắn từ chối"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

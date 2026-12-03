@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Save,
   Check,
@@ -12,6 +13,7 @@ import {
   Trash2,
   X,
   ImagePlus,
+  Edit3,
 } from "lucide-react";
 import { parseTierPrices } from "@/lib/text";
 
@@ -63,7 +65,7 @@ export function AdminProductsClient({
   initialStockFilter?: string;
 }) {
   const [subTab, setSubTab] = useState<"variants" | "products" | "categories">(
-    "variants"
+    initialStockFilter ? "variants" : "products"
   );
 
   // Variants state
@@ -674,14 +676,22 @@ export function AdminProductsClient({
               placeholder="Tìm tên sản phẩm, mã SP, danh mục..."
               className="w-full max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs"
             />
-            <button
-              type="button"
-              onClick={() => setShowCreateProd((s) => !s)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {showCreateProd ? "Đóng form" : "Thêm sản phẩm mới"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/admin/products/new"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm sản phẩm đầy đủ
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowCreateProd((s) => !s)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                {showCreateProd ? "Đóng form nhanh" : "Tạo nhanh"}
+              </button>
+            </div>
           </div>
 
           {createMsg && (
@@ -811,7 +821,14 @@ export function AdminProductsClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/admin/products/${p.id}/edit`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-700"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Sửa / Xóa
+                    </Link>
                     <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700">
                       <ImagePlus className="h-3.5 w-3.5" />
                       {uploadingProdId === p.id ? "Đang tải..." : "Đổi ảnh R2"}

@@ -15,6 +15,9 @@ export type AuditAction =
   | "ADMIN_RESET_PASSWORD"
   | "ORDER_ADMIN_CONFIRMED"
   | "INVOICE_REQUESTED"
+  | "INVOICE_DRAFT_SENT"
+  | "INVOICE_CUSTOMER_CONFIRMED"
+  | "INVOICE_CUSTOMER_REJECTED"
   | "INVOICE_UPLOADED";
 
 export async function recordAuditLog(params: {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
@@ -9,6 +10,10 @@ const updateVariantSchema = z.object({
   stockQty: z.number().int().min(0).optional(),
   moq: z.number().int().positive().optional(),
   packSize: z.number().int().positive().optional(),
+  packUnit: z.string().trim().min(1).max(30).optional(),
+  color: z.string().trim().max(60).optional(),
+  size: z.string().trim().max(60).optional(),
+  dimensions: z.string().trim().max(120).optional(),
   imageUrl: z.string().max(500).optional(),
   stockStatus: z
     .enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK", "INCOMING"])
@@ -71,11 +76,45 @@ export async function PATCH(
       data,
     });
 
+    revalidatePath("/");
     return NextResponse.json({ variant: updated });
   } catch (err) {
     console.error("PATCH /api/admin/variants/[id] error:", err);
     return NextResponse.json(
-      { error: "Không thể cập nhật biến thể" },
+      { error: "Không thể cập nhật sản phẩm" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const auth = await requireAdminPermission("products:manage");
+    if (auth.response) return auth.response;
+
+    const { id } = await context.params;
+    const usedCount = await prisma.orderItem.count({
+      where: { variantId: id },
+    });
+
+    if (usedCount === 0) {
+      await prisma.productVariant.delete({ where: { id } });
+    } else {
+      await prisma.productVariant.update({
+        where: { id },
+        data: { isActive: false },
+      });
+    }
+
+    revalidatePath("/");
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("DELETE /api/admin/variants/[id] error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa phân loại" },
       { status: 500 }
     );
   }
