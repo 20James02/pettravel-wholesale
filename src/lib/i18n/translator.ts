@@ -1,0 +1,426 @@
+import crypto from "crypto";
+import { prisma } from "@/lib/prisma";
+import { normalizeVietnamese } from "@/lib/text";
+import { SUPPORTED_LOCALES, type Locale } from "./config";
+
+// High-accuracy instant domain glossary for colors, units, and stock statuses
+const GLOSSARY: Record<string, Partial<Record<Locale, string>>> = {
+  "mac dinh": {
+    vi: "Mặc định",
+    en: "Standard",
+    th: "มาตรฐาน",
+    id: "Standar",
+    ms: "Piawai",
+    km: "ស្តង់ដារ",
+    lo: "ມາດຕະຖານ",
+  },
+  "tieu chuan": {
+    vi: "Tiêu chuẩn",
+    en: "Standard",
+    th: "มาตรฐาน",
+    id: "Standar",
+    ms: "Piawai",
+    km: "ស្តង់ដារ",
+    lo: "ມາດຕະຖານ",
+  },
+  "cai": {
+    vi: "Cái",
+    en: "pc",
+    th: "ชิ้น",
+    id: "pcs",
+    ms: "unit",
+    km: "គ្រឿង",
+    lo: "ອັນ",
+  },
+  "set": {
+    vi: "Set",
+    en: "Set",
+    th: "เซ็ต",
+    id: "Set",
+    ms: "Set",
+    km: "ឈុត",
+    lo: "ຊຸດ",
+  },
+  "xanh la": {
+    vi: "Xanh lá",
+    en: "Green",
+    th: "สีเขียว",
+    id: "Hijau",
+    ms: "Hijau",
+    km: "បៃតង",
+    lo: "ສີຂຽວ",
+  },
+  "vang": {
+    vi: "Vàng",
+    en: "Yellow",
+    th: "สีเหลือง",
+    id: "Kuning",
+    ms: "Kuning",
+    km: "លឿង",
+    lo: "ສີເຫຼືອງ",
+  },
+  "hong": {
+    vi: "Hồng",
+    en: "Pink",
+    th: "สีชมพู",
+    id: "Merah Muda",
+    ms: "Merah Jambu",
+    km: "ផ្កាឈូក",
+    lo: "ສີບົວ",
+  },
+  "xam": {
+    vi: "Xám",
+    en: "Gray",
+    th: "สีเทา",
+    id: "Abu-abu",
+    ms: "Kelabu",
+    km: "ប្រផេះ",
+    lo: "ສີເທົາ",
+  },
+  "xanh duong": {
+    vi: "Xanh dương",
+    en: "Blue",
+    th: "สีน้ำเงิน",
+    id: "Biru",
+    ms: "Biru",
+    km: "ខៀវ",
+    lo: "ສີຟ້າ",
+  },
+  "den": {
+    vi: "Đen",
+    en: "Black",
+    th: "สีดำ",
+    id: "Hitam",
+    ms: "Hitam",
+    km: "ខ្មៅ",
+    lo: "ສີດຳ",
+  },
+  "trang": {
+    vi: "Trắng",
+    en: "White",
+    th: "สีขาว",
+    id: "Putih",
+    ms: "Putih",
+    km: "ស",
+    lo: "ສີຂາວ",
+  },
+  "nau": {
+    vi: "Nâu",
+    en: "Brown",
+    th: "สีน้ำตาล",
+    id: "Cokelat",
+    ms: "Coklat",
+    km: "ត្នោត",
+    lo: "ສີນ້ຳຕານ",
+  },
+  "tim": {
+    vi: "Tím",
+    en: "Purple",
+    th: "สีม่วง",
+    id: "Ungu",
+    ms: "Ungu",
+    km: "ស្វាយ",
+    lo: "ສີມ່ວງ",
+  },
+  "cam": {
+    vi: "Cam",
+    en: "Orange",
+    th: "สีส้ม",
+    id: "Oranye",
+    ms: "Jingga",
+    km: "ទឹកក្រូច",
+    lo: "ສີສົ້ມ",
+  },
+  "do": {
+    vi: "Đỏ",
+    en: "Red",
+    th: "สีแดง",
+    id: "Merah",
+    ms: "Merah",
+    km: "ក្រហម",
+    lo: "ສີແດງ",
+  },
+  "kem": {
+    vi: "Kem",
+    en: "Cream",
+    th: "สีครีม",
+    id: "Krem",
+    ms: "Krim",
+    km: "ពណ៌ក្រែម",
+    lo: "ສີຄີມ",
+  },
+  "be": {
+    vi: "Be",
+    en: "Beige",
+    th: "สีเบจ",
+    id: "Beige",
+    ms: "Beige",
+    km: "ពណ៌បន៍ត្នោតខ្ចី",
+    lo: "ສີເບຈ",
+  },
+  "xanh reu": {
+    vi: "Xanh rêu",
+    en: "Moss Green",
+    th: "เขียวขี้ม้า",
+    id: "Hijau Lumut",
+    ms: "Hijau Lumut",
+    km: "បៃតងចាស់",
+    lo: "ສີຂຽວແກ່",
+  },
+  "xanh ngoc": {
+    vi: "Xanh ngọc",
+    en: "Mint Teal",
+    th: "เขียวมิ้นต์",
+    id: "Hijau Tosca",
+    ms: "Hijau Zamrud",
+    km: "បៃតងត្បូង",
+    lo: "ສີຂຽວມິ້ນ",
+  },
+  "xanh mint": {
+    vi: "Xanh mint",
+    en: "Mint Green",
+    th: "เขียวมิ้นต์",
+    id: "Hijau Mint",
+    ms: "Hijau Pudina",
+    km: "បៃតងមីន",
+    lo: "ສີຂຽວມິ້ນ",
+  },
+  "dang ve": {
+    vi: "Đang về",
+    en: "Restocking",
+    th: "กำลังเข้า",
+    id: "Segera Restok",
+    ms: "Akan Tiba",
+    km: "កំពុងមកដល់",
+    lo: "ກຳລັງເຂົ້າ",
+  },
+  "het hang": {
+    vi: "Hết hàng",
+    en: "Out of stock",
+    th: "สินค้าหมด",
+    id: "Stok habis",
+    ms: "Habis stok",
+    km: "អស់ស្តុក",
+    lo: "ສິນຄ້າໝົດ",
+  },
+};
+
+const memCache = new Map<string, string>();
+
+function hashText(text: string): string {
+  return crypto.createHash("sha256").update(text).digest("hex").slice(0, 32);
+}
+
+async function fetchGoogleTranslate(
+  text: string,
+  targetLang: Locale
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+      targetLang
+    )}&dt=t&q=${encodeURIComponent(text)}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+    const joined = (data[0] as Array<[string]>)
+      .map((part) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
+      .join("");
+    return joined.trim() || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Translate a batch of arbitrary strings into `targetLang` with:
+ * 1) Instant domain glossary
+ * 2) In-memory + persistent Prisma `TranslationCache`
+ * 3) Live chunked auto-translation for unseen strings
+ */
+export async function translateTexts(
+  texts: string[],
+  targetLang: Locale
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const uniqueClean = Array.from(
+    new Set(texts.map((t) => (t || "").trim()).filter((t) => t.length > 0))
+  );
+
+  if (uniqueClean.length === 0) return result;
+
+  const missingAfterFast: Array<{ text: string; hash: string }> = [];
+
+  for (const text of uniqueClean) {
+    // Skip pure numbers/dimensions/SKU codes
+    if (/^[A-Z0-9\s\-_./×x,:()]+$/i.test(text) && !/[a-zA-Z]{3,}/.test(text)) {
+      result.set(text, text);
+      continue;
+    }
+
+    // 1. Glossary lookup
+    const norm = normalizeVietnamese(text);
+    const gloss = GLOSSARY[norm]?.[targetLang];
+    if (gloss) {
+      result.set(text, gloss);
+      continue;
+    }
+
+    // 2. Memory cache lookup
+    const h = hashText(text);
+    const memKey = `${targetLang}:${h}`;
+    const memHit = memCache.get(memKey);
+    if (memHit) {
+      result.set(text, memHit);
+      continue;
+    }
+
+    missingAfterFast.push({ text, hash: h });
+  }
+
+  if (missingAfterFast.length === 0) return result;
+
+  // 3. Persistent DB cache lookup
+  const dbRows = await prisma.translationCache.findMany({
+    where: {
+      targetLang,
+      sourceHash: { in: missingAfterFast.map((m) => m.hash) },
+    },
+  });
+  const dbMap = new Map(dbRows.map((r) => [r.sourceHash, r.translatedText]));
+
+  const needLive: Array<{ text: string; hash: string }> = [];
+  for (const item of missingAfterFast) {
+    const hit = dbMap.get(item.hash);
+    if (hit) {
+      result.set(item.text, hit);
+      memCache.set(`${targetLang}:${item.hash}`, hit);
+    } else {
+      needLive.push(item);
+    }
+  }
+
+  if (needLive.length === 0) return result;
+
+  // 4. Live batch auto-translation (chunked by ~1400 chars with safe delimiter)
+  const DELIM = "\n|||\n";
+  const chunks: Array<Array<{ text: string; hash: string }>> = [];
+  let curChunk: Array<{ text: string; hash: string }> = [];
+  let curLen = 0;
+
+  for (const item of needLive) {
+    // Limit live translation per request to first 120 unseen strings so page stays fast
+    if (chunks.length >= 8) break;
+    const itemLen = item.text.length + DELIM.length;
+    if (curChunk.length > 0 && curLen + itemLen > 1400) {
+      chunks.push(curChunk);
+      curChunk = [item];
+      curLen = itemLen;
+    } else {
+      curChunk.push(item);
+      curLen += itemLen;
+    }
+  }
+  if (curChunk.length > 0 && chunks.length < 8) {
+    chunks.push(curChunk);
+  }
+
+  const toPersist: Array<{
+    sourceHash: string;
+    targetLang: string;
+    sourceText: string;
+    translatedText: string;
+  }> = [];
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const joined = chunk
+        .map((c) => c.text.replace(/\r?\n/g, " "))
+        .join(DELIM);
+      const translatedBlock = await fetchGoogleTranslate(joined, targetLang);
+      if (!translatedBlock) {
+        for (const c of chunk) result.set(c.text, c.text);
+        return;
+      }
+
+      const parts = translatedBlock.split(/\s*\|\|\|\s*/);
+      if (parts.length === chunk.length) {
+        chunk.forEach((c, idx) => {
+          const out = parts[idx]?.trim() || c.text;
+          result.set(c.text, out);
+          memCache.set(`${targetLang}:${c.hash}`, out);
+          toPersist.push({
+            sourceHash: c.hash,
+            targetLang,
+            sourceText: c.text,
+            translatedText: out,
+          });
+        });
+      } else {
+        // Fallback: translate items individually in this chunk
+        for (const c of chunk) {
+          const single = (await fetchGoogleTranslate(c.text, targetLang)) || c.text;
+          result.set(c.text, single);
+          memCache.set(`${targetLang}:${c.hash}`, single);
+          toPersist.push({
+            sourceHash: c.hash,
+            targetLang,
+            sourceText: c.text,
+            translatedText: single,
+          });
+        }
+      }
+    })
+  );
+
+  // Fill any remaining unchunked items with original text
+  for (const item of needLive) {
+    if (!result.has(item.text)) {
+      result.set(item.text, item.text);
+    }
+  }
+
+  // Persist new translations into SQLite/Postgres cache
+  if (toPersist.length > 0) {
+    await Promise.all(
+      toPersist.map((row) =>
+        prisma.translationCache
+          .upsert({
+            where: {
+              sourceHash_targetLang: {
+                sourceHash: row.sourceHash,
+                targetLang: row.targetLang,
+              },
+            },
+            update: { translatedText: row.translatedText },
+            create: row,
+          })
+          .catch(() => {})
+      )
+    );
+  }
+
+  return result;
+}
+
+/**
+ * Called when Admin creates or edits a product in any 1 language:
+ * automatically translates into all 7 Southeast Asian languages in parallel.
+ */
+export async function prewarmAllLocales(texts: string[]): Promise<void> {
+  const clean = texts.map((t) => (t || "").trim()).filter(Boolean);
+  if (clean.length === 0) return;
+
+  await Promise.all(
+    SUPPORTED_LOCALES.map((loc) =>
+      translateTexts(clean, loc.code).catch(() => {})
+    )
+  );
+}

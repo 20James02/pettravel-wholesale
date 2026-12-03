@@ -1,0 +1,600 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  X,
+  Layers,
+  Check,
+  Lock,
+  ShoppingCart,
+  PackageCheck,
+  Ruler,
+  Palette,
+  Minus,
+  Plus,
+} from "lucide-react";
+import type { CatalogProductDTO } from "@/types/wholesale";
+import { useCartStore } from "@/store/cart-store";
+import {
+  formatVnd,
+  getEffectiveUnitPrice,
+  normalizeOrderQuantity,
+} from "@/lib/text";
+import { useI18n } from "@/components/I18nProvider";
+
+interface QuickViewDrawerProps {
+  product: CatalogProductDTO | null;
+  isAuthenticated: boolean;
+  onClose: () => void;
+}
+
+export function QuickViewDrawer({
+  product,
+  isAuthenticated,
+  onClose,
+}: QuickViewDrawerProps) {
+  const { dict, tCategory } = useI18n();
+  const { addManyItems, openCart } = useCartStore();
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [selectedSizeFilter, setSelectedSizeFilter] = useState<string>("ALL");
+  const [addedFeedback, setAddedFeedback] = useState(false);
+
+  useEffect(() => {
+    setActiveImageIdx(0);
+    setQuantities({});
+    setSelectedSizeFilter("ALL");
+  }, [product?.id]);
+
+  const uniqueSizes = useMemo(() => {
+    if (!product) return [];
+    const seen = new Set<string>();
+    const list: Array<{ size: string; totalStock: number; minPrice: number | null }> = [];
+    for (const v of product.variants) {
+      const sz = v.size || v.variantName;
+      if (!seen.has(sz)) {
+        seen.add(sz);
+        const matching = product.variants.filter((x) => (x.size || x.variantName) === sz);
+        const totalStock = matching.reduce((s, x) => s + x.stockQty, 0);
+        const minPrice = matching[0]?.wholesalePrice ?? null;
+        list.push({ size: sz, totalStock, minPrice });
+      }
+    }
+    return list;
+  }, [product]);
+
+  const uniqueColors = useMemo(() => {
+    if (!product) return [];
+    const set = new Set(
+      product.variants
+        .map((v) => v.color)
+        .filter((c) => c && c !== "Mặc định")
+    );
+    return Array.from(set);
+  }, [product]);
+
+  if (!product) return null;
+
+  const images = product.images?.length ? product.images : [product.imageUrl];
+  const currentImg = images[activeImageIdx] || images[0];
+
+  const displayedVariants =
+    selectedSizeFilter === "ALL"
+      ? product.variants
+      : product.variants.filter(
+          (v) => (v.size || v.variantName) === selectedSizeFilter
+        );
+
+  const selectedEntries = product.variants
+    .map((v) => ({ variant: v, qty: quantities[v.id] || 0 }))
+    .filter((entry) => entry.qty > 0 && entry.variant.wholesalePrice !== null);
+
+  const previewTotal = selectedEntries.reduce((sum, { variant, qty }) => {
+    const eff = getEffectiveUnitPrice(
+      variant.wholesalePrice ?? 0,
+      variant.tierPrices,
+      qty
+    );
+    return sum + eff * qty;
+  }, 0);
+
+  const handleAddAll = () => {
+    if (selectedEntries.length === 0) return;
+    addManyItems(
+      selectedEntries.map(({ variant, qty }) => ({
+        item: {
+          variantId: variant.id,
+          productId: product.id,
+          productName: product.name,
+          variantName: variant.variantName,
+          sku: variant.sku,
+          imageUrl: product.imageUrl,
+          packUnit: variant.packUnit,
+          packSize: variant.packSize,
+          moq: variant.moq,
+          basePrice: variant.wholesalePrice ?? 0,
+          tierPrices: variant.tierPrices,
+          stockQty: variant.stockQty,
+        },
+        qty,
+      }))
+    );
+    setAddedFeedback(true);
+    setQuantities({});
+    setTimeout(() => {
+      setAddedFeedback(false);
+      onClose();
+      openCart();
+    }, 450);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch">
+      <div
+        className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+        onClick={onClose}
+      />
+      <aside className="relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-full sm:rounded-none">
+        <div className="flex justify-center pt-2 sm:hidden">
+          <span className="h-1.5 w-10 rounded-full bg-slate-300" />
+        </div>
+
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+              <span className="rounded bg-teal-50 px-2 py-0.5 font-mono font-bold text-teal-800">
+                {product.code}
+              </span>
+              <span className="font-semibold text-slate-700">
+                {tCategory(product.category.slug, product.category.name)}
+              </span>
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                {dict.catalog.totalStock}: {product.totalStock}
+              </span>
+              {product.stockNote && (
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                  {product.stockNote}
+                </span>
+              )}
+            </div>
+            <h2 className="mt-1 text-sm font-bold text-slate-900 sm:text-base">
+              {product.name}
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng chi tiết sản phẩm"
+            onClick={onClose}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          {/* Gallery & Specs */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+            <div className="sm:col-span-5">
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                <img
+                  src={currentImg}
+                  alt={product.name}
+                  className="aspect-square w-full object-contain"
+                />
+              </div>
+              {images.length > 1 && (
+                <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+                  {images.map((src, idx) => (
+                    <button
+                      key={src}
+                      type="button"
+                      onClick={() => setActiveImageIdx(idx)}
+                      className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition-all sm:h-12 sm:w-12 ${
+                        idx === activeImageIdx
+                          ? "border-teal-700 ring-2 ring-teal-700/20"
+                          : "border-slate-200 opacity-75 hover:opacity-100"
+                      }`}
+                    >
+                      <img
+                        src={src}
+                        alt={`${product.code} ảnh ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5 text-xs sm:col-span-7">
+              {product.dimensions && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                    <Ruler className="h-3.5 w-3.5 text-teal-700" />
+                    Kích thước ({uniqueSizes.length} phân loại)
+                  </div>
+                  <p className="mt-1 text-slate-700">{product.dimensions}</p>
+                </div>
+              )}
+              {uniqueColors.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                    <Palette className="h-3.5 w-3.5 text-teal-700" />
+                    Màu sắc ({uniqueColors.length} màu — tồn kho riêng từng màu)
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {uniqueColors.map((c) => (
+                      <span
+                        key={c}
+                        className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="rounded-xl border border-slate-100 bg-white p-3 leading-relaxed whitespace-pre-line text-slate-600">
+                {product.description}
+              </div>
+            </div>
+          </div>
+
+          {/* Color x Size Stock Matrix */}
+          <div>
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <Layers className="h-4 w-4 text-teal-700" />
+                {dict.quickView.matrixTitle} ({product.variants.length} SKU)
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                {dict.quickView.matrixSub}
+              </span>
+            </div>
+
+            {/* Size Filter Tabs when > 1 size */}
+            {uniqueSizes.length > 1 && (
+              <div className="no-scrollbar mb-3 flex gap-1.5 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSizeFilter("ALL")}
+                  className={`min-h-[36px] shrink-0 rounded-lg border px-3 text-xs font-bold transition-colors ${
+                    selectedSizeFilter === "ALL"
+                      ? "border-teal-700 bg-teal-700 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                  }`}
+                >
+                  Tất cả ({product.variants.length})
+                </button>
+                {uniqueSizes.map((s) => (
+                  <button
+                    key={s.size}
+                    type="button"
+                    onClick={() => setSelectedSizeFilter(s.size)}
+                    className={`min-h-[36px] shrink-0 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                      selectedSizeFilter === s.size
+                        ? "border-teal-700 bg-teal-50 text-teal-800"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                    }`}
+                  >
+                    {s.size}{" "}
+                    <span className="text-[10px] text-slate-500">
+                      (Kho {s.totalStock})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Mobile Variant Cards */}
+            <div className="space-y-2 md:hidden">
+              {displayedVariants.map((v) => {
+                const qty = quantities[v.id] || 0;
+                const outOfStock = v.stockQty <= 0;
+                return (
+                  <div
+                    key={v.id}
+                    className={`rounded-xl border p-3 transition-colors ${
+                      qty > 0
+                        ? "border-teal-600 bg-teal-50/40"
+                        : "border-slate-200 bg-white"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {v.color && v.color !== "Mặc định" && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-800">
+                              {v.color}
+                            </span>
+                          )}
+                          <span className="text-xs font-bold text-slate-900">
+                            {v.size || v.variantName}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                          {v.sku} {v.dimensions ? `· ${v.dimensions}` : ""}
+                        </div>
+                      </div>
+                      {isAuthenticated && v.wholesalePrice !== null ? (
+                        <div className="text-sm font-bold tabular-nums text-teal-700">
+                          {formatVnd(v.wholesalePrice)}
+                        </div>
+                      ) : (
+                        <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                          Ẩn giá
+                        </span>
+                      )}
+                    </div>
+
+                    {isAuthenticated && (
+                      <div className="mt-2.5 flex items-center justify-between">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            outOfStock
+                              ? "bg-rose-50 text-rose-700"
+                              : v.stockQty < 10
+                              ? "bg-amber-50 text-amber-800"
+                              : "bg-emerald-50 text-emerald-700"
+                          }`}
+                        >
+                          {outOfStock
+                            ? v.stockStatus === "INCOMING"
+                              ? "Đang về"
+                              : "Tạm hết"
+                            : `Còn ${v.stockQty} ${v.packUnit}`}
+                        </span>
+
+                        {!outOfStock && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label="Giảm số lượng"
+                              onClick={() =>
+                                setQuantities((prev) => ({
+                                  ...prev,
+                                  [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
+                                }))
+                              }
+                              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 active:bg-slate-100"
+                            >
+                              <Minus className="h-4 w-4" />
+                            </button>
+                            <input
+                              type="number"
+                              min={0}
+                              max={v.stockQty}
+                              value={qty === 0 ? "" : qty}
+                              placeholder="0"
+                              onChange={(e) => {
+                                const val = Math.max(
+                                  0,
+                                  parseInt(e.target.value || "0", 10)
+                                );
+                                setQuantities((prev) => ({
+                                  ...prev,
+                                  [v.id]: Math.min(v.stockQty, val),
+                                }));
+                              }}
+                              className="h-10 w-14 rounded-xl border border-slate-200 text-center text-base font-bold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              aria-label="Tăng số lượng"
+                              onClick={() =>
+                                setQuantities((prev) => ({
+                                  ...prev,
+                                  [v.id]: Math.min(
+                                    v.stockQty,
+                                    (prev[v.id] || 0) + 1
+                                  ),
+                                }))
+                              }
+                              className="flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 active:bg-teal-100"
+                            >
+                              <Plus className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Variant Matrix Table */}
+            <div className="hidden overflow-hidden rounded-xl border border-slate-200 md:block">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                  <tr>
+                    <th className="px-3.5 py-2.5">Màu sắc</th>
+                    <th className="px-3 py-2.5">Kích thước / Mã</th>
+                    <th className="px-3 py-2.5">Giá sỉ</th>
+                    <th className="px-3 py-2.5 text-right">Tồn kho riêng</th>
+                    <th className="px-3.5 py-2.5 text-right">Số lượng đặt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {displayedVariants.map((v) => {
+                    const qty = quantities[v.id] || 0;
+                    const outOfStock = v.stockQty <= 0;
+
+                    return (
+                      <tr
+                        key={v.id}
+                        className={
+                          qty > 0 ? "bg-teal-50/40" : "hover:bg-slate-50/70"
+                        }
+                      >
+                        <td className="px-3.5 py-2.5">
+                          <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800">
+                            {v.color || "Mặc định"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">
+                            {v.size || v.variantName}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {v.sku} {v.dimensions ? `· ${v.dimensions}` : ""}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {isAuthenticated && v.wholesalePrice !== null ? (
+                            <div className="font-bold tabular-nums text-teal-700">
+                              {formatVnd(v.wholesalePrice)}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                              <Lock className="h-3 w-3" /> Ẩn giá
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          {outOfStock ? (
+                            <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                              {v.stockStatus === "INCOMING"
+                                ? "Đang về"
+                                : "Tạm hết"}
+                            </span>
+                          ) : (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                v.stockQty < 10
+                                  ? "bg-amber-50 text-amber-800"
+                                  : "bg-emerald-50 text-emerald-700"
+                              }`}
+                            >
+                              Còn {v.stockQty}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right">
+                          {isAuthenticated ? (
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={v.stockQty}
+                                disabled={outOfStock}
+                                placeholder="0"
+                                value={qty === 0 ? "" : qty}
+                                onChange={(e) => {
+                                  const val = Math.max(
+                                    0,
+                                    parseInt(e.target.value || "0", 10)
+                                  );
+                                  setQuantities((prev) => ({
+                                    ...prev,
+                                    [v.id]: Math.min(v.stockQty, val),
+                                  }));
+                                }}
+                                onBlur={() => {
+                                  if (qty > 0) {
+                                    const norm = Math.min(
+                                      v.stockQty,
+                                      normalizeOrderQuantity(
+                                        qty,
+                                        v.moq,
+                                        v.packSize
+                                      )
+                                    );
+                                    setQuantities((prev) => ({
+                                      ...prev,
+                                      [v.id]: norm,
+                                    }));
+                                  }
+                                }}
+                                className="w-16 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs font-semibold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100"
+                              />
+                              {!outOfStock && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setQuantities((prev) => ({
+                                      ...prev,
+                                      [v.id]: Math.min(
+                                        v.stockQty,
+                                        (prev[v.id] || 0) + 1
+                                      ),
+                                    }))
+                                  }
+                                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
+                                >
+                                  +1
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div
+          className="border-t border-slate-200 bg-slate-50 px-4 py-3.5 sm:px-6 sm:py-4"
+          style={{ paddingBottom: "max(0.875rem, env(safe-area-inset-bottom))" }}
+        >
+          {isAuthenticated ? (
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-xs text-slate-600">
+                  Đã chọn{" "}
+                  <strong className="text-slate-900">
+                    {selectedEntries.length} màu/size
+                  </strong>{" "}
+                  ({selectedEntries.reduce((s, e) => s + e.qty, 0)} cái)
+                </div>
+                <div className="text-base font-bold tabular-nums text-teal-700">
+                  {formatVnd(previewTotal)}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={selectedEntries.length === 0}
+                onClick={handleAddAll}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                {addedFeedback ? (
+                  <>
+                    <Check className="h-4 w-4" /> {dict.catalog.added}
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart className="h-4 w-4" /> {dict.quickView.addToCart}
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-xs text-slate-600">
+                <PackageCheck className="h-4 w-4 text-teal-700" />
+                Đăng nhập đại lý để xem giá sỉ và lên đơn.
+              </div>
+              <Link
+                href="/login"
+                onClick={onClose}
+                className="inline-flex min-h-[44px] items-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                Đăng nhập
+              </Link>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -1,0 +1,76 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
+
+const updateVariantSchema = z.object({
+  wholesalePrice: z.number().int().positive().optional(),
+  stockQty: z.number().int().min(0).optional(),
+  moq: z.number().int().positive().optional(),
+  packSize: z.number().int().positive().optional(),
+  stockStatus: z
+    .enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK", "INCOMING"])
+    .optional(),
+  tierPrices: z
+    .array(
+      z.object({
+        minQty: z.number().int().positive(),
+        price: z.number().int().positive(),
+      })
+    )
+    .max(10)
+    .optional(),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getSessionUser();
+    if (!user || !hasPermission(user.role, "products:manage")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = updateVariantSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dữ liệu cập nhật không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    const { tierPrices, ...rest } = parsed.data;
+    const data: Record<string, unknown> = { ...rest };
+
+    if (rest.stockQty !== undefined && !rest.stockStatus) {
+      data.stockStatus =
+        rest.stockQty === 0
+          ? "OUT_OF_STOCK"
+          : rest.stockQty < 10
+            ? "LOW_STOCK"
+            : "IN_STOCK";
+    }
+
+    if (tierPrices !== undefined) {
+      const sorted = [...tierPrices].sort((a, b) => a.minQty - b.minQty);
+      data.tierPricesJson = JSON.stringify(sorted);
+    }
+
+    const updated = await prisma.productVariant.update({
+      where: { id },
+      data,
+    });
+
+    return NextResponse.json({ variant: updated });
+  } catch (err) {
+    console.error("PATCH /api/admin/variants/[id] error:", err);
+    return NextResponse.json(
+      { error: "Không thể cập nhật biến thể" },
+      { status: 500 }
+    );
+  }
+}

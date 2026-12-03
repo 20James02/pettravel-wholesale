@@ -1,0 +1,869 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  CheckCircle2,
+  Copy,
+  Check,
+  Printer,
+  RotateCcw,
+  XCircle,
+  Truck,
+  CreditCard,
+  Clock,
+  ArrowLeft,
+  QrCode,
+  Send,
+  FileText,
+  Download,
+  ExternalLink,
+  ShieldCheck,
+} from "lucide-react";
+import { InvoiceRequestModal } from "@/components/InvoiceRequestModal";
+import {
+  BANK_INFO,
+  ORDER_STATUS_META,
+  ORDER_STEPS,
+  PAYMENT_STATUS_META,
+  buildVietQrUrl,
+  getStepIndex,
+  parseTimeline,
+  type OrderStatus,
+  type PaymentStatus,
+} from "@/lib/order-workflow";
+import { formatVnd } from "@/lib/text";
+import { useCartStore } from "@/store/cart-store";
+
+interface OrderDetail {
+  id: string;
+  orderCode: string;
+  status: OrderStatus;
+  paymentMethod: "DEPOSIT_300K" | "BANK_TRANSFER" | "COD";
+  paymentStatus: PaymentStatus;
+  paymentReference: string;
+  isFirstOrder: boolean;
+  shippingMethod: "DELIVERY" | "BUS_CARGO";
+  shippingName: string;
+  shippingPhone: string;
+  zaloPhone: string;
+  shippingAddress: string;
+  trackingNote: string;
+  note: string;
+  subtotal: number;
+  discountAmount: number;
+  shippingFee: number;
+  depositAmount: number;
+  codAmount: number;
+  totalAmount: number;
+  timelineJson: string;
+  shippingConfirmedByAdmin?: boolean;
+  adminConfirmedAt?: string | null;
+  invoiceStatus?: "NONE" | "REQUESTED" | "ISSUED";
+  invoiceRequestedAt?: string | null;
+  invoiceBusinessName?: string;
+  invoiceTaxCode?: string;
+  invoiceTaxAddress?: string;
+  invoiceEmail?: string;
+  invoiceNumber?: string;
+  invoiceFileName?: string;
+  invoiceIssuedAt?: string | null;
+  createdAt: string;
+  user?: {
+    shopName: string;
+    fullName: string;
+    phone: string;
+    email?: string;
+    businessType?: "HOUSEHOLD" | "COMPANY" | "INDIVIDUAL";
+    businessName?: string;
+    taxCode?: string;
+    taxAddress?: string;
+    invoiceEmail?: string;
+  };
+  items: Array<{
+    id: string;
+    sku: string;
+    productName: string;
+    variantName: string;
+    packUnit: string;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+    note: string;
+  }>;
+}
+
+export default function OrderDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const searchParams = useSearchParams();
+  const isJustCreated = searchParams.get("created") === "1";
+  const { addManyItems, openCart } = useCartStore();
+
+  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [paymentRef, setPaymentRef] = useState("");
+  const [busyAction, setBusyAction] = useState(false);
+  const [actionMsg, setActionMsg] = useState("");
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+
+  const fetchOrder = async () => {
+    try {
+      const res = await fetch(`/api/orders/${id}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Không tìm thấy đơn hàng");
+        return;
+      }
+      setOrder(data.order);
+      setPaymentRef(data.order.paymentReference || "");
+    } catch {
+      setError("Lỗi kết nối máy chủ");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOrder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1500);
+  };
+
+  const handleMarkTransferred = async () => {
+    setBusyAction(true);
+    setActionMsg("");
+    try {
+      const res = await fetch(`/api/orders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "MARK_TRANSFERRED",
+          paymentReference: paymentRef.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionMsg(data.error || "Không thể gửi xác nhận chuyển khoản");
+        return;
+      }
+      setOrder(data.order);
+      setActionMsg("Đã gửi thông báo chuyển khoản! Kế toán sẽ sớm đối soát.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (
+      !window.confirm(
+        "Bạn chắc chắn muốn hủy đơn hàng này? Tồn kho sẽ được hoàn lại tự động."
+      )
+    ) {
+      return;
+    }
+    setBusyAction(true);
+    setActionMsg("");
+    try {
+      const res = await fetch(`/api/orders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CANCEL" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionMsg(data.error || "Không thể hủy đơn hàng");
+        return;
+      }
+      setOrder(data.order);
+      setActionMsg("Đã hủy đơn hàng và hoàn lại tồn kho.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleReorder = async () => {
+    const res = await fetch(`/api/orders/${id}/reorder`, { method: "POST" });
+    const data = await res.json();
+    if (res.ok && data.items?.length > 0) {
+      addManyItems(
+        data.items.map(
+          (i: {
+            variantId: string;
+            productId: string;
+            productName: string;
+            variantName: string;
+            sku: string;
+            imageUrl: string;
+            packUnit: string;
+            packSize: number;
+            moq: number;
+            basePrice: number;
+            tierPrices: Array<{ minQty: number; price: number }>;
+            stockQty: number;
+            quantity: number;
+          }) => ({
+            item: {
+              variantId: i.variantId,
+              productId: i.productId,
+              productName: i.productName,
+              variantName: i.variantName,
+              sku: i.sku,
+              imageUrl: i.imageUrl,
+              packUnit: i.packUnit,
+              packSize: i.packSize,
+              moq: i.moq,
+              basePrice: i.basePrice,
+              tierPrices: i.tierPrices,
+              stockQty: i.stockQty,
+            },
+            qty: i.quantity,
+          })
+        )
+      );
+      openCart();
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+        Đang tải chi tiết quy trình đơn hàng...
+      </div>
+    );
+  }
+
+  if (error || !order) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center">
+        <p className="text-sm font-bold text-rose-700">
+          {error || "Không tìm thấy đơn hàng"}
+        </p>
+        <Link
+          href="/orders"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Quay lại danh sách đơn
+        </Link>
+      </div>
+    );
+  }
+
+  const statusMeta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.PENDING;
+  const paymentMeta =
+    PAYMENT_STATUS_META[order.paymentStatus] || PAYMENT_STATUS_META.UNPAID;
+  const currentStepIdx = getStepIndex(order.status);
+  const timeline = parseTimeline(order.timelineJson);
+  const transferAmount =
+    order.paymentMethod === "BANK_TRANSFER"
+      ? order.totalAmount
+      : order.depositAmount;
+  const transferContent = `PTPET ${order.orderCode}`;
+  const qrUrl = buildVietQrUrl(transferAmount, order.orderCode);
+  const showPaymentBox =
+    order.status !== "CANCELLED" &&
+    transferAmount > 0 &&
+    order.paymentStatus !== "PAID" &&
+    order.paymentStatus !== "DEPOSIT_PAID";
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/orders"
+            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-mono text-lg font-bold text-slate-900">
+                {order.orderCode}
+              </h1>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.badgeClass}`}
+              >
+                {statusMeta.label}
+              </span>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${paymentMeta.badgeClass}`}
+              >
+                {paymentMeta.label}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Đặt lúc {new Date(order.createdAt).toLocaleString("vi-VN")}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" /> In phiếu
+          </button>
+          <button
+            type="button"
+            onClick={handleReorder}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Đặt lại 1-Click
+          </button>
+          {order.status === "PENDING" && (
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={handleCancelOrder}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+            >
+              <XCircle className="h-3.5 w-3.5" /> Hủy đơn
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Created Success Banner */}
+      {isJustCreated && (
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-emerald-950">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+          <div className="text-xs leading-relaxed">
+            <div className="text-sm font-bold">
+              Gửi đơn hàng thành công! Admin PT.PET sẽ sớm liên hệ qua Zalo{" "}
+              <span className="font-mono underline">
+                {order.zaloPhone || order.shippingPhone}
+              </span>{" "}
+              để chốt đơn.
+            </div>
+            <p className="mt-0.5 text-emerald-800">
+              {transferAmount > 0 ? (
+                <>
+                  Vui lòng quét mã QR bên dưới để{" "}
+                  <strong>
+                    {order.paymentMethod === "BANK_TRANSFER"
+                      ? `chuyển khoản ${formatVnd(transferAmount)}`
+                      : `cọc trước ${formatVnd(transferAmount)}`}
+                  </strong>{" "}
+                  giữ hàng và bấm <em>&ldquo;Tôi đã chuyển khoản&rdquo;</em>.
+                  Admin có thể hỗ trợ chỉnh sửa thêm/bớt sản phẩm trực tiếp trên
+                  đơn này khi trao đổi qua Zalo.
+                </>
+              ) : (
+                <>
+                  Admin sẽ xác nhận màu sắc, phí vận chuyển và chốt đơn trực
+                  tiếp với bạn qua Zalo.
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {actionMsg && (
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-semibold text-teal-900">
+          {actionMsg}
+        </div>
+      )}
+
+      {/* 5-Step Order Progress Stepper */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Tiến trình xử lý đơn hàng
+          </h2>
+          {order.status === "CANCELLED" && (
+            <span className="text-xs font-bold text-rose-600">
+              Đơn hàng đã bị hủy — tồn kho đã được hoàn lại
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
+          {ORDER_STEPS.map((s, idx) => {
+            const isDone =
+              order.status !== "CANCELLED" && currentStepIdx >= idx;
+            const isCurrent =
+              order.status !== "CANCELLED" && currentStepIdx === idx;
+
+            return (
+              <div
+                key={s.key}
+                className={`rounded-xl border p-3 transition-colors ${
+                  isCurrent
+                    ? "border-teal-700 bg-teal-50/70"
+                    : isDone
+                    ? "border-emerald-200 bg-emerald-50/40"
+                    : "border-slate-200 bg-slate-50/40 opacity-65"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                      isCurrent
+                        ? "bg-teal-700 text-white"
+                        : isDone
+                        ? "bg-emerald-600 text-white"
+                        : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {isDone && !isCurrent ? (
+                      <Check className="h-3 w-3" />
+                    ) : (
+                      idx + 1
+                    )}
+                  </span>
+                  <span className="text-xs font-bold text-slate-900">
+                    {s.label.replace(/^\d+\.\s*/, "")}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+                  {s.shortDesc}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Payment QR & Transfer Confirmation Box */}
+      {showPaymentBox && (
+        <div className="rounded-2xl border border-teal-200 bg-white p-5 shadow-xs print:hidden">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+            <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 md:col-span-4">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <QrCode className="h-4 w-4 text-teal-700" />
+                Quét VietQR thanh toán nhanh
+              </div>
+              <img
+                src={qrUrl}
+                alt={`QR thanh toán ${order.orderCode}`}
+                className="h-48 w-48 rounded-lg border border-slate-200 bg-white object-contain p-1"
+              />
+              <span className="mt-2 text-[11px] text-slate-500">
+                Tự động điền sẵn số tiền & nội dung
+              </span>
+            </div>
+
+            <div className="flex flex-col justify-between space-y-4 md:col-span-8">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <CreditCard className="h-4 w-4 text-teal-700" />
+                  Thông tin chuyển khoản{" "}
+                  {order.paymentMethod === "BANK_TRANSFER"
+                    ? "(Thanh toán 100%)"
+                    : "(Đặt cọc 30%)"}
+                </h2>
+
+                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="text-[11px] text-slate-500">Ngân hàng</div>
+                    <div className="mt-0.5 font-bold text-slate-900">
+                      {BANK_INFO.bankName}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div>
+                      <div className="text-[11px] text-slate-500">
+                        Số tài khoản
+                      </div>
+                      <div className="mt-0.5 font-mono font-bold text-slate-900">
+                        {BANK_INFO.accountNo}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyText("acc", BANK_INFO.accountNo)}
+                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:text-teal-700"
+                    >
+                      {copiedKey === "acc" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/50 p-3">
+                    <div>
+                      <div className="text-[11px] text-teal-800">
+                        Số tiền cần chuyển
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold tabular-nums text-teal-700">
+                        {formatVnd(transferAmount)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyText("amt", String(transferAmount))}
+                      className="rounded-lg border border-teal-200 bg-white p-1.5 text-teal-700"
+                    >
+                      {copiedKey === "amt" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div>
+                      <div className="text-[11px] text-slate-500">
+                        Nội dung chuyển khoản
+                      </div>
+                      <div className="mt-0.5 font-mono font-bold text-slate-900">
+                        {transferContent}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyText("ref", transferContent)}
+                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:text-teal-700"
+                    >
+                      {copiedKey === "ref" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-xs font-bold text-slate-800">
+                  Sau khi chuyển khoản xong, bấm xác nhận để kho ưu tiên xử lý:
+                </div>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={paymentRef}
+                    onChange={(e) => setPaymentRef(e.target.value)}
+                    placeholder="Nhập mã giao dịch ngân hàng (tùy chọn)..."
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={handleMarkTransferred}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {order.paymentStatus === "AWAITING_CONFIRMATION"
+                      ? "Cập nhật mã giao dịch"
+                      : "Tôi đã chuyển khoản"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Order Items & Shipping + Timeline */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-8">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-600">
+              Chi tiết hàng đặt ({order.items.length} SKU)
+            </div>
+            <div className="divide-y divide-slate-100 px-5">
+              {order.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-start justify-between gap-4 py-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                      {item.sku}
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {item.productName}
+                    </span>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {item.variantName} · {formatVnd(item.unitPrice)}/
+                      {item.packUnit}
+                    </div>
+                    {item.note && (
+                      <div className="mt-0.5 text-[11px] italic text-teal-700">
+                        Ghi chú SKU: {item.note}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="font-bold text-slate-900">
+                      {formatVnd(item.lineTotal)}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      × {item.quantity} {item.packUnit}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1.5 border-t border-slate-200 bg-slate-50 px-5 py-4 text-xs">
+              <div className="flex justify-between text-slate-600">
+                <span>Tạm tính</span>
+                <span className="font-semibold tabular-nums text-slate-900">
+                  {formatVnd(order.subtotal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>Phí vận chuyển</span>
+                <span className="font-semibold tabular-nums text-slate-900">
+                  {order.shippingFee === 0
+                    ? "Miễn phí"
+                    : formatVnd(order.shippingFee)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
+                <span>Tổng giá trị đơn</span>
+                <span className="tabular-nums text-teal-700">
+                  {formatVnd(order.totalAmount)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px] text-slate-500">
+                <span>
+                  {order.paymentMethod === "BANK_TRANSFER"
+                    ? "Chuyển khoản 100%"
+                    : "Đặt cọc 30%"}
+                </span>
+                <span className="font-semibold tabular-nums text-slate-800">
+                  {formatVnd(transferAmount)}
+                </span>
+              </div>
+              {order.codAmount > 0 && (
+                <div className="flex justify-between text-[11px] text-slate-500">
+                  <span>COD thu khi nhận hàng</span>
+                  <span className="font-semibold tabular-nums text-slate-800">
+                    {formatVnd(order.codAmount)}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Shipping info + E-Invoice + Audit Timeline */}
+        <div className="space-y-4 lg:col-span-4">
+          {/* E-Invoice Card */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+            <h3 className="mb-3 flex items-center justify-between font-bold text-slate-900">
+              <span className="flex items-center gap-1.5">
+                <FileText className="h-4 w-4 text-teal-700" />
+                Hóa đơn điện tử (VAT)
+              </span>
+              {order.invoiceStatus === "ISSUED" && (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                  Đã phát hành
+                </span>
+              )}
+              {order.invoiceStatus === "REQUESTED" && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Đang xử lý
+                </span>
+              )}
+            </h3>
+
+            {order.invoiceStatus === "ISSUED" ? (
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-emerald-900">
+                  <div className="font-bold">
+                    {order.invoiceNumber
+                      ? `Số hóa đơn: ${order.invoiceNumber}`
+                      : "Hóa đơn điện tử (PDF) đã sẵn sàng"}
+                  </div>
+                  {order.invoiceBusinessName && (
+                    <div className="mt-1 text-[11px] text-emerald-800">
+                      {order.invoiceBusinessName} · MST:{" "}
+                      <span className="font-mono font-semibold">
+                        {order.invoiceTaxCode}
+                      </span>
+                    </div>
+                  )}
+                  {order.invoiceIssuedAt && (
+                    <div className="mt-0.5 text-[10px] text-emerald-700">
+                      Phát hành:{" "}
+                      {new Date(order.invoiceIssuedAt).toLocaleString("vi-VN")}
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={`/api/orders/${order.id}/invoice`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Xem PDF
+                  </a>
+                  <a
+                    href={`/api/orders/${order.id}/invoice?download=1`}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:border-teal-600 hover:text-teal-700"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Tải PDF
+                  </a>
+                </div>
+              </div>
+            ) : order.invoiceStatus === "REQUESTED" ? (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-amber-900">
+                <div className="font-bold">
+                  Đã gửi yêu cầu xuất Hóa đơn điện tử
+                </div>
+                <p className="text-[11px] text-amber-800">
+                  Admin đã nhận thông báo và đang xử lý nội bộ. File hóa đơn PDF
+                  sẽ xuất hiện ngay tại đây sau khi phát hành.
+                </p>
+                {order.invoiceBusinessName && (
+                  <div className="border-t border-amber-200/70 pt-2 text-[11px] text-amber-900">
+                    <div>
+                      <strong>{order.invoiceBusinessName}</strong>
+                    </div>
+                    <div>
+                      MST:{" "}
+                      <span className="font-mono font-semibold">
+                        {order.invoiceTaxCode}
+                      </span>
+                    </div>
+                    <div>Email: {order.invoiceEmail}</div>
+                  </div>
+                )}
+              </div>
+            ) : order.status !== "CANCELLED" ? (
+              <div className="space-y-2.5">
+                <p className="text-slate-600">
+                  Cần xuất Hóa đơn điện tử cho Hộ kinh doanh / Công ty? Bấm nút
+                  bên dưới để gửi yêu cầu cho Admin.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowInvoiceModal(true)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-600 bg-teal-50/60 px-3.5 py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-700 hover:text-white transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Yêu cầu xuất Hóa đơn điện tử
+                </button>
+              </div>
+            ) : (
+              <p className="text-slate-400">
+                Đơn hàng đã hủy không thể yêu cầu xuất hóa đơn.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+            <h3 className="mb-3 flex items-center justify-between font-bold text-slate-900">
+              <span className="flex items-center gap-1.5">
+                <Truck className="h-4 w-4 text-teal-700" />
+                Thông tin giao nhận
+              </span>
+              {order.shippingConfirmedByAdmin ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700">
+                  <ShieldCheck className="h-3 w-3" />
+                  Admin đã xác nhận
+                </span>
+              ) : (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                  Chờ Admin liên hệ
+                </span>
+              )}
+            </h3>
+            <div className="space-y-1.5 text-slate-600">
+              <div>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                  {order.shippingMethod === "BUS_CARGO"
+                    ? "Gửi chành xe / Nhà xe"
+                    : "Giao tận nơi"}
+                </span>
+              </div>
+              <div className="font-bold text-slate-900">
+                {order.shippingName} · {order.shippingPhone}
+              </div>
+              <div>{order.shippingAddress}</div>
+              {order.note && (
+                <div className="rounded-lg bg-slate-50 p-2 italic text-slate-600">
+                  Ghi chú: {order.note}
+                </div>
+              )}
+              {order.trackingNote && (
+                <div className="rounded-lg border border-teal-200 bg-teal-50 p-2.5 text-teal-900">
+                  <div className="text-[10px] font-bold uppercase text-teal-700">
+                    Thông tin vận đơn / Chành xe
+                  </div>
+                  <div className="mt-0.5 font-semibold">
+                    {order.trackingNote}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+            <h3 className="mb-3 flex items-center gap-1.5 font-bold text-slate-900">
+              <Clock className="h-4 w-4 text-teal-700" />
+              Nhật ký xử lý đơn
+            </h3>
+            {timeline.length === 0 ? (
+              <p className="text-slate-400">Chưa có lịch sử cập nhật.</p>
+            ) : (
+              <ol className="space-y-3 border-l-2 border-slate-200 pl-3.5">
+                {[...timeline].reverse().map((ev, i) => (
+                  <li key={`${ev.at}-${i}`} className="relative">
+                    <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-teal-600" />
+                    <div className="font-bold text-slate-900">{ev.label}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {new Date(ev.at).toLocaleString("vi-VN")} · {ev.actor}
+                    </div>
+                    {ev.note && (
+                      <div className="mt-0.5 text-[11px] text-slate-600">
+                        {ev.note}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* E-Invoice Request Popup */}
+      <InvoiceRequestModal
+        open={showInvoiceModal}
+        orderId={order.id}
+        orderCode={order.orderCode}
+        initialProfile={{
+          businessType: order.user?.businessType || "HOUSEHOLD",
+          businessName: order.user?.businessName || "",
+          taxCode: order.user?.taxCode || "",
+          taxAddress: order.user?.taxAddress || "",
+          invoiceEmail: order.user?.invoiceEmail || order.user?.email || "",
+        }}
+        isProfileComplete={Boolean(
+          order.user?.businessName?.trim() &&
+            order.user?.taxCode?.trim() &&
+            order.user?.taxAddress?.trim() &&
+            (order.user?.invoiceEmail?.trim() || order.user?.email?.trim())
+        )}
+        onClose={() => setShowInvoiceModal(false)}
+        onSuccess={(msg) => {
+          setActionMsg(msg);
+          fetchOrder();
+        }}
+      />
+    </div>
+  );
+}

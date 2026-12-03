@@ -1,0 +1,47 @@
+import { prisma } from "@/lib/prisma";
+import { AdminOrdersClient } from "@/components/admin/AdminOrdersClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; payment?: string }>;
+}) {
+  const sp = await searchParams;
+  const orders = await prisma.order.findMany({
+    include: {
+      user: { select: { shopName: true } },
+      _count: { select: { items: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 150,
+  });
+
+  return (
+    <AdminOrdersClient
+      initialStatus={sp.status || ""}
+      initialPayment={sp.payment || ""}
+      initialOrders={orders.map((o) => ({
+        id: o.id,
+        orderCode: o.orderCode,
+        status: o.status,
+        paymentMethod: o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        paymentReference: o.paymentReference,
+        shippingMethod: o.shippingMethod,
+        shippingConfirmedByAdmin: o.shippingConfirmedByAdmin,
+        invoiceStatus: o.invoiceStatus,
+        trackingNote: o.trackingNote,
+        shippingName: o.shippingName,
+        shippingPhone: o.shippingPhone,
+        zaloPhone: o.zaloPhone || o.shippingPhone,
+        totalAmount: o.totalAmount,
+        depositAmount: o.depositAmount,
+        createdAt: o.createdAt.toISOString(),
+        shopName: o.user.shopName,
+        itemCount: o._count.items,
+      }))}
+    />
+  );
+}

@@ -1,0 +1,279 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { canAccessWholesale, getSessionUser } from "@/lib/auth";
+import {
+  getEffectiveUnitPrice,
+  normalizeOrderQuantity,
+  parseTierPrices,
+} from "@/lib/text";
+import {
+  computeDepositAndCod,
+  type PaymentMethod,
+  type TimelineEvent,
+} from "@/lib/order-workflow";
+
+const createOrderSchema = z.object({
+  shippingMethod: z.enum(["DELIVERY", "BUS_CARGO"]).default("DELIVERY"),
+  shippingName: z.string().min(2),
+  shippingPhone: z.string().min(8),
+  zaloPhone: z.string().max(30).optional().default(""),
+  shippingAddress: z.string().min(5),
+  paymentMethod: z.enum(["DEPOSIT_300K", "BANK_TRANSFER", "COD"]).default("DEPOSIT_300K"),
+  voucherCode: z.string().max(40).optional().default(""),
+  note: z.string().max(500).optional().default(""),
+  items: z
+    .array(
+      z.object({
+        variantId: z.string().min(1),
+        quantity: z.number().int().positive(),
+        note: z.string().max(200).optional().default(""),
+      })
+    )
+    .min(1),
+});
+
+export async function GET() {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const orders = await prisma.order.findMany({
+      where: user.role === "ADMIN" ? undefined : { userId: user.id },
+      include: {
+        user: {
+          select: { id: true, fullName: true, shopName: true, phone: true, email: true },
+        },
+        items: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+
+    return NextResponse.json({ orders });
+  } catch (err) {
+    console.error("GET /api/orders error:", err);
+    return NextResponse.json({ error: "Không thể tải danh sách đơn hàng" }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Vui lòng đăng nhập để đặt hàng" },
+        { status: 401 }
+      );
+    }
+    if (!canAccessWholesale(user)) {
+      return NextResponse.json(
+        { error: "Vui lòng đổi mật khẩu lần đầu trước khi đặt hàng" },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const parsed = createOrderSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Thông tin đơn hàng chưa đầy đủ hoặc không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    const priorOrders = await prisma.order.count({
+      where: { userId: user.id, status: { not: "CANCELLED" } },
+    });
+    const isFirstOrder = priorOrders === 0;
+
+    // First order requires at least 300k deposit (or 100% transfer)
+    const effectivePaymentMethod: PaymentMethod =
+      isFirstOrder && parsed.data.paymentMethod === "COD"
+        ? "DEPOSIT_300K"
+        : parsed.data.paymentMethod;
+
+    const variantIds = parsed.data.items.map((i) => i.variantId);
+    const dbVariants = await prisma.productVariant.findMany({
+      where: { id: { in: variantIds }, isActive: true },
+      include: { product: true },
+    });
+
+    const variantMap = new Map(dbVariants.map((v) => [v.id, v]));
+
+    const orderItemsData: Array<{
+      variantId: string;
+      sku: string;
+      productName: string;
+      variantName: string;
+      packUnit: string;
+      quantity: number;
+      unitPrice: number;
+      lineTotal: number;
+      note: string;
+    }> = [];
+
+    for (const reqItem of parsed.data.items) {
+      const v = variantMap.get(reqItem.variantId);
+      if (!v) {
+        return NextResponse.json(
+          { error: "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh" },
+          { status: 400 }
+        );
+      }
+
+      const qty = normalizeOrderQuantity(reqItem.quantity, v.moq, v.packSize);
+      if (qty > v.stockQty) {
+        return NextResponse.json(
+          {
+            error: `SKU ${v.sku} chỉ còn ${v.stockQty} ${v.packUnit} trong kho (bạn đặt ${qty})`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const tiers = parseTierPrices(v.tierPricesJson);
+      const unitPrice = getEffectiveUnitPrice(v.wholesalePrice, tiers, qty);
+      const lineTotal = unitPrice * qty;
+
+      orderItemsData.push({
+        variantId: v.id,
+        sku: v.sku,
+        productName: v.product.name,
+        variantName: v.variantName,
+        packUnit: v.packUnit,
+        quantity: qty,
+        unitPrice,
+        lineTotal,
+        note: reqItem.note || "",
+      });
+    }
+
+    const subtotal = orderItemsData.reduce((sum, item) => sum + item.lineTotal, 0);
+
+    // Evaluate optional voucher server-side
+    let discountAmount = 0;
+    const cleanVoucherCode = parsed.data.voucherCode.trim().toUpperCase();
+    if (cleanVoucherCode) {
+      const voucher = await prisma.voucher.findUnique({
+        where: { code: cleanVoucherCode },
+      });
+      if (
+        voucher &&
+        voucher.isActive &&
+        voucher.expiresAt > new Date() &&
+        subtotal >= voucher.minOrderValue
+      ) {
+        if (voucher.discountType === "PERCENT") {
+          const pctDiscount = Math.round((subtotal * voucher.discountValue) / 100);
+          discountAmount = voucher.maxDiscount
+            ? Math.min(pctDiscount, voucher.maxDiscount)
+            : pctDiscount;
+        } else {
+          discountAmount = Math.min(subtotal, voucher.discountValue);
+        }
+      }
+    }
+
+    // Phí vận chuyển sẽ được Admin chốt chính xác qua Zalo (mặc định 0 để Admin điều chỉnh sau nếu cần)
+    const shippingFee = 0;
+    const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
+    const { depositAmount, codAmount } = computeDepositAndCod(
+      totalAmount,
+      effectivePaymentMethod,
+      isFirstOrder
+    );
+
+    const zaloPhone = parsed.data.zaloPhone.trim() || parsed.data.shippingPhone.trim();
+
+    const now = new Date();
+    const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}${String(now.getDate()).padStart(2, "0")}`;
+    const randPart = String(Math.floor(100 + Math.random() * 900));
+    const orderCode = `PTW-${datePart}-${randPart}`;
+
+    const initialTimeline: TimelineEvent[] = [
+      {
+        status: "PENDING",
+        label: isFirstOrder
+          ? "Đại lý gửi đơn lần đầu (Cọc trước 300.000₫)"
+          : "Đại lý đã gửi đơn đặt hàng sỉ",
+        at: now.toISOString(),
+        actor: user.shopName || user.fullName,
+        note: `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`,
+      },
+    ];
+
+    const createdOrder = await prisma.$transaction(async (tx) => {
+      for (const item of orderItemsData) {
+        const updated = await tx.productVariant.update({
+          where: { id: item.variantId },
+          data: {
+            stockQty: { decrement: item.quantity },
+          },
+        });
+        if (updated.stockQty <= 0) {
+          await tx.productVariant.update({
+            where: { id: item.variantId },
+            data: { stockStatus: "OUT_OF_STOCK" },
+          });
+        } else if (updated.stockQty < 10) {
+          await tx.productVariant.update({
+            where: { id: item.variantId },
+            data: { stockStatus: "LOW_STOCK" },
+          });
+        }
+      }
+
+      return tx.order.create({
+        data: {
+          orderCode,
+          userId: user.id,
+          status: "PENDING",
+          paymentMethod: effectivePaymentMethod,
+          paymentStatus: "UNPAID",
+          isFirstOrder,
+          shippingMethod: parsed.data.shippingMethod,
+          shippingName: parsed.data.shippingName,
+          shippingPhone: parsed.data.shippingPhone,
+          zaloPhone,
+          shippingAddress: parsed.data.shippingAddress,
+          note: parsed.data.note,
+          subtotal,
+          discountAmount,
+          shippingFee,
+          depositAmount,
+          codAmount,
+          totalAmount,
+          timelineJson: JSON.stringify(initialTimeline),
+          items: {
+            create: orderItemsData,
+          },
+        },
+        include: { items: true },
+      });
+    });
+
+    // Notify customer about newly created order
+    await prisma.notification.create({
+      data: {
+        userId: user.id,
+        title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
+        message: isFirstOrder
+          ? `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} chốt đơn. Đơn đầu tiên vui lòng cọc trước 300.000₫.`
+          : `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
+        type: "ORDER",
+        linkUrl: `/orders/${createdOrder.id}`,
+      },
+    });
+
+    return NextResponse.json({ order: createdOrder }, { status: 201 });
+  } catch (err) {
+    console.error("POST /api/orders error:", err);
+    return NextResponse.json({ error: "Không thể tạo đơn hàng" }, { status: 500 });
+  }
+}

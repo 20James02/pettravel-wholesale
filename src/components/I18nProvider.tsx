@@ -1,0 +1,75 @@
+"use client";
+
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import {
+  DEFAULT_LOCALE,
+  LOCALE_COOKIE,
+  isValidLocale,
+  type Locale,
+} from "@/lib/i18n/config";
+import { DICTIONARIES, type Dictionary } from "@/lib/i18n/dictionaries";
+
+interface I18nContextValue {
+  locale: Locale;
+  setLocale: (next: Locale) => void;
+  dict: Dictionary;
+  tCategory: (slug: string, fallback: string) => string;
+}
+
+const I18nContext = createContext<I18nContextValue>({
+  locale: DEFAULT_LOCALE,
+  setLocale: () => {},
+  dict: DICTIONARIES[DEFAULT_LOCALE],
+  tCategory: (_slug, fallback) => fallback,
+});
+
+export function I18nProvider({
+  initialLocale,
+  children,
+}: {
+  initialLocale: Locale;
+  children: React.ReactNode;
+}) {
+  const [locale, setLocaleState] = useState<Locale>(initialLocale);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(LOCALE_COOKIE);
+      if (isValidLocale(saved) && saved !== locale) {
+        setLocaleState(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setLocale = (next: Locale) => {
+    setLocaleState(next);
+    document.documentElement.lang = next;
+    document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=31536000; SameSite=Lax`;
+    try {
+      window.localStorage.setItem(LOCALE_COOKIE, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const value = useMemo<I18nContextValue>(() => {
+    const dict = DICTIONARIES[locale] || DICTIONARIES[DEFAULT_LOCALE];
+    return {
+      locale,
+      setLocale,
+      dict,
+      tCategory: (slug: string, fallback: string) =>
+        dict.categories[slug] || fallback,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function useI18n() {
+  return useContext(I18nContext);
+}

@@ -1,0 +1,106 @@
+import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { AccountDashboard } from "@/components/AccountDashboard";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { translateTexts } from "@/lib/i18n/translator";
+import type { OrderStatus, PaymentStatus } from "@/lib/order-workflow";
+
+export const dynamic = "force-dynamic";
+
+export default async function AccountPage() {
+  const [user, locale] = await Promise.all([
+    getSessionUser(),
+    getServerLocale(),
+  ]);
+  if (!user) {
+    redirect("/login");
+  }
+
+  const [orders, notifications, vouchers, orderAgg] = await Promise.all([
+    prisma.order.findMany({
+      where: { userId: user.id },
+      include: { _count: { select: { items: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
+    prisma.notification.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+    }),
+    prisma.voucher.findMany({
+      where: { isActive: true, expiresAt: { gt: new Date() } },
+      orderBy: { minOrderValue: "asc" },
+    }),
+    prisma.order.aggregate({
+      where: { userId: user.id, status: { not: "CANCELLED" } },
+      _count: { id: true },
+      _sum: { totalAmount: true },
+    }),
+  ]);
+
+  let tMap = new Map<string, string>();
+  if (locale !== "vi") {
+    const texts: string[] = [];
+    for (const n of notifications) {
+      texts.push(n.title, n.message);
+    }
+    for (const v of vouchers) {
+      texts.push(v.title, v.description);
+    }
+    tMap = await translateTexts(texts, locale);
+  }
+  const tr = (s: string) => (locale === "vi" ? s : tMap.get(s.trim()) || s);
+
+  const unreadNotifications = notifications.filter((n) => !n.isRead).length;
+
+  return (
+    <Suspense
+      fallback={
+        <div className="p-10 text-center text-sm text-slate-500">
+          Loading...
+        </div>
+      }
+    >
+      <AccountDashboard
+        initialUser={user}
+        stats={{
+          orderCount: orderAgg._count.id,
+          totalSpent: orderAgg._sum.totalAmount ?? 0,
+          unreadNotifications,
+        }}
+        initialOrders={orders.map((o) => ({
+          id: o.id,
+          orderCode: o.orderCode,
+          status: o.status as OrderStatus,
+          paymentStatus: o.paymentStatus as PaymentStatus,
+          totalAmount: o.totalAmount,
+          itemCount: o._count.items,
+          createdAt: o.createdAt.toISOString(),
+        }))}
+        initialNotifications={notifications.map((n) => ({
+          id: n.id,
+          title: tr(n.title),
+          message: tr(n.message),
+          type: n.type,
+          linkUrl: n.linkUrl,
+          isRead: n.isRead,
+          createdAt: n.createdAt.toISOString(),
+        }))}
+        vouchers={vouchers.map((v) => ({
+          id: v.id,
+          code: v.code,
+          title: tr(v.title),
+          description: tr(v.description),
+          discountType: v.discountType,
+          discountValue: v.discountValue,
+          minOrderValue: v.minOrderValue,
+          maxDiscount: v.maxDiscount,
+          expiresAt: v.expiresAt.toISOString(),
+        }))}
+      />
+    </Suspense>
+  );
+}

@@ -1,0 +1,201 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser, revokeAllUserSessions } from "@/lib/auth";
+import {
+  generateTempPassword,
+  getClientMeta,
+  hashPassword,
+  isValidTaxCode,
+} from "@/lib/security";
+import { recordAuditLog } from "@/lib/audit";
+
+const patchCustomerSchema = z.object({
+  action: z
+    .enum(["SUSPEND", "ACTIVATE", "RESET_PASSWORD", "UPDATE_INFO"])
+    .optional()
+    .default("UPDATE_INFO"),
+  tempPassword: z.string().min(6).max(64).optional(),
+  fullName: z.string().trim().min(2).max(100).optional(),
+  shopName: z.string().trim().min(2).max(120).optional(),
+  address: z.string().trim().min(5).max(300).optional(),
+  businessType: z.enum(["HOUSEHOLD", "COMPANY", "INDIVIDUAL"]).optional(),
+  businessName: z.string().trim().max(200).optional(),
+  taxCode: z.string().trim().max(20).optional(),
+  taxAddress: z.string().trim().max(300).optional(),
+  invoiceEmail: z.string().trim().max(120).optional(),
+  internalNote: z.string().trim().max(1000).optional(),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { ipAddress, userAgent } = getClientMeta(request);
+
+  try {
+    const admin = await getSessionUser();
+    if (!admin || admin.role !== "ADMIN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { id } = await context.params;
+    const target = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, phone: true, shopName: true },
+    });
+    if (!target || target.role !== "CUSTOMER") {
+      return NextResponse.json(
+        { error: "Không tìm thấy tài khoản đại lý" },
+        { status: 404 }
+      );
+    }
+
+    const body = await request.json();
+    const parsed = patchCustomerSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Dữ liệu cập nhật không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.action === "SUSPEND") {
+      const updated = await prisma.user.update({
+        where: { id },
+        data: { status: "SUSPENDED", isActive: false },
+        select: { id: true, status: true, isActive: true },
+      });
+      const revokedSessions = await revokeAllUserSessions(id);
+      await recordAuditLog({
+        actorUserId: admin.id,
+        targetUserId: id,
+        action: "ADMIN_SUSPENDED_ACCOUNT",
+        ipAddress,
+        userAgent,
+        metadata: { revokedSessions },
+      });
+      return NextResponse.json({ customer: updated, revokedSessions });
+    }
+
+    if (parsed.data.action === "ACTIVATE") {
+      const updated = await prisma.user.update({
+        where: { id },
+        data: {
+          status: "ACTIVE",
+          isActive: true,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+        select: { id: true, status: true, isActive: true },
+      });
+      await recordAuditLog({
+        actorUserId: admin.id,
+        targetUserId: id,
+        action: "ADMIN_ACTIVATED_ACCOUNT",
+        ipAddress,
+        userAgent,
+      });
+      return NextResponse.json({ customer: updated });
+    }
+
+    if (parsed.data.action === "RESET_PASSWORD") {
+      const newTempPassword = parsed.data.tempPassword || generateTempPassword();
+      const passwordHash = await hashPassword(newTempPassword);
+      await prisma.user.update({
+        where: { id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+      const revokedSessions = await revokeAllUserSessions(id);
+      await recordAuditLog({
+        actorUserId: admin.id,
+        targetUserId: id,
+        action: "ADMIN_RESET_PASSWORD",
+        ipAddress,
+        userAgent,
+        metadata: { revokedSessions },
+      });
+      return NextResponse.json({
+        ok: true,
+        tempPassword: newTempPassword,
+        revokedSessions,
+      });
+    }
+
+    // UPDATE_INFO
+    if (parsed.data.taxCode && !isValidTaxCode(parsed.data.taxCode)) {
+      return NextResponse.json(
+        { error: "Mã số thuế không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        ...(parsed.data.fullName !== undefined
+          ? { fullName: parsed.data.fullName }
+          : {}),
+        ...(parsed.data.shopName !== undefined
+          ? { shopName: parsed.data.shopName }
+          : {}),
+        ...(parsed.data.address !== undefined
+          ? { address: parsed.data.address }
+          : {}),
+        ...(parsed.data.businessType !== undefined
+          ? { businessType: parsed.data.businessType }
+          : {}),
+        ...(parsed.data.businessName !== undefined
+          ? { businessName: parsed.data.businessName }
+          : {}),
+        ...(parsed.data.taxCode !== undefined
+          ? { taxCode: parsed.data.taxCode }
+          : {}),
+        ...(parsed.data.taxAddress !== undefined
+          ? { taxAddress: parsed.data.taxAddress }
+          : {}),
+        ...(parsed.data.invoiceEmail !== undefined
+          ? { invoiceEmail: parsed.data.invoiceEmail }
+          : {}),
+        ...(parsed.data.internalNote !== undefined
+          ? { internalNote: parsed.data.internalNote }
+          : {}),
+      },
+      select: {
+        id: true,
+        fullName: true,
+        shopName: true,
+        address: true,
+        businessType: true,
+        businessName: true,
+        taxCode: true,
+        taxAddress: true,
+        invoiceEmail: true,
+        internalNote: true,
+        status: true,
+        mustChangePassword: true,
+      },
+    });
+
+    await recordAuditLog({
+      actorUserId: admin.id,
+      targetUserId: id,
+      action: "ADMIN_UPDATED_ACCOUNT",
+      ipAddress,
+      userAgent,
+    });
+
+    return NextResponse.json({ customer: updated });
+  } catch (err) {
+    console.error("PATCH /api/admin/customers/[id] error:", err);
+    return NextResponse.json(
+      { error: "Không thể cập nhật tài khoản đại lý" },
+      { status: 500 }
+    );
+  }
+}

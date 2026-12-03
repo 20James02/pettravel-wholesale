@@ -1,0 +1,143 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { isValidTaxCode } from "@/lib/security";
+
+const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  shopName: z.string().trim().min(2).max(120),
+  phone: z.string().trim().min(8).max(30).optional(),
+  zaloPhone: z.string().trim().max(30).optional().default(""),
+  address: z.string().trim().min(5).max(300),
+  avatarUrl: z.string().max(350_000).optional(),
+  defaultShippingMethod: z
+    .enum(["DELIVERY", "BUS_CARGO"])
+    .optional()
+    .default("DELIVERY"),
+  busCargoNote: z.string().trim().max(300).optional().default(""),
+  // Business / E-Invoice fields
+  businessType: z
+    .enum(["HOUSEHOLD", "COMPANY", "INDIVIDUAL"])
+    .optional()
+    .default("HOUSEHOLD"),
+  businessName: z.string().trim().max(200).optional().default(""),
+  taxCode: z.string().trim().max(20).optional().default(""),
+  taxAddress: z.string().trim().max(300).optional().default(""),
+  invoiceEmail: z.string().trim().max(120).optional().default(""),
+});
+
+export async function GET() {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const [orderStats, unreadNotifications] = await Promise.all([
+    prisma.order.aggregate({
+      where: { userId: user.id, status: { not: "CANCELLED" } },
+      _count: { id: true },
+      _sum: { totalAmount: true },
+    }),
+    prisma.notification.count({
+      where: { userId: user.id, isRead: false },
+    }),
+  ]);
+
+  return NextResponse.json({
+    user,
+    stats: {
+      orderCount: orderStats._count.id,
+      totalSpent: orderStats._sum.totalAmount ?? 0,
+      unreadNotifications,
+    },
+  });
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const parsed = updateProfileSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Thông tin hồ sơ chưa hợp lệ, vui lòng kiểm tra lại" },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.taxCode && !isValidTaxCode(parsed.data.taxCode)) {
+      return NextResponse.json(
+        { error: "Mã số thuế không hợp lệ (gồm 10 số hoặc 10 số-3 số)" },
+        { status: 400 }
+      );
+    }
+
+    if (
+      parsed.data.invoiceEmail &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parsed.data.invoiceEmail)
+    ) {
+      return NextResponse.json(
+        { error: "Email nhận hóa đơn không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        fullName: parsed.data.fullName,
+        shopName: parsed.data.shopName,
+        zaloPhone: parsed.data.zaloPhone || user.phone,
+        address: parsed.data.address,
+        ...(parsed.data.avatarUrl !== undefined
+          ? { avatarUrl: parsed.data.avatarUrl }
+          : {}),
+        defaultShippingMethod: parsed.data.defaultShippingMethod,
+        busCargoNote: parsed.data.busCargoNote,
+        businessType: parsed.data.businessType,
+        businessName: parsed.data.businessName,
+        taxCode: parsed.data.taxCode,
+        taxAddress: parsed.data.taxAddress,
+        invoiceEmail: parsed.data.invoiceEmail,
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        shopName: true,
+        phone: true,
+        zaloPhone: true,
+        address: true,
+        avatarUrl: true,
+        defaultShippingMethod: true,
+        busCargoNote: true,
+        businessType: true,
+        businessName: true,
+        taxCode: true,
+        taxAddress: true,
+        invoiceEmail: true,
+        role: true,
+        status: true,
+        mustChangePassword: true,
+      },
+    });
+
+    return NextResponse.json({
+      user: {
+        ...updated,
+        email: updated.email || "",
+      },
+    });
+  } catch (err) {
+    console.error("PATCH /api/account/profile error:", err);
+    return NextResponse.json(
+      { error: "Không thể lưu hồ sơ" },
+      { status: 500 }
+    );
+  }
+}

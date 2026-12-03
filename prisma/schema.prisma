@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                    String         @id @default(cuid())
+  email                 String?        @unique
+  phone                 String         @unique
+  passwordHash          String
+  fullName              String
+  shopName              String
+  zaloPhone             String         @default("")
+  address               String
+  avatarUrl             String         @default("")
+  defaultShippingMethod String         @default("DELIVERY") // DELIVERY | BUS_CARGO
+  busCargoNote          String         @default("")
+  // Business / E-Invoice profile
+  businessType          String         @default("HOUSEHOLD") // HOUSEHOLD | COMPANY | INDIVIDUAL
+  businessName          String         @default("")
+  taxCode               String         @default("")
+  taxAddress            String         @default("")
+  invoiceEmail          String         @default("")
+  internalNote          String         @default("")
+  // Role & Security
+  role                  String         @default("CUSTOMER") // CUSTOMER | ADMIN | SALES_STAFF | ACCOUNTANT | WAREHOUSE_STAFF
+  status                String         @default("ACTIVE") // ACTIVE | SUSPENDED
+  isActive              Boolean        @default(true)
+  mustChangePassword    Boolean        @default(false)
+  passwordChangedAt     DateTime?
+  failedLoginAttempts   Int            @default(0)
+  lockedUntil           DateTime?
+  lastLoginAt           DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  orders                Order[]
+  notifications         Notification[]
+  sessions              UserSession[]
+  actorAuditLogs        AuditLog[]     @relation("AuditActor")
+  targetAuditLogs       AuditLog[]     @relation("AuditTarget")
+}
+
+model UserSession {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  userAgent    String    @default("")
+  ipAddress    String    @default("")
+  deviceLabel  String    @default("")
+  expiresAt    DateTime
+  lastActiveAt DateTime  @default(now())
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorUserId  String?
+  actorUser    User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  targetUserId String?
+  targetUser   User?    @relation("AuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  action       String
+  ipAddress    String   @default("")
+  userAgent    String   @default("")
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+model SystemSetting {
+  key       String   @id
+  valueJson String
+  updatedAt DateTime @updatedAt
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   @default("SYSTEM") // ORDER | VOUCHER | SYSTEM
+  linkUrl   String   @default("")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Voucher {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  title         String
+  description   String
+  discountType  String   @default("FIXED") // FIXED | PERCENT
+  discountValue Int
+  minOrderValue Int      @default(0)
+  maxDiscount   Int?
+  expiresAt     DateTime
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+}
+
+model TranslationCache {
+  id             String   @id @default(cuid())
+  sourceHash     String
+  targetLang     String
+  sourceText     String
+  translatedText String
+  updatedAt      DateTime @updatedAt
+
+  @@unique([sourceHash, targetLang])
+  @@index([targetLang])
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  sortOrder Int       @default(0)
+  products  Product[]
+}
+
+model Brand {
+  id       String    @id @default(cuid())
+  name     String
+  slug     String    @unique
+  products Product[]
+}
+
+model Product {
+  id          String           @id @default(cuid())
+  code        String           @default("")
+  name        String
+  slug        String           @unique
+  searchText  String
+  description String
+  imageUrl    String
+  imagesJson  String           @default("[]")
+  colors      String           @default("")
+  dimensions  String           @default("")
+  stockNote   String           @default("")
+  tags        String           @default("") // comma-separated: bestseller,new,promo
+  isActive    Boolean          @default(true)
+  categoryId  String
+  brandId     String
+  category    Category         @relation(fields: [categoryId], references: [id])
+  brand       Brand            @relation(fields: [brandId], references: [id])
+  variants    ProductVariant[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([code])
+}
+
+model ProductVariant {
+  id             String      @id @default(cuid())
+  productId      String
+  product        Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku            String      @unique
+  barcode        String?
+  variantName    String
+  color          String      @default("")
+  size           String      @default("")
+  dimensions     String      @default("")
+  packUnit       String      @default("Cái")
+  packSize       Int         @default(1)
+  moq            Int         @default(1)
+  wholesalePrice Int
+  tierPricesJson String      @default("[]") // JSON: [{ minQty: number, price: number }]
+  stockQty       Int         @default(0)
+  stockStatus    String      @default("IN_STOCK") // IN_STOCK | LOW_STOCK | OUT_OF_STOCK | INCOMING
+  isActive       Boolean     @default(true)
+  orderItems     OrderItem[]
+
+  @@index([productId])
+  @@index([sku])
+}
+
+model Order {
+  id               String      @id @default(cuid())
+  orderCode        String      @unique
+  userId           String
+  user             User        @relation(fields: [userId], references: [id])
+  status           String      @default("PENDING") // PENDING | CONFIRMED | PACKING | SHIPPED | COMPLETED | CANCELLED
+  paymentMethod    String      @default("DEPOSIT_300K") // DEPOSIT_300K | BANK_TRANSFER | COD
+  paymentStatus    String      @default("UNPAID") // UNPAID | AWAITING_CONFIRMATION | DEPOSIT_PAID | PAID
+  paymentReference String      @default("")
+  isFirstOrder     Boolean     @default(false)
+  shippingMethod   String      @default("DELIVERY") // DELIVERY | BUS_CARGO
+  shippingName     String
+  shippingPhone    String
+  zaloPhone        String      @default("")
+  shippingAddress  String
+  trackingNote     String      @default("")
+  note             String      @default("")
+  subtotal         Int
+  discountAmount   Int         @default(0)
+  shippingFee      Int         @default(0)
+  depositAmount    Int         @default(0)
+  codAmount        Int         @default(0)
+  totalAmount      Int
+  timelineJson            String      @default("[]")
+  // Admin confirmation metadata
+  shippingConfirmedByAdmin Boolean    @default(false)
+  adminConfirmedAt        DateTime?
+  adminConfirmedById      String?
+  // E-Invoice workflow
+  invoiceStatus           String      @default("NONE") // NONE | REQUESTED | ISSUED
+  invoiceRequestedAt      DateTime?
+  invoiceBusinessName     String      @default("")
+  invoiceTaxCode          String      @default("")
+  invoiceTaxAddress       String      @default("")
+  invoiceEmail            String      @default("")
+  invoiceNumber           String      @default("")
+  invoiceFileName         String      @default("")
+  invoiceStorageKey       String      @default("")
+  invoiceIssuedAt         DateTime?
+  invoiceIssuedById       String?
+  items                   OrderItem[]
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([invoiceStatus])
+}
+
+model OrderItem {
+  id          String          @id @default(cuid())
+  orderId     String
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  sku         String
+  productName String
+  variantName String
+  packUnit    String
+  quantity    Int
+  unitPrice   Int
+  lineTotal   Int
+  note        String          @default("")
+
+  @@index([orderId])
+}

@@ -1,0 +1,216 @@
+import { cookies } from "next/headers";
+import { prisma } from "@/lib/prisma";
+import { generateSessionToken, hashToken } from "@/lib/security";
+import { normalizeRole, type UserRole } from "@/lib/rbac";
+
+export const SESSION_COOKIE = "ptw_session";
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const SLIDING_RENEW_THRESHOLD_MS = 1000 * 60 * 60 * 24 * 3; // Renew when < 3 days left
+
+export interface SessionUser {
+  id: string;
+  sessionId: string;
+  email: string;
+  fullName: string;
+  shopName: string;
+  phone: string;
+  zaloPhone: string;
+  address: string;
+  avatarUrl: string;
+  defaultShippingMethod: string;
+  busCargoNote: string;
+  businessType: string;
+  businessName: string;
+  taxCode: string;
+  taxAddress: string;
+  invoiceEmail: string;
+  role: UserRole;
+  status: "ACTIVE" | "SUSPENDED";
+  mustChangePassword: boolean;
+}
+
+/**
+ * Can this user view wholesale prices and place orders?
+ * Requires ACTIVE status AND must have already changed their temporary password.
+ */
+export function canAccessWholesale(user: SessionUser | null): boolean {
+  if (!user) return false;
+  if (user.status !== "ACTIVE") return false;
+  if (user.mustChangePassword) return false;
+  return true;
+}
+
+export async function createSession(params: {
+  userId: string;
+  ipAddress?: string;
+  userAgent?: string;
+  deviceLabel?: string;
+}): Promise<{ sessionId: string }> {
+  const { rawToken, tokenHash } = generateSessionToken();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+
+  const session = await prisma.userSession.create({
+    data: {
+      userId: params.userId,
+      tokenHash,
+      ipAddress: params.ipAddress || "",
+      userAgent: (params.userAgent || "").slice(0, 300),
+      deviceLabel: params.deviceLabel || "Trình duyệt",
+      expiresAt,
+    },
+    select: { id: true },
+  });
+
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE, rawToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  });
+
+  return { sessionId: session.id };
+}
+
+export async function destroySession(): Promise<{
+  userId: string | null;
+  sessionId: string | null;
+}> {
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
+  let userId: string | null = null;
+  let sessionId: string | null = null;
+
+  if (rawToken) {
+    const tokenHash = hashToken(rawToken);
+    const existing = await prisma.userSession.findUnique({
+      where: { tokenHash },
+      select: { id: true, userId: true },
+    });
+    if (existing) {
+      userId = existing.userId;
+      sessionId = existing.id;
+      await prisma.userSession.update({
+        where: { id: existing.id },
+        data: { revokedAt: new Date() },
+      });
+    }
+  }
+
+  cookieStore.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
+
+  return { userId, sessionId };
+}
+
+export async function revokeAllUserSessions(
+  userId: string,
+  exceptSessionId?: string
+): Promise<number> {
+  const res = await prisma.userSession.updateMany({
+    where: {
+      userId,
+      revokedAt: null,
+      ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}),
+    },
+    data: { revokedAt: new Date() },
+  });
+  return res.count;
+}
+
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!rawToken) return null;
+
+  const tokenHash = hashToken(rawToken);
+  const now = new Date();
+
+  const session = await prisma.userSession.findUnique({
+    where: { tokenHash },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          shopName: true,
+          phone: true,
+          zaloPhone: true,
+          address: true,
+          avatarUrl: true,
+          defaultShippingMethod: true,
+          busCargoNote: true,
+          businessType: true,
+          businessName: true,
+          taxCode: true,
+          taxAddress: true,
+          invoiceEmail: true,
+          role: true,
+          status: true,
+          isActive: true,
+          mustChangePassword: true,
+        },
+      },
+    },
+  });
+
+  if (!session || session.revokedAt || session.expiresAt < now) {
+    return null;
+  }
+
+  const user = session.user;
+  if (!user || !user.isActive || user.status !== "ACTIVE") {
+    return null;
+  }
+
+  // Sliding session touch / renewal (best-effort, non-blocking)
+  const timeLeft = session.expiresAt.getTime() - now.getTime();
+  const lastActiveDelta = now.getTime() - session.lastActiveAt.getTime();
+  if (timeLeft < SLIDING_RENEW_THRESHOLD_MS) {
+    prisma.userSession
+      .update({
+        where: { id: session.id },
+        data: {
+          lastActiveAt: now,
+          expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+        },
+      })
+      .catch(() => {});
+  } else if (lastActiveDelta > 1000 * 60 * 5) {
+    prisma.userSession
+      .update({
+        where: { id: session.id },
+        data: { lastActiveAt: now },
+      })
+      .catch(() => {});
+  }
+
+  return {
+    id: user.id,
+    sessionId: session.id,
+    email: user.email || "",
+    fullName: user.fullName,
+    shopName: user.shopName,
+    phone: user.phone,
+    zaloPhone: user.zaloPhone,
+    address: user.address,
+    avatarUrl: user.avatarUrl,
+    defaultShippingMethod: user.defaultShippingMethod,
+    busCargoNote: user.busCargoNote,
+    businessType: user.businessType,
+    businessName: user.businessName,
+    taxCode: user.taxCode,
+    taxAddress: user.taxAddress,
+    invoiceEmail: user.invoiceEmail,
+    role: normalizeRole(user.role),
+    status: "ACTIVE",
+    mustChangePassword: Boolean(user.mustChangePassword),
+  };
+}

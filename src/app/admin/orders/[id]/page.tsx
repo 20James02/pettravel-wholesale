@@ -1,0 +1,807 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Save,
+  Trash2,
+  Plus,
+  Search,
+  MessageCircle,
+  Check,
+  FileText,
+  Upload,
+  ExternalLink,
+  ShieldCheck,
+  Truck,
+  CreditCard,
+} from "lucide-react";
+import { formatVnd } from "@/lib/text";
+import type { CatalogProductDTO } from "@/types/wholesale";
+
+interface EditableItem {
+  key: string;
+  variantId: string | null;
+  sku: string;
+  productName: string;
+  variantName: string;
+  packUnit: string;
+  quantity: number;
+  unitPrice: number;
+  note: string;
+}
+
+interface OrderPayload {
+  id: string;
+  orderCode: string;
+  status: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  isFirstOrder: boolean;
+  shippingMethod: "DELIVERY" | "BUS_CARGO";
+  shippingConfirmedByAdmin?: boolean;
+  trackingNote?: string;
+  depositAmount: number;
+  shippingName: string;
+  shippingPhone: string;
+  zaloPhone: string;
+  shippingAddress: string;
+  note: string;
+  shippingFee: number;
+  discountAmount: number;
+  invoiceStatus?: "NONE" | "REQUESTED" | "ISSUED";
+  invoiceBusinessName?: string;
+  invoiceTaxCode?: string;
+  invoiceTaxAddress?: string;
+  invoiceEmail?: string;
+  invoiceNumber?: string;
+  invoiceFileName?: string;
+  invoiceIssuedAt?: string | null;
+  items: Array<{
+    id: string;
+    variantId: string | null;
+    sku: string;
+    productName: string;
+    variantName: string;
+    packUnit: string;
+    quantity: number;
+    unitPrice: number;
+    note: string;
+  }>;
+}
+
+export default function AdminEditOrderPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const router = useRouter();
+
+  const [order, setOrder] = useState<OrderPayload | null>(null);
+  const [items, setItems] = useState<EditableItem[]>([]);
+  const [status, setStatus] = useState("PENDING");
+  const [paymentStatus, setPaymentStatus] = useState("UNPAID");
+  const [shippingMethod, setShippingMethod] = useState<"DELIVERY" | "BUS_CARGO">("DELIVERY");
+  const [trackingNote, setTrackingNote] = useState("");
+  const [depositAmount, setDepositAmount] = useState(0);
+  const [shippingFee, setShippingFee] = useState(0);
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [note, setNote] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState("");
+  const [error, setError] = useState("");
+
+  // E-Invoice PDF upload state
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [uploadingInvoice, setUploadingInvoice] = useState(false);
+  const [invoiceMsg, setInvoiceMsg] = useState("");
+  const [invoiceError, setInvoiceError] = useState("");
+
+  // Quick product search to add SKU into customer order
+  const [searchQ, setSearchQ] = useState("");
+  const [searchResults, setSearchResults] = useState<CatalogProductDTO[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/orders/${id}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.order) {
+          setOrder(data.order);
+          setItems(
+            data.order.items.map(
+              (it: OrderPayload["items"][number], idx: number) => ({
+                key: it.id || `row-${idx}`,
+                variantId: it.variantId,
+                sku: it.sku,
+                productName: it.productName,
+                variantName: it.variantName,
+                packUnit: it.packUnit,
+                quantity: it.quantity,
+                unitPrice: it.unitPrice,
+                note: it.note || "",
+              })
+            )
+          );
+          setStatus(data.order.status || "PENDING");
+          setPaymentStatus(data.order.paymentStatus || "UNPAID");
+          setShippingMethod(
+            data.order.shippingMethod === "BUS_CARGO" ? "BUS_CARGO" : "DELIVERY"
+          );
+          setTrackingNote(data.order.trackingNote || "");
+          setDepositAmount(data.order.depositAmount || 0);
+          setShippingFee(data.order.shippingFee || 0);
+          setDiscountAmount(data.order.discountAmount || 0);
+          setNote(data.order.note || "");
+          setInvoiceNumber(data.order.invoiceNumber || "");
+        } else {
+          setError(data.error || "Không tìm thấy đơn hàng");
+        }
+      })
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  useEffect(() => {
+    const q = searchQ.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const res = await fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6`);
+      if (res.ok) {
+        const data = await res.json();
+        setSearchResults(data.products || []);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchQ]);
+
+  const handleAddVariant = (product: CatalogProductDTO, variantIdx: number) => {
+    const v = product.variants[variantIdx];
+    if (!v || v.wholesalePrice === null) return;
+    setItems((prev) => {
+      const existing = prev.find((i) => i.variantId === v.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.variantId === v.id ? { ...i, quantity: i.quantity + 1 } : i
+        );
+      }
+      return [
+        ...prev,
+        {
+          key: `new-${v.id}-${Date.now()}`,
+          variantId: v.id,
+          sku: v.sku,
+          productName: product.name,
+          variantName: v.variantName,
+          packUnit: v.packUnit,
+          quantity: 1,
+          unitPrice: v.wholesalePrice ?? 0,
+          note: "",
+        },
+      ];
+    });
+    setSearchQ("");
+    setSearchResults([]);
+  };
+
+  const subtotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+  const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
+
+  const handleSave = async () => {
+    if (items.length === 0) {
+      setError("Đơn hàng phải có ít nhất 1 sản phẩm.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setSavedMsg("");
+    try {
+      const res = await fetch(`/api/admin/orders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status,
+          paymentStatus,
+          shippingMethod,
+          shippingConfirmedByAdmin: true,
+          trackingNote,
+          depositAmount,
+          shippingFee,
+          discountAmount,
+          note,
+          items: items.map((i) => ({
+            variantId: i.variantId,
+            sku: i.sku,
+            productName: i.productName,
+            variantName: i.variantName,
+            packUnit: i.packUnit,
+            quantity: Math.max(1, i.quantity),
+            unitPrice: Math.max(0, i.unitPrice),
+            note: i.note,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Không thể lưu thay đổi");
+        return;
+      }
+      if (data.order) {
+        setOrder((prev) => (prev ? { ...prev, ...data.order } : prev));
+      }
+      setSavedMsg("Đã lưu xác nhận đơn hàng (cọc, trạng thái, tổng tiền, vận chuyển)!");
+      router.refresh();
+    } catch {
+      setError("Lỗi kết nối máy chủ");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoiceFile) {
+      setInvoiceError("Vui lòng chọn file Hóa đơn PDF trước khi tải lên");
+      return;
+    }
+    setUploadingInvoice(true);
+    setInvoiceError("");
+    setInvoiceMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("file", invoiceFile);
+      fd.append("invoiceNumber", invoiceNumber);
+      const res = await fetch(`/api/admin/orders/${id}/invoice`, {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInvoiceError(data.error || "Không thể tải lên hóa đơn PDF");
+        return;
+      }
+      setInvoiceMsg(data.message || "Đã tải lên Hóa đơn điện tử PDF thành công!");
+      setInvoiceFile(null);
+      if (data.order) {
+        setOrder((prev) => (prev ? { ...prev, ...data.order } : prev));
+      }
+      router.refresh();
+    } catch {
+      setInvoiceError("Lỗi kết nối máy chủ khi tải file");
+    } finally {
+      setUploadingInvoice(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+        Đang tải đơn hàng...
+      </div>
+    );
+  }
+
+  if (!order) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
+        <p className="text-sm font-bold text-rose-700">{error}</p>
+        <Link
+          href="/admin"
+          className="mt-4 inline-block rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
+        >
+          ← Quay lại Quản trị
+        </Link>
+      </div>
+    );
+  }
+
+  const zaloClean = (order.zaloPhone || order.shippingPhone).replace(/\D/g, "");
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin"
+            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">
+              Admin chỉnh sửa đơn{" "}
+              <span className="font-mono text-teal-800">{order.orderCode}</span>
+            </h1>
+            <p className="text-xs text-slate-500">
+              Khách: <strong>{order.shippingName}</strong> · SĐT/Zalo:{" "}
+              <strong>{order.zaloPhone || order.shippingPhone}</strong> ·{" "}
+              {order.shippingAddress}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <a
+            href={`https://zalo.me/${zaloClean}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            Nhắn Zalo khách
+          </a>
+          <Link
+            href={`/admin/orders/${order.id}/print`}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+          >
+            In phiếu kho / giao
+          </Link>
+          <Link
+            href={`/orders/${order.id}`}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Xem trang khách
+          </Link>
+        </div>
+      </div>
+
+      {/* Admin Confirmation Panel: Status, Deposit, Shipping Method */}
+      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-teal-200 bg-white p-5 shadow-xs md:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label className="mb-1 flex items-center gap-1 text-xs font-bold text-slate-700">
+            <ShieldCheck className="h-3.5 w-3.5 text-teal-700" />
+            Trạng thái đơn hàng
+          </label>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+          >
+            <option value="PENDING">Chờ xác nhận</option>
+            <option value="CONFIRMED">Đã xác nhận</option>
+            <option value="PACKING">Đang đóng gói</option>
+            <option value="SHIPPED">Đang giao hàng</option>
+            <option value="COMPLETED">Hoàn thành</option>
+            <option value="CANCELLED">Hủy đơn</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 flex items-center gap-1 text-xs font-bold text-slate-700">
+            <CreditCard className="h-3.5 w-3.5 text-teal-700" />
+            Xác nhận cọc / Thanh toán
+          </label>
+          <select
+            value={paymentStatus}
+            onChange={(e) => setPaymentStatus(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+          >
+            <option value="UNPAID">Chưa thanh toán / Chưa cọc</option>
+            <option value="AWAITING_CONFIRMATION">Khách báo đã CK — Chờ duyệt</option>
+            <option value="DEPOSIT_PAID">Đã xác nhận nhận cọc</option>
+            <option value="PAID">Đã thanh toán 100%</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-bold text-slate-700">
+            Số tiền cọc chốt (VND)
+          </label>
+          <input
+            type="number"
+            min={0}
+            step={50000}
+            value={depositAmount}
+            onChange={(e) =>
+              setDepositAmount(Math.max(0, parseInt(e.target.value || "0", 10)))
+            }
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-right font-mono text-xs font-bold text-teal-800 focus:border-teal-600 focus:bg-white focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 flex items-center gap-1 text-xs font-bold text-slate-700">
+            <Truck className="h-3.5 w-3.5 text-teal-700" />
+            Hình thức vận chuyển (Admin chốt)
+          </label>
+          <select
+            value={shippingMethod}
+            onChange={(e) =>
+              setShippingMethod(
+                e.target.value === "BUS_CARGO" ? "BUS_CARGO" : "DELIVERY"
+              )
+            }
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+          >
+            <option value="DELIVERY">Giao hàng tận nơi</option>
+            <option value="BUS_CARGO">Gửi chành xe / Nhà xe</option>
+          </select>
+        </div>
+
+        <div className="md:col-span-2 lg:col-span-4">
+          <label className="mb-1 block text-xs font-bold text-slate-700">
+            Ghi chú vận chuyển / Tên chành xe / Mã vận đơn
+          </label>
+          <input
+            type="text"
+            value={trackingNote}
+            onChange={(e) => setTrackingNote(e.target.value)}
+            placeholder="VD: Chành xe Phương Trang, gửi lúc 16h, mã vận đơn..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Add product into order */}
+      <div className="relative rounded-2xl border border-slate-200 bg-white p-4">
+        <label className="mb-1.5 block text-xs font-bold text-slate-800">
+          Thêm sản phẩm mới vào đơn của khách (tìm theo mã SKU hoặc tên):
+        </label>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="Nhập mã S01, D01, H30 hoặc tên sản phẩm..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-4 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+          />
+        </div>
+        {searchResults.length > 0 && (
+          <div className="mt-2 max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+            {searchResults.map((p) => (
+              <div key={p.id} className="p-2.5 text-xs">
+                <div className="font-bold text-slate-900">
+                  [{p.code}] {p.name}
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {p.variants.map((v, vi) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => handleAddVariant(p, vi)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-700 hover:text-white"
+                    >
+                      <Plus className="h-3 w-3" />
+                      {v.sku} ({v.variantName}) —{" "}
+                      {formatVnd(v.wholesalePrice ?? 0)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Editable Items Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Sản phẩm & Ghi chú màu</th>
+                <th className="px-3 py-3 text-right">Số lượng</th>
+                <th className="px-3 py-3 text-right">Đơn giá (VND)</th>
+                <th className="px-3 py-3 text-right">Thành tiền</th>
+                <th className="px-3 py-3 text-right">Xóa</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((item) => (
+                <tr key={item.key}>
+                  <td className="px-4 py-3">
+                    <div className="font-bold text-slate-900">
+                      <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                        {item.sku}
+                      </span>
+                      {item.productName}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {item.variantName}
+                    </div>
+                    <input
+                      type="text"
+                      value={item.note}
+                      onChange={(e) =>
+                        setItems((prev) =>
+                          prev.map((x) =>
+                            x.key === item.key
+                              ? { ...x, note: e.target.value }
+                              : x
+                          )
+                        )
+                      }
+                      placeholder="Ghi chú màu sắc / phân loại..."
+                      className="mt-1 w-full max-w-sm rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
+                    />
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <input
+                      type="number"
+                      min={1}
+                      value={item.quantity}
+                      onChange={(e) =>
+                        setItems((prev) =>
+                          prev.map((x) =>
+                            x.key === item.key
+                              ? {
+                                  ...x,
+                                  quantity: Math.max(
+                                    1,
+                                    parseInt(e.target.value || "1", 10)
+                                  ),
+                                }
+                              : x
+                          )
+                        )
+                      }
+                      className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-right font-bold tabular-nums"
+                    />
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <input
+                      type="number"
+                      min={0}
+                      step={1000}
+                      value={item.unitPrice}
+                      onChange={(e) =>
+                        setItems((prev) =>
+                          prev.map((x) =>
+                            x.key === item.key
+                              ? {
+                                  ...x,
+                                  unitPrice: Math.max(
+                                    0,
+                                    parseInt(e.target.value || "0", 10)
+                                  ),
+                                }
+                              : x
+                          )
+                        )
+                      }
+                      className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-right font-bold tabular-nums text-teal-700"
+                    />
+                  </td>
+                  <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-900">
+                    {formatVnd(item.quantity * item.unitPrice)}
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setItems((prev) => prev.filter((x) => x.key !== item.key))
+                      }
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Commercial adjustments */}
+        <div className="grid grid-cols-1 gap-4 border-t border-slate-200 bg-slate-50 p-5 md:grid-cols-12">
+          <div className="space-y-2 md:col-span-7">
+            <label className="block text-xs font-bold text-slate-700">
+              Ghi chú sau khi trao đổi Zalo với khách
+            </label>
+            <textarea
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-2.5 text-xs md:col-span-5">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600">Tiền hàng tạm tính</span>
+              <strong className="tabular-nums text-slate-900">
+                {formatVnd(subtotal)}
+              </strong>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">Phí vận chuyển (VND)</span>
+              <input
+                type="number"
+                min={0}
+                step={5000}
+                value={shippingFee}
+                onChange={(e) =>
+                  setShippingFee(Math.max(0, parseInt(e.target.value || "0", 10)))
+                }
+                className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-right font-bold tabular-nums"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">Chiết khấu thêm (VND)</span>
+              <input
+                type="number"
+                min={0}
+                step={5000}
+                value={discountAmount}
+                onChange={(e) =>
+                  setDiscountAmount(
+                    Math.max(0, parseInt(e.target.value || "0", 10))
+                  )
+                }
+                className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-right font-bold tabular-nums text-emerald-700"
+              />
+            </div>
+            <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900">
+              <span>Tổng tiền cần thanh toán</span>
+              <span className="tabular-nums text-teal-700">
+                {formatVnd(totalAmount)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-600">
+              <span>Còn lại phải thu sau cọc ({formatVnd(depositAmount)})</span>
+              <strong className="tabular-nums text-slate-900">
+                {formatVnd(Math.max(0, totalAmount - depositAmount))}
+              </strong>
+            </div>
+
+            {error && (
+              <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {error}
+              </div>
+            )}
+            {savedMsg && (
+              <div className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                <Check className="h-4 w-4" />
+                {savedMsg}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              {saving ? "Đang lưu xác nhận..." : "Lưu xác nhận đơn hàng"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* E-Invoice Management & PDF Upload Panel */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4.5 w-4.5 text-teal-700" />
+            <h2 className="text-sm font-bold text-slate-900">
+              Hóa đơn điện tử (PDF) cho đơn hàng
+            </h2>
+          </div>
+          {order.invoiceStatus === "ISSUED" ? (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+              Đã phát hành PDF
+            </span>
+          ) : order.invoiceStatus === "REQUESTED" ? (
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+              Khách đang yêu cầu xuất HĐĐT
+            </span>
+          ) : (
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
+              Khách chưa yêu cầu
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
+          {/* Customer Tax Info */}
+          <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs md:col-span-6">
+            <div className="font-bold text-slate-800">
+              Thông tin xuất hóa đơn của khách:
+            </div>
+            {order.invoiceBusinessName || order.invoiceTaxCode ? (
+              <div className="space-y-1 text-slate-700">
+                <div>
+                  <span className="text-slate-500">Đơn vị / HKD: </span>
+                  <strong>{order.invoiceBusinessName || "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Mã số thuế: </span>
+                  <strong className="font-mono">{order.invoiceTaxCode || "—"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Địa chỉ: </span>
+                  <span>{order.invoiceTaxAddress || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">Email nhận HĐ: </span>
+                  <strong>{order.invoiceEmail || "—"}</strong>
+                </div>
+              </div>
+            ) : (
+              <p className="text-slate-500">
+                Khách chưa gửi yêu cầu xuất hóa đơn cho đơn này (Admin vẫn có
+                thể chủ động tải PDF lên nếu cần).
+              </p>
+            )}
+
+            {order.invoiceStatus === "ISSUED" && (
+              <div className="mt-3 flex items-center gap-2 border-t border-slate-200 pt-3">
+                <a
+                  href={`/api/orders/${order.id}/invoice`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Xem PDF đã tải lên ({order.invoiceFileName || "HoaDon.pdf"})
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Upload Form */}
+          <form onSubmit={handleUploadInvoice} className="space-y-3 text-xs md:col-span-6">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Số / Ký hiệu hóa đơn (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={invoiceNumber}
+                onChange={(e) => setInvoiceNumber(e.target.value)}
+                placeholder="VD: 1C26TPT-0000123"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Chọn file Hóa đơn điện tử (PDF, tối đa 10MB) *
+              </label>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(e) => setInvoiceFile(e.target.files?.[0] || null)}
+                className="block w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-teal-700 file:px-3 file:py-1 file:text-xs file:font-bold file:text-white hover:file:bg-teal-800"
+              />
+            </div>
+
+            {invoiceError && (
+              <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {invoiceError}
+              </div>
+            )}
+            {invoiceMsg && (
+              <div className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                <Check className="h-4 w-4" />
+                {invoiceMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={uploadingInvoice || !invoiceFile}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Upload className="h-4 w-4" />
+              {uploadingInvoice
+                ? "Đang tải PDF lên..."
+                : order.invoiceStatus === "ISSUED"
+                  ? "Thay thế file Hóa đơn PDF"
+                  : "Tải lên Hóa đơn PDF & Gửi khách"}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

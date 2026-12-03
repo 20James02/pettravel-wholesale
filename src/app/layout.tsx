@@ -1,0 +1,75 @@
+import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
+import { Be_Vietnam_Pro } from "next/font/google";
+import "./globals.css";
+import { canAccessWholesale, getSessionUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { Header } from "@/components/Header";
+import { CartDrawer } from "@/components/CartDrawer";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { ForceChangePasswordModal } from "@/components/ForceChangePasswordModal";
+import { I18nProvider } from "@/components/I18nProvider";
+import {
+  DEFAULT_LOCALE,
+  LOCALE_COOKIE,
+  isValidLocale,
+  type Locale,
+} from "@/lib/i18n/config";
+
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+});
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0f766e",
+};
+
+export const metadata: Metadata = {
+  title: "PT.PET Wholesale — Cổng Đặt Hàng Sỉ Phụ Kiện Thú Cưng",
+  description:
+    "Bảng giá sỉ phụ kiện thú cưng PT.PET hỗ trợ đa ngôn ngữ Đông Nam Á, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
+};
+
+export default async function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  const [user, cookieStore] = await Promise.all([getSessionUser(), cookies()]);
+  const rawLocale = cookieStore.get(LOCALE_COOKIE)?.value;
+  const initialLocale: Locale = isValidLocale(rawLocale)
+    ? rawLocale
+    : DEFAULT_LOCALE;
+
+  const unreadNotifications = user
+    ? await prisma.notification.count({
+        where: { userId: user.id, isRead: false },
+      })
+    : 0;
+
+  return (
+    <html lang={initialLocale} className={beVietnamPro.variable}>
+      <body className="min-h-screen bg-slate-50 font-sans text-slate-900 antialiased">
+        <I18nProvider initialLocale={initialLocale}>
+          <Header user={user} unreadNotifications={unreadNotifications} />
+          <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10">
+            {children}
+          </main>
+          <CartDrawer isAuthenticated={canAccessWholesale(user)} />
+          <MobileBottomNav
+            user={user}
+            unreadNotifications={unreadNotifications}
+          />
+          {user?.mustChangePassword && (
+            <ForceChangePasswordModal open={true} phone={user.phone} />
+          )}
+        </I18nProvider>
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,316 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { getClientMeta } from "@/lib/security";
+import { recordAuditLog } from "@/lib/audit";
+import {
+  ORDER_STATUS_META,
+  PAYMENT_STATUS_META,
+  computeDepositAndCod,
+  parseTimeline,
+  type OrderStatus,
+  type PaymentMethod,
+  type PaymentStatus,
+  type TimelineEvent,
+} from "@/lib/order-workflow";
+
+const updateOrderSchema = z.object({
+  status: z
+    .enum(["PENDING", "CONFIRMED", "PACKING", "SHIPPED", "COMPLETED", "CANCELLED"])
+    .optional(),
+  paymentStatus: z
+    .enum(["UNPAID", "AWAITING_CONFIRMATION", "DEPOSIT_PAID", "PAID"])
+    .optional(),
+  shippingMethod: z.enum(["DELIVERY", "BUS_CARGO"]).optional(),
+  shippingConfirmedByAdmin: z.boolean().optional(),
+  depositAmount: z.number().int().min(0).optional(),
+  trackingNote: z.string().max(300).optional(),
+  shippingFee: z.number().int().min(0).optional(),
+  discountAmount: z.number().int().min(0).optional(),
+  note: z.string().max(500).optional(),
+  items: z
+    .array(
+      z.object({
+        variantId: z.string().nullable().optional(),
+        sku: z.string().min(1),
+        productName: z.string().min(1),
+        variantName: z.string().min(1),
+        packUnit: z.string().default("Cái"),
+        quantity: z.number().int().positive(),
+        unitPrice: z.number().int().min(0),
+        note: z.string().max(200).optional().default(""),
+      })
+    )
+    .min(1)
+    .optional(),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getSessionUser();
+    if (!user || user.role !== "ADMIN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = updateOrderSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Dữ liệu cập nhật không hợp lệ" }, { status: 400 });
+    }
+
+    const existing = await prisma.order.findUnique({
+      where: { id },
+      include: { items: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
+    }
+
+    const timeline = parseTimeline(existing.timelineJson);
+    const eventsToAdd: TimelineEvent[] = [];
+    const nowIso = new Date().toISOString();
+
+    if (parsed.data.paymentStatus && parsed.data.paymentStatus !== existing.paymentStatus) {
+      const pMeta = PAYMENT_STATUS_META[parsed.data.paymentStatus as PaymentStatus];
+      eventsToAdd.push({
+        status: parsed.data.status || existing.status,
+        label: `Cập nhật thanh toán: ${pMeta.label}`,
+        at: nowIso,
+        actor: user.fullName,
+      });
+    }
+
+    if (parsed.data.status && parsed.data.status !== existing.status) {
+      const sMeta = ORDER_STATUS_META[parsed.data.status as OrderStatus];
+      eventsToAdd.push({
+        status: parsed.data.status,
+        label: `Chuyển trạng thái đơn: ${sMeta.label}`,
+        at: nowIso,
+        actor: user.fullName,
+        note: parsed.data.trackingNote || undefined,
+      });
+    } else if (
+      parsed.data.trackingNote !== undefined &&
+      parsed.data.trackingNote !== existing.trackingNote
+    ) {
+      eventsToAdd.push({
+        status: existing.status,
+        label: "Cập nhật thông tin vận chuyển / chành xe",
+        at: nowIso,
+        actor: user.fullName,
+        note: parsed.data.trackingNote,
+      });
+    }
+
+    const hasCommercialEdit =
+      parsed.data.items !== undefined ||
+      parsed.data.shippingFee !== undefined ||
+      parsed.data.discountAmount !== undefined ||
+      parsed.data.depositAmount !== undefined ||
+      parsed.data.shippingMethod !== undefined ||
+      parsed.data.shippingConfirmedByAdmin === true;
+
+    if (
+      parsed.data.shippingMethod &&
+      parsed.data.shippingMethod !== existing.shippingMethod
+    ) {
+      eventsToAdd.push({
+        status: parsed.data.status || existing.status,
+        label: `Admin xác nhận vận chuyển: ${
+          parsed.data.shippingMethod === "BUS_CARGO"
+            ? "Gửi chành xe"
+            : "Giao hàng tận nơi"
+        }`,
+        at: nowIso,
+        actor: user.fullName,
+        note: parsed.data.trackingNote || undefined,
+      });
+    }
+
+    if (hasCommercialEdit) {
+      eventsToAdd.push({
+        status: parsed.data.status || existing.status,
+        label: "Admin đã xác nhận thông tin đơn hàng sau khi liên hệ khách",
+        at: nowIso,
+        actor: user.fullName,
+        note:
+          parsed.data.note ||
+          "Đã chốt tiền cọc, tổng tiền thanh toán & hình thức vận chuyển",
+      });
+    }
+
+    const shouldRestoreAllStock =
+      parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED";
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (shouldRestoreAllStock) {
+        for (const item of existing.items) {
+          if (!item.variantId) continue;
+          const v = await tx.productVariant.update({
+            where: { id: item.variantId },
+            data: { stockQty: { increment: item.quantity } },
+          });
+          await tx.productVariant.update({
+            where: { id: item.variantId },
+            data: { stockStatus: v.stockQty < 10 ? "LOW_STOCK" : "IN_STOCK" },
+          });
+        }
+      }
+
+      let subtotal = existing.subtotal;
+      const shippingFee = parsed.data.shippingFee ?? existing.shippingFee;
+      const discountAmount = parsed.data.discountAmount ?? existing.discountAmount;
+
+      if (parsed.data.items && !shouldRestoreAllStock) {
+        // Compute stock delta per variantId
+        const oldQtyMap = new Map<string, number>();
+        for (const oldItem of existing.items) {
+          if (oldItem.variantId) {
+            oldQtyMap.set(
+              oldItem.variantId,
+              (oldQtyMap.get(oldItem.variantId) ?? 0) + oldItem.quantity
+            );
+          }
+        }
+        const newQtyMap = new Map<string, number>();
+        for (const newItem of parsed.data.items) {
+          if (newItem.variantId) {
+            newQtyMap.set(
+              newItem.variantId,
+              (newQtyMap.get(newItem.variantId) ?? 0) + newItem.quantity
+            );
+          }
+        }
+
+        const allVariantIds = new Set([...oldQtyMap.keys(), ...newQtyMap.keys()]);
+        for (const vid of allVariantIds) {
+          const delta = (newQtyMap.get(vid) ?? 0) - (oldQtyMap.get(vid) ?? 0);
+          if (delta !== 0) {
+            const v = await tx.productVariant.update({
+              where: { id: vid },
+              data: { stockQty: { decrement: delta } },
+            });
+            const clampedQty = Math.max(0, v.stockQty);
+            await tx.productVariant.update({
+              where: { id: vid },
+              data: {
+                stockQty: clampedQty,
+                stockStatus:
+                  clampedQty <= 0
+                    ? "OUT_OF_STOCK"
+                    : clampedQty < 10
+                    ? "LOW_STOCK"
+                    : "IN_STOCK",
+              },
+            });
+          }
+        }
+
+        await tx.orderItem.deleteMany({ where: { orderId: id } });
+        const createdItems = parsed.data.items.map((item) => ({
+          orderId: id,
+          variantId: item.variantId || null,
+          sku: item.sku,
+          productName: item.productName,
+          variantName: item.variantName,
+          packUnit: item.packUnit,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.quantity * item.unitPrice,
+          note: item.note || "",
+        }));
+        await tx.orderItem.createMany({ data: createdItems });
+        subtotal = createdItems.reduce((sum, i) => sum + i.lineTotal, 0);
+      }
+
+      const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
+      const computed = computeDepositAndCod(
+        totalAmount,
+        existing.paymentMethod as PaymentMethod,
+        existing.isFirstOrder
+      );
+      const depositAmount =
+        parsed.data.depositAmount !== undefined
+          ? Math.min(totalAmount, Math.max(0, parsed.data.depositAmount))
+          : computed.depositAmount;
+      const codAmount = Math.max(0, totalAmount - depositAmount);
+
+      const isAdminConfirming =
+        parsed.data.shippingConfirmedByAdmin === true ||
+        parsed.data.status === "CONFIRMED" ||
+        hasCommercialEdit;
+
+      return tx.order.update({
+        where: { id },
+        data: {
+          ...(parsed.data.status ? { status: parsed.data.status } : {}),
+          ...(parsed.data.paymentStatus
+            ? { paymentStatus: parsed.data.paymentStatus }
+            : {}),
+          ...(parsed.data.shippingMethod
+            ? { shippingMethod: parsed.data.shippingMethod }
+            : {}),
+          ...(parsed.data.trackingNote !== undefined
+            ? { trackingNote: parsed.data.trackingNote }
+            : {}),
+          ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
+          ...(isAdminConfirming
+            ? {
+                shippingConfirmedByAdmin: true,
+                adminConfirmedAt: new Date(),
+                adminConfirmedById: user.id,
+              }
+            : {}),
+          subtotal,
+          shippingFee,
+          discountAmount,
+          totalAmount,
+          depositAmount,
+          codAmount,
+          timelineJson: JSON.stringify([...timeline, ...eventsToAdd]),
+        },
+        include: { items: true },
+      });
+    });
+
+    const { ipAddress, userAgent } = getClientMeta(request);
+    await recordAuditLog({
+      actorUserId: user.id,
+      targetUserId: existing.userId,
+      action: "ORDER_ADMIN_CONFIRMED",
+      ipAddress,
+      userAgent,
+      metadata: {
+        orderId: existing.id,
+        orderCode: existing.orderCode,
+        status: updated.status,
+        paymentStatus: updated.paymentStatus,
+        shippingMethod: updated.shippingMethod,
+        depositAmount: updated.depositAmount,
+        totalAmount: updated.totalAmount,
+      },
+    });
+
+    if (eventsToAdd.length > 0) {
+      await prisma.notification.create({
+        data: {
+          userId: existing.userId,
+          title: `Cập nhật đơn hàng ${existing.orderCode}`,
+          message: eventsToAdd.map((e) => e.label).join(" · "),
+          type: "ORDER",
+          linkUrl: `/orders/${existing.id}`,
+        },
+      });
+    }
+
+    return NextResponse.json({ order: updated });
+  } catch (err) {
+    console.error("PATCH /api/admin/orders/[id] error:", err);
+    return NextResponse.json({ error: "Không thể cập nhật đơn hàng" }, { status: 500 });
+  }
+}

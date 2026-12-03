@@ -1,0 +1,42 @@
+import { prisma } from "@/lib/prisma";
+
+export type AuditAction =
+  | "LOGIN_SUCCESS"
+  | "LOGIN_FAILED"
+  | "LOGIN_LOCKED"
+  | "LOGOUT"
+  | "FIRST_PASSWORD_CHANGED"
+  | "PASSWORD_CHANGED"
+  | "SESSION_REVOKED"
+  | "ADMIN_CREATED_ACCOUNT"
+  | "ADMIN_UPDATED_ACCOUNT"
+  | "ADMIN_SUSPENDED_ACCOUNT"
+  | "ADMIN_ACTIVATED_ACCOUNT"
+  | "ADMIN_RESET_PASSWORD"
+  | "ORDER_ADMIN_CONFIRMED"
+  | "INVOICE_REQUESTED"
+  | "INVOICE_UPLOADED";
+
+export async function recordAuditLog(params: {
+  actorUserId?: string | null;
+  targetUserId?: string | null;
+  action: AuditAction;
+  ipAddress?: string;
+  userAgent?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: params.actorUserId ?? null,
+        targetUserId: params.targetUserId ?? null,
+        action: params.action,
+        ipAddress: params.ipAddress || "",
+        userAgent: (params.userAgent || "").slice(0, 300),
+        metadataJson: JSON.stringify(params.metadata || {}),
+      },
+    });
+  } catch (err) {
+    console.error("recordAuditLog error:", err);
+  }
+}

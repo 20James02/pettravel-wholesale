@@ -1,0 +1,144 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutGrid,
+  Zap,
+  ShoppingCart,
+  User as UserIcon,
+  ShieldCheck,
+} from "lucide-react";
+import type { SessionUser } from "@/lib/auth";
+import { computeCartSummary, useCartStore } from "@/store/cart-store";
+import { formatVnd } from "@/lib/text";
+import { useI18n } from "@/components/I18nProvider";
+
+export function MobileBottomNav({
+  user,
+  unreadNotifications = 0,
+}: {
+  user: SessionUser | null;
+  unreadNotifications?: number;
+}) {
+  const pathname = usePathname();
+  const { dict } = useI18n();
+  const { items, openCart } = useCartStore();
+  const summary = computeCartSummary(items);
+
+  return (
+    <>
+      {summary.skuCount > 0 && pathname !== "/checkout" && (
+        <div className="fixed bottom-[72px] left-3 right-3 z-30 lg:hidden">
+          <button
+            type="button"
+            onClick={openCart}
+            className="flex min-h-[48px] w-full items-center justify-between rounded-2xl bg-teal-700 px-4 py-2.5 text-white shadow-xl ring-1 ring-teal-900/10 transition-transform active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-white/20 px-2 text-xs font-bold tabular-nums">
+                {summary.skuCount}
+              </span>
+              <div className="text-left">
+                <div className="text-xs font-bold leading-tight">
+                  {dict.nav.viewCartSummary} ({summary.totalUnits})
+                </div>
+                <div className="text-[11px] text-teal-100">
+                  {dict.nav.tapToCheckout}
+                </div>
+              </div>
+            </div>
+            <div className="text-sm font-bold tabular-nums">
+              {formatVnd(summary.subtotal)}
+            </div>
+          </button>
+        </div>
+      )}
+
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      >
+        <div className="grid h-16 grid-cols-4 items-center px-1">
+          <Link
+            href="/"
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+              pathname === "/"
+                ? "text-teal-700"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <LayoutGrid className="h-5 w-5" />
+            <span className="truncate max-w-[76px]">{dict.nav.catalog}</span>
+          </Link>
+
+          <Link
+            href="/quick-order"
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+              pathname === "/quick-order"
+                ? "text-teal-700"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Zap className="h-5 w-5" />
+            <span className="truncate max-w-[76px]">{dict.nav.quickOrder}</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={openCart}
+            className="relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold text-slate-600 hover:text-teal-700"
+          >
+            <div className="relative">
+              <ShoppingCart className="h-5 w-5" />
+              {summary.skuCount > 0 && (
+                <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] font-bold text-white">
+                  {summary.skuCount}
+                </span>
+              )}
+            </div>
+            <span className="truncate max-w-[76px]">{dict.nav.cart}</span>
+          </button>
+
+          {user?.role === "ADMIN" ? (
+            <Link
+              href="/admin"
+              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                pathname.startsWith("/admin")
+                  ? "text-teal-700"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ShieldCheck className="h-5 w-5" />
+              <span className="truncate max-w-[76px]">{dict.nav.admin}</span>
+            </Link>
+          ) : (
+            <Link
+              href={user ? "/account" : "/login"}
+              className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                pathname.startsWith("/account") ||
+                pathname.startsWith("/orders") ||
+                pathname === "/login"
+                  ? "text-teal-700"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <div className="relative">
+                <UserIcon className="h-5 w-5" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white">
+                    {unreadNotifications}
+                  </span>
+                )}
+              </div>
+              <span className="truncate max-w-[76px]">
+                {user ? dict.nav.account : dict.nav.login}
+              </span>
+            </Link>
+          )}
+        </div>
+      </nav>
+    </>
+  );
+}

@@ -1,0 +1,172 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
+
+const customerActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("MARK_TRANSFERRED"),
+    paymentReference: z.string().max(120).optional().default(""),
+  }),
+  z.object({
+    action: z.literal("CANCEL"),
+    reason: z.string().max(200).optional().default(""),
+  }),
+]);
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            shopName: true,
+            phone: true,
+            email: true,
+            businessType: true,
+            businessName: true,
+            taxCode: true,
+            taxAddress: true,
+            invoiceEmail: true,
+          },
+        },
+        items: true,
+      },
+    });
+
+    if (!order || (order.userId !== user.id && user.role !== "ADMIN")) {
+      return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
+    }
+
+    return NextResponse.json({ order });
+  } catch (err) {
+    console.error("GET /api/orders/[id] error:", err);
+    return NextResponse.json({ error: "Lỗi tải chi tiết đơn hàng" }, { status: 500 });
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = customerActionSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Yêu cầu không hợp lệ" }, { status: 400 });
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: { items: true },
+    });
+
+    if (!order || (order.userId !== user.id && user.role !== "ADMIN")) {
+      return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
+    }
+
+    const timeline = parseTimeline(order.timelineJson);
+
+    if (parsed.data.action === "MARK_TRANSFERRED") {
+      if (order.status === "CANCELLED") {
+        return NextResponse.json(
+          { error: "Đơn hàng đã hủy không thể xác nhận chuyển khoản" },
+          { status: 400 }
+        );
+      }
+
+      const nextTimeline: TimelineEvent[] = [
+        ...timeline,
+        {
+          status: order.status,
+          label: "Đại lý báo đã chuyển khoản thanh toán",
+          at: new Date().toISOString(),
+          actor: user.shopName || user.fullName,
+          note: parsed.data.paymentReference
+            ? `Mã GD / Ghi chú: ${parsed.data.paymentReference}`
+            : "Đang chờ kế toán Pet Travel xác nhận tiền về",
+        },
+      ];
+
+      const updated = await prisma.order.update({
+        where: { id },
+        data: {
+          paymentStatus: "AWAITING_CONFIRMATION",
+          paymentReference: parsed.data.paymentReference || order.paymentReference,
+          timelineJson: JSON.stringify(nextTimeline),
+        },
+        include: { items: true },
+      });
+
+      return NextResponse.json({ order: updated });
+    }
+
+    // CANCEL order (only when PENDING) + restore stock
+    if (order.status !== "PENDING") {
+      return NextResponse.json(
+        { error: "Chỉ có thể tự hủy đơn khi đơn đang ở trạng thái Chờ xác nhận" },
+        { status: 400 }
+      );
+    }
+
+    const cancelTimeline: TimelineEvent[] = [
+      ...timeline,
+      {
+        status: "CANCELLED",
+        label: "Đại lý đã hủy đơn hàng",
+        at: new Date().toISOString(),
+        actor: user.shopName || user.fullName,
+        note: parsed.data.reason || "Đã tự động hoàn lại tồn kho",
+      },
+    ];
+
+    const updated = await prisma.$transaction(async (tx) => {
+      for (const item of order.items) {
+        if (!item.variantId) continue;
+        const v = await tx.productVariant.update({
+          where: { id: item.variantId },
+          data: { stockQty: { increment: item.quantity } },
+        });
+        await tx.productVariant.update({
+          where: { id: item.variantId },
+          data: {
+            stockStatus: v.stockQty < 20 ? "LOW_STOCK" : "IN_STOCK",
+          },
+        });
+      }
+
+      return tx.order.update({
+        where: { id },
+        data: {
+          status: "CANCELLED",
+          timelineJson: JSON.stringify(cancelTimeline),
+        },
+        include: { items: true },
+      });
+    });
+
+    return NextResponse.json({ order: updated });
+  } catch (err) {
+    console.error("PATCH /api/orders/[id] error:", err);
+    return NextResponse.json({ error: "Không thể cập nhật đơn hàng" }, { status: 500 });
+  }
+}

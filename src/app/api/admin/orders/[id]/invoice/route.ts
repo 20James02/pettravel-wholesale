@@ -1,0 +1,164 @@
+import crypto from "crypto";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
+import {
+  MAX_INVOICE_PDF_BYTES,
+  getClientMeta,
+  isPdfBuffer,
+  sanitizeFileName,
+} from "@/lib/security";
+import {
+  deleteInvoicePdf,
+  saveInvoicePdf,
+} from "@/lib/invoice-storage";
+import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
+import { recordAuditLog } from "@/lib/audit";
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { ipAddress, userAgent } = getClientMeta(request);
+
+  try {
+    const admin = await getSessionUser();
+    if (!admin || !hasPermission(admin.role, "invoices:manage")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { id } = await context.params;
+    const order = await prisma.order.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        orderCode: true,
+        userId: true,
+        status: true,
+        timelineJson: true,
+        invoiceStorageKey: true,
+      },
+    });
+    if (!order) {
+      return NextResponse.json(
+        { error: "Không tìm thấy đơn hàng" },
+        { status: 404 }
+      );
+    }
+
+    const formData = await request.formData();
+    const file = formData.get("file");
+    const invoiceNumber = String(formData.get("invoiceNumber") || "")
+      .trim()
+      .slice(0, 80);
+
+    if (!file || !(file instanceof File)) {
+      return NextResponse.json(
+        { error: "Vui lòng chọn file Hóa đơn điện tử định dạng PDF" },
+        { status: 400 }
+      );
+    }
+
+    if (file.size <= 0 || file.size > MAX_INVOICE_PDF_BYTES) {
+      return NextResponse.json(
+        { error: "File PDF phải có dung lượng từ 1 byte đến tối đa 10MB" },
+        { status: 400 }
+      );
+    }
+
+    const isPdfName = file.name.toLowerCase().endsWith(".pdf");
+    const isPdfMime =
+      file.type === "application/pdf" || file.type === "application/x-pdf";
+    if (!isPdfName && !isPdfMime) {
+      return NextResponse.json(
+        { error: "Chỉ hỗ trợ tải lên file định dạng PDF (.pdf)" },
+        { status: 400 }
+      );
+    }
+
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    if (!isPdfBuffer(buffer)) {
+      return NextResponse.json(
+        { error: "Nội dung file không phải định dạng PDF hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    // Remove previous PDF if replacing
+    if (order.invoiceStorageKey) {
+      await deleteInvoicePdf(order.invoiceStorageKey);
+    }
+
+    const storageKey = `${order.id}-${crypto.randomUUID()}.pdf`;
+    const storageBackend = await saveInvoicePdf(storageKey, buffer);
+
+    const displayFileName =
+      sanitizeFileName(file.name) || `HoaDon-${order.orderCode}.pdf`;
+    const now = new Date();
+    const timeline = parseTimeline(order.timelineJson);
+    const event: TimelineEvent = {
+      status: order.status,
+      label: "Admin đã phát hành & tải lên Hóa đơn điện tử (PDF)",
+      at: now.toISOString(),
+      actor: admin.fullName,
+      note: invoiceNumber ? `Số hóa đơn: ${invoiceNumber}` : displayFileName,
+    };
+
+    const updated = await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        invoiceStatus: "ISSUED",
+        invoiceNumber,
+        invoiceFileName: displayFileName,
+        invoiceStorageKey: storageKey,
+        invoiceIssuedAt: now,
+        invoiceIssuedById: admin.id,
+        timelineJson: JSON.stringify([...timeline, event]),
+      },
+      include: { items: true },
+    });
+
+    await prisma.notification.create({
+      data: {
+        userId: order.userId,
+        title: `Hóa đơn điện tử đơn ${order.orderCode} đã sẵn sàng`,
+        message: invoiceNumber
+          ? `Hóa đơn số ${invoiceNumber} đã được tải lên. Bạn có thể xem và tải file PDF ngay trong chi tiết đơn hàng.`
+          : `Hóa đơn điện tử (PDF) đã được gắn vào đơn hàng ${order.orderCode}.`,
+        type: "INVOICE",
+        linkUrl: `/orders/${order.id}`,
+      },
+    });
+
+    await recordAuditLog({
+      actorUserId: admin.id,
+      targetUserId: order.userId,
+      action: "INVOICE_UPLOADED",
+      ipAddress,
+      userAgent,
+      metadata: {
+        orderId: order.id,
+        orderCode: order.orderCode,
+        invoiceNumber,
+        fileName: displayFileName,
+        sizeBytes: buffer.length,
+        storageBackend,
+      },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      order: updated,
+      message: "Đã tải lên Hóa đơn điện tử PDF thành công",
+    });
+  } catch (err) {
+    console.error("POST /api/admin/orders/[id]/invoice error:", err);
+    return NextResponse.json(
+      { error: "Không thể tải lên file hóa đơn PDF" },
+      { status: 500 }
+    );
+  }
+}
