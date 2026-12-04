@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import { getClientMeta } from "@/lib/security";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
 import { recordAuditLog } from "@/lib/audit";
@@ -57,10 +58,18 @@ export async function POST(
       },
     });
 
-    if (!order || order.userId !== user.id) {
+    if (!order) {
       return NextResponse.json(
         { error: "Không tìm thấy đơn hàng" },
         { status: 404 }
+      );
+    }
+
+    const canManageInvoices = hasPermission(user.role, "invoices:manage");
+    if (!canManageInvoices && order.userId !== user.id) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền xác nhận hóa đơn cho đơn hàng này" },
+        { status: 403 }
       );
     }
 
@@ -118,7 +127,7 @@ export async function POST(
 
       await recordAuditLog({
         actorUserId: user.id,
-        targetUserId: user.id,
+        targetUserId: order.userId,
         action: "INVOICE_CUSTOMER_CONFIRMED",
         ipAddress,
         userAgent,
@@ -168,7 +177,7 @@ export async function POST(
 
     await recordAuditLog({
       actorUserId: user.id,
-      targetUserId: user.id,
+      targetUserId: order.userId,
       action: "INVOICE_CUSTOMER_REJECTED",
       ipAddress,
       userAgent,
