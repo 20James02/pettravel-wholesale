@@ -413,13 +413,13 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
         </div>
       )}
 
-      {/* ================= MOBILE HORIZONTAL CATEGORY STRIP (< lg) ================= */}
-      <div className="-mx-3 px-3 lg:hidden">
-        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+      {/* ================= STICKY MOBILE FILTER BAR (< lg) ================= */}
+      <div className="sticky top-[52px] z-30 -mx-3 border-b border-slate-200/80 bg-slate-50/95 px-3 py-2 shadow-[0_4px_12px_-6px_rgba(15,23,42,0.12)] backdrop-blur-md lg:hidden">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
             type="button"
             onClick={() => setMobileFilterOpen(true)}
-            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+            className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-colors ${
               activeFilterCount > 0
                 ? "border-teal-700 bg-teal-50 text-teal-800"
                 : "border-slate-200 bg-white text-slate-700"
@@ -469,7 +469,17 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
         </div>
 
         {/* Mobile Quick Tag & Stock Filter Strip */}
-        <div className="no-scrollbar mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="no-scrollbar mt-1 flex items-center gap-1.5 overflow-x-auto">
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-bold text-rose-700"
+            >
+              <X className="h-3 w-3" />
+              Xóa lọc
+            </button>
+          )}
           {(initialData.facets.tags || []).map((tag) => {
             const active = activeTag.toLowerCase() === tag.slug.toLowerCase();
             return (
@@ -515,7 +525,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         {/* ================= DESKTOP LEFT SIDEBAR ================= */}
-        <aside className="hidden w-64 shrink-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 lg:sticky lg:top-20 lg:block">
+        <aside className="hidden w-64 shrink-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 lg:sticky lg:top-[64px] lg:block lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
               <SlidersHorizontal className="h-3.5 w-3.5 text-teal-700" />
@@ -651,8 +661,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
         {/* ================= MAIN CONTENT ================= */}
         <section className="min-w-0 flex-1 space-y-3">
-          {/* Toolbar (Desktop & Tablet — hidden on compact Mobile 6-card browse) */}
-          <div className="hidden flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 sm:px-4 sm:py-3 md:flex">
+          {/* Toolbar (Desktop & Tablet — sticky while scrolling, hidden on compact Mobile 6-card browse) */}
+          <div className="hidden flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-2xs backdrop-blur-md sm:px-4 sm:py-3 md:sticky md:top-[60px] md:z-20 md:flex">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-slate-900">
                 {initialData.total} {dict.catalog.modelsCount}
