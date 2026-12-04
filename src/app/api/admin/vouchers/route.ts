@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { resolveCustomerTier } from "@/lib/loyalty";
+import { formatVnd } from "@/lib/text";
 
 const createVoucherSchema = z.object({
   code: z.string().trim().min(3).max(40),
@@ -11,6 +13,10 @@ const createVoucherSchema = z.object({
   discountValue: z.number().int().positive(),
   minOrderValue: z.number().int().min(0).optional().default(0),
   maxDiscount: z.number().int().positive().nullable().optional().default(null),
+  targetScope: z.enum(["ALL", "TIER", "SPECIFIC_USERS"]).optional().default("ALL"),
+  targetTiers: z.array(z.string()).optional().default([]),
+  targetUserIds: z.array(z.string()).optional().default([]),
+  sendNotification: z.boolean().optional().default(true),
   expiresAt: z.string().min(4),
 });
 
@@ -18,6 +24,53 @@ const patchVoucherSchema = z.object({
   id: z.string().min(1),
   isActive: z.boolean().optional(),
 });
+
+async function resolveTargetCustomerIds(
+  targetScope: "ALL" | "TIER" | "SPECIFIC_USERS",
+  targetTiers: string[],
+  targetUserIds: string[]
+): Promise<string[]> {
+  if (targetScope === "SPECIFIC_USERS") {
+    const clean = Array.from(new Set(targetUserIds.map((s) => s.trim()).filter(Boolean)));
+    if (clean.length === 0) return [];
+    const users = await prisma.user.findMany({
+      where: {
+        id: { in: clean },
+        role: "CUSTOMER",
+        isActive: true,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    return users.map((u) => u.id);
+  }
+
+  const activeCustomers = await prisma.user.findMany({
+    where: { role: "CUSTOMER", isActive: true, status: "ACTIVE" },
+    select: { id: true, loyaltyTier: true },
+  });
+
+  if (targetScope === "ALL") {
+    return activeCustomers.map((u) => u.id);
+  }
+
+  const allowedTiers = new Set(targetTiers.map((t) => t.trim().toUpperCase()).filter(Boolean));
+  if (allowedTiers.size === 0) return [];
+
+  const spendAgg = await prisma.order.groupBy({
+    by: ["userId"],
+    where: { status: { not: "CANCELLED" } },
+    _sum: { totalAmount: true },
+  });
+  const spendMap = new Map(spendAgg.map((a) => [a.userId, a._sum.totalAmount || 0]));
+
+  return activeCustomers
+    .filter((c) => {
+      const { meta } = resolveCustomerTier(c.loyaltyTier, spendMap.get(c.id) || 0);
+      return allowedTiers.has(meta.key);
+    })
+    .map((c) => c.id);
+}
 
 export async function GET() {
   const auth = await requireAdminPermission("marketing:manage");
@@ -37,17 +90,33 @@ export async function POST(request: Request) {
   const body = await request.json();
   const parsed = createVoucherSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Thông tin voucher chưa hợp lệ" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Thông tin voucher chưa hợp lệ" },
+      { status: 400 }
+    );
   }
 
-  if (parsed.data.discountType === "PERCENT" && parsed.data.discountValue > 100) {
+  const d = parsed.data;
+  if (d.discountType === "PERCENT" && d.discountValue > 100) {
     return NextResponse.json(
       { error: "Mức giảm phần trăm không được vượt quá 100%" },
       { status: 400 }
     );
   }
+  if (d.targetScope === "TIER" && d.targetTiers.length === 0) {
+    return NextResponse.json(
+      { error: "Vui lòng chọn ít nhất 1 hạng khách hàng áp dụng" },
+      { status: 400 }
+    );
+  }
+  if (d.targetScope === "SPECIFIC_USERS" && d.targetUserIds.length === 0) {
+    return NextResponse.json(
+      { error: "Vui lòng chọn ít nhất 1 khách hàng để gửi voucher riêng" },
+      { status: 400 }
+    );
+  }
 
-  const expiresDate = new Date(parsed.data.expiresAt);
+  const expiresDate = new Date(d.expiresAt);
   if (Number.isNaN(expiresDate.getTime())) {
     return NextResponse.json(
       { error: "Ngày hết hạn voucher không hợp lệ" },
@@ -55,27 +124,79 @@ export async function POST(request: Request) {
     );
   }
 
-  const code = parsed.data.code.toUpperCase();
+  const code = d.code.toUpperCase();
   const existing = await prisma.voucher.findUnique({ where: { code } });
   if (existing) {
-    return NextResponse.json({ error: "Mã voucher này đã tồn tại" }, { status: 409 });
+    return NextResponse.json(
+      { error: "Mã voucher này đã tồn tại" },
+      { status: 409 }
+    );
   }
+
+  const cleanTiers =
+    d.targetScope === "TIER"
+      ? Array.from(new Set(d.targetTiers.map((s) => s.trim().toUpperCase()).filter(Boolean)))
+      : [];
+  const cleanUserIds =
+    d.targetScope === "SPECIFIC_USERS"
+      ? Array.from(new Set(d.targetUserIds.map((s) => s.trim()).filter(Boolean)))
+      : [];
 
   const created = await prisma.voucher.create({
     data: {
       code,
-      title: parsed.data.title,
-      description: parsed.data.description,
-      discountType: parsed.data.discountType,
-      discountValue: parsed.data.discountValue,
-      minOrderValue: parsed.data.minOrderValue,
-      maxDiscount: parsed.data.maxDiscount,
+      title: d.title,
+      description: d.description,
+      discountType: d.discountType,
+      discountValue: d.discountValue,
+      minOrderValue: d.minOrderValue,
+      maxDiscount: d.maxDiscount,
+      targetScope: d.targetScope,
+      targetTiers: cleanTiers.join(","),
+      targetUserIds: cleanUserIds.join(","),
       expiresAt: expiresDate,
       isActive: true,
     },
   });
 
-  return NextResponse.json({ voucher: created }, { status: 201 });
+  let notifiedCount = 0;
+  if (d.sendNotification) {
+    const recipientIds = await resolveTargetCustomerIds(
+      d.targetScope,
+      cleanTiers,
+      cleanUserIds
+    );
+    if (recipientIds.length > 0) {
+      const discountLabel =
+        d.discountType === "PERCENT"
+          ? `giảm ${d.discountValue}%${d.maxDiscount ? ` (tối đa ${formatVnd(d.maxDiscount)})` : ""}`
+          : `giảm ${formatVnd(d.discountValue)}`;
+      const minOrderLabel =
+        d.minOrderValue > 0 ? ` cho đơn từ ${formatVnd(d.minOrderValue)}` : "";
+      const scopePrefix =
+        d.targetScope === "SPECIFIC_USERS"
+          ? "Ưu đãi riêng dành cho bạn: "
+          : d.targetScope === "TIER"
+            ? "Ưu đãi hạng thân thiết: "
+            : "";
+
+      await prisma.notification.createMany({
+        data: recipientIds.map((userId) => ({
+          userId,
+          title: `${scopePrefix}Mã ${code} — ${d.title}`,
+          message: `Nhập mã ${code} để được ${discountLabel}${minOrderLabel}. HSD: ${expiresDate.toLocaleDateString("vi-VN")}.`,
+          type: "VOUCHER",
+          linkUrl: `/checkout?voucher=${encodeURIComponent(code)}`,
+        })),
+      });
+      notifiedCount = recipientIds.length;
+    }
+  }
+
+  return NextResponse.json(
+    { voucher: created, notifiedCount },
+    { status: 201 }
+  );
 }
 
 export async function PATCH(request: Request) {

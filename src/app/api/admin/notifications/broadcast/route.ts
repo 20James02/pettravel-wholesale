@@ -3,12 +3,16 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { isSafeInternalPath } from "@/lib/security";
+import { resolveCustomerTier } from "@/lib/loyalty";
 
 const broadcastSchema = z.object({
   title: z.string().trim().min(2).max(150),
   message: z.string().trim().min(5).max(1000),
   type: z.enum(["SYSTEM", "VOUCHER", "ORDER"]).optional().default("SYSTEM"),
   linkUrl: z.string().trim().max(200).optional().default("/"),
+  targetScope: z.enum(["ALL", "TIER", "SPECIFIC_USERS"]).optional().default("ALL"),
+  targetTiers: z.array(z.string()).optional().default([]),
+  targetUserIds: z.array(z.string()).optional().default([]),
 });
 
 export async function POST(request: Request) {
@@ -24,35 +28,89 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isSafeInternalPath(parsed.data.linkUrl)) {
+  const d = parsed.data;
+  if (!isSafeInternalPath(d.linkUrl)) {
     return NextResponse.json(
       { error: "Đường dẫn thông báo chỉ được phép là đường dẫn nội bộ bắt đầu bằng /" },
       { status: 400 }
     );
   }
 
-  const dealers = await prisma.user.findMany({
-    where: { role: "CUSTOMER", isActive: true, status: "ACTIVE" },
-    select: { id: true },
-  });
+  let recipientIds: string[] = [];
 
-  if (dealers.length === 0) {
-    return NextResponse.json({ ok: true, sentCount: 0 });
+  if (d.targetScope === "SPECIFIC_USERS") {
+    const clean = Array.from(new Set(d.targetUserIds.map((s) => s.trim()).filter(Boolean)));
+    if (clean.length === 0) {
+      return NextResponse.json(
+        { error: "Vui lòng chọn ít nhất 1 khách hàng để gửi thông báo riêng" },
+        { status: 400 }
+      );
+    }
+    const users = await prisma.user.findMany({
+      where: {
+        id: { in: clean },
+        role: "CUSTOMER",
+        isActive: true,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    recipientIds = users.map((u) => u.id);
+  } else {
+    const dealers = await prisma.user.findMany({
+      where: { role: "CUSTOMER", isActive: true, status: "ACTIVE" },
+      select: { id: true, loyaltyTier: true },
+    });
+    if (d.targetScope === "ALL") {
+      recipientIds = dealers.map((u) => u.id);
+    } else {
+      const allowedTiers = new Set(
+        d.targetTiers.map((t) => t.trim().toUpperCase()).filter(Boolean)
+      );
+      if (allowedTiers.size === 0) {
+        return NextResponse.json(
+          { error: "Vui lòng chọn ít nhất 1 hạng khách hàng" },
+          { status: 400 }
+        );
+      }
+      const spendAgg = await prisma.order.groupBy({
+        by: ["userId"],
+        where: { status: { not: "CANCELLED" } },
+        _sum: { totalAmount: true },
+      });
+      const spendMap = new Map(
+        spendAgg.map((a) => [a.userId, a._sum.totalAmount || 0])
+      );
+      recipientIds = dealers
+        .filter((u) => {
+          const { meta } = resolveCustomerTier(u.loyaltyTier, spendMap.get(u.id) || 0);
+          return allowedTiers.has(meta.key);
+        })
+        .map((u) => u.id);
+    }
+  }
+
+  if (recipientIds.length === 0) {
+    return NextResponse.json({
+      ok: true,
+      sentCount: 0,
+      message: "Không có khách hàng nào thuộc nhóm đã chọn.",
+    });
   }
 
   await prisma.notification.createMany({
-    data: dealers.map((d) => ({
-      userId: d.id,
-      title: parsed.data.title,
-      message: parsed.data.message,
-      type: parsed.data.type,
-      linkUrl: parsed.data.linkUrl,
+    data: recipientIds.map((userId) => ({
+      userId,
+      title: d.title,
+      message: d.message,
+      type: d.type,
+      linkUrl: d.linkUrl,
     })),
   });
 
   return NextResponse.json({
     ok: true,
-    sentCount: dealers.length,
-    message: `Đã gửi thông báo tới ${dealers.length} đại lý đang hoạt động.`,
+    sentCount: recipientIds.length,
+    message: `Đã gửi thông báo ưu đãi tới ${recipientIds.length} khách hàng.`,
   });
 }

@@ -7,6 +7,10 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { generateOrderCode } from "@/lib/security";
 import { getWholesaleSettings } from "@/lib/settings";
 import {
+  getResolvedUserTier,
+  isVoucherEligibleForUser,
+} from "@/lib/voucher-eligibility";
+import {
   formatVnd,
   getEffectiveUnitPrice,
   normalizeOrderQuantity,
@@ -191,14 +195,17 @@ export async function POST(request: Request) {
         voucher.expiresAt > new Date() &&
         subtotal >= voucher.minOrderValue
       ) {
-        if (voucher.discountType === "PERCENT") {
-          const safePct = Math.min(100, Math.max(0, voucher.discountValue));
-          const pctDiscount = Math.round((subtotal * safePct) / 100);
-          discountAmount = voucher.maxDiscount
-            ? Math.min(pctDiscount, voucher.maxDiscount)
-            : pctDiscount;
-        } else {
-          discountAmount = Math.min(subtotal, Math.max(0, voucher.discountValue));
+        const userTierKey = await getResolvedUserTier(user.id);
+        if (isVoucherEligibleForUser(voucher, user.id, userTierKey)) {
+          if (voucher.discountType === "PERCENT") {
+            const safePct = Math.min(100, Math.max(0, voucher.discountValue));
+            const pctDiscount = Math.round((subtotal * safePct) / 100);
+            discountAmount = voucher.maxDiscount
+              ? Math.min(pctDiscount, voucher.maxDiscount)
+              : pctDiscount;
+          } else {
+            discountAmount = Math.min(subtotal, Math.max(0, voucher.discountValue));
+          }
         }
       }
     }

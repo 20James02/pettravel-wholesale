@@ -128,6 +128,9 @@ model Voucher {
   discountValue Int
   minOrderValue Int      @default(0)
   maxDiscount   Int?
+  targetScope   String   @default("ALL") // ALL | TIER | SPECIFIC_USERS
+  targetTiers   String   @default("")    // comma-separated LoyaltyTierKey
+  targetUserIds String   @default("")    // comma-separated User IDs
   expiresAt     DateTime
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())

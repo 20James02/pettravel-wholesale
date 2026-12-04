@@ -1,19 +1,51 @@
 import { prisma } from "@/lib/prisma";
 import { AdminMarketingClient } from "@/components/admin/AdminMarketingClient";
+import { resolveCustomerTier } from "@/lib/loyalty";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminMarketingPage() {
-  const [vouchers, activeDealerCount] = await Promise.all([
+  const [vouchers, dealers, spendAgg] = await Promise.all([
     prisma.voucher.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.user.count({
+    prisma.user.findMany({
       where: { role: "CUSTOMER", isActive: true, status: "ACTIVE" },
+      select: {
+        id: true,
+        shopName: true,
+        fullName: true,
+        phone: true,
+        loyaltyTier: true,
+      },
+      orderBy: { shopName: "asc" },
+    }),
+    prisma.order.groupBy({
+      by: ["userId"],
+      where: { status: { not: "CANCELLED" } },
+      _sum: { totalAmount: true },
     }),
   ]);
 
+  const spendMap = new Map(
+    spendAgg.map((a) => [a.userId, a._sum.totalAmount || 0])
+  );
+
+  const dealerOptions = dealers.map((d) => {
+    const spent = spendMap.get(d.id) || 0;
+    const { meta } = resolveCustomerTier(d.loyaltyTier, spent);
+    return {
+      id: d.id,
+      shopName: d.shopName,
+      fullName: d.fullName,
+      phone: d.phone,
+      tierKey: meta.key,
+      tierLabel: meta.label,
+    };
+  });
+
   return (
     <AdminMarketingClient
-      activeDealerCount={activeDealerCount}
+      activeDealerCount={dealerOptions.length}
+      dealers={dealerOptions}
       initialVouchers={vouchers.map((v) => ({
         id: v.id,
         code: v.code,
@@ -23,6 +55,9 @@ export default async function AdminMarketingPage() {
         discountValue: v.discountValue,
         minOrderValue: v.minOrderValue,
         maxDiscount: v.maxDiscount,
+        targetScope: v.targetScope || "ALL",
+        targetTiers: v.targetTiers || "",
+        targetUserIds: v.targetUserIds || "",
         expiresAt: v.expiresAt.toISOString(),
         isActive: v.isActive,
       }))}
