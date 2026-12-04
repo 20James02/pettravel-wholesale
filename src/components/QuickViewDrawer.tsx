@@ -36,7 +36,7 @@ export function QuickViewDrawer({
   onClose,
 }: QuickViewDrawerProps) {
   const { dict, tCategory } = useI18n();
-  const { addManyItems, openCart } = useCartStore();
+  const { addManyItems } = useCartStore();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedVariantImg, setSelectedVariantImg] = useState<string | null>(null);
@@ -130,8 +130,7 @@ export function QuickViewDrawer({
     setTimeout(() => {
       setAddedFeedback(false);
       onClose();
-      openCart();
-    }, 450);
+    }, 500);
   };
 
   return (
