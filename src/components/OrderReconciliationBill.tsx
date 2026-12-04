@@ -84,6 +84,7 @@ export function OrderReconciliationBill({
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
+          header, nav { display: none !important; }
           table.bill-pdf-table thead { display: table-header-group; }
           table.bill-pdf-table tr { break-inside: avoid; page-break-inside: avoid; }
           .bill-keep-together { break-inside: avoid; page-break-inside: avoid; }
@@ -148,11 +149,11 @@ export function OrderReconciliationBill({
 
       {/* Horizontal scroll wrapper on narrow phones so the compact A4 bill keeps exact format */}
       <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
-        <div className="mx-auto min-w-[740px] max-w-[820px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md print:min-w-0 print:max-w-none print:rounded-none print:border-0 print:shadow-none">
+        <div className="mx-auto min-w-[740px] max-w-[820px] overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-md print:min-w-0 print:max-w-none print:rounded-2xl print:border print:border-slate-300 print:shadow-none">
           {/* Top Teal Accent Bar */}
           <div className="h-1.5 bg-gradient-to-r from-teal-700 to-teal-500" />
 
-          <div className="p-5 sm:p-6 print:p-0 print:pt-2">
+          <div className="p-5 sm:p-6 print:p-5">
             {/* Compact PDF Header */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2.5">
@@ -240,7 +241,7 @@ export function OrderReconciliationBill({
             </div>
 
             {/* High-Density Compact Product Table (Code instead of full product name) */}
-            <div className="mt-3 overflow-hidden rounded-lg border border-slate-300 print:rounded-none">
+            <div className="mt-3 overflow-hidden rounded-lg border border-slate-300 print:rounded-lg">
               <table className="bill-pdf-table w-full border-collapse text-[11px]">
                 <thead>
                   <tr className="border-b border-teal-200 bg-teal-50/90 text-[10px] font-extrabold uppercase tracking-wide text-teal-900">

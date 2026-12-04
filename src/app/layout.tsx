@@ -116,7 +116,7 @@ export default async function RootLayout({
             <I18nProvider initialLocale={initialLocale}>
               <Header user={user} unreadNotifications={unreadNotifications} />
               <AnalyticsTracker />
-              <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10">
+              <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10 print:max-w-none print:p-0">
                 <MotionPageTransition>{children}</MotionPageTransition>
               </main>
               <CartDrawer isAuthenticated={canAccessWholesale(user)} />

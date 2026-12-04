@@ -30,7 +30,8 @@ export function MobileBottomNav({
   const hideFloatingCart =
     pathname === "/checkout" ||
     pathname === "/login" ||
-    pathname.startsWith("/admin");
+    pathname.startsWith("/admin") ||
+    pathname.endsWith("/bill");
 
   return (
     <>
@@ -41,7 +42,7 @@ export function MobileBottomNav({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ type: "spring", stiffness: 400, damping: 28 }}
-            className="fixed bottom-[72px] left-3 right-3 z-30 lg:hidden"
+            className="fixed bottom-[72px] left-3 right-3 z-30 lg:hidden print:hidden"
           >
             <button
               type="button"
@@ -71,7 +72,7 @@ export function MobileBottomNav({
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden print:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         <div className="grid h-16 grid-cols-4 items-center px-1">
