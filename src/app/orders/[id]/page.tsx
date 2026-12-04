@@ -331,11 +331,8 @@ export default function OrderDetailPage({
     accountNo: settings.bankAccountNumber,
     accountName: settings.bankAccountName,
   });
-  const showPaymentBox =
-    order.status !== "CANCELLED" &&
-    transferAmount > 0 &&
-    order.paymentStatus !== "PAID" &&
-    order.paymentStatus !== "DEPOSIT_PAID";
+  // Payment & deposit details are temporarily closed on web and handled directly via Zalo
+  const showPaymentBox = false;
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -357,11 +354,6 @@ export default function OrderDetailPage({
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.badgeClass}`}
               >
                 {statusMeta.label}
-              </span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${paymentMeta.badgeClass}`}
-              >
-                {paymentMeta.label}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -415,24 +407,9 @@ export default function OrderDetailPage({
               để chốt đơn.
             </div>
             <p className="mt-0.5 text-emerald-800">
-              {transferAmount > 0 ? (
-                <>
-                  Vui lòng quét mã QR bên dưới để{" "}
-                  <strong>
-                    {order.paymentMethod === "BANK_TRANSFER"
-                      ? `chuyển khoản ${formatVnd(transferAmount)}`
-                      : `cọc trước ${formatVnd(transferAmount)}`}
-                  </strong>{" "}
-                  giữ hàng và bấm <em>&ldquo;Tôi đã chuyển khoản&rdquo;</em>.
-                  Admin có thể hỗ trợ chỉnh sửa thêm/bớt sản phẩm trực tiếp trên
-                  đơn này khi trao đổi qua Zalo.
-                </>
-              ) : (
-                <>
-                  Admin sẽ xác nhận màu sắc, phí vận chuyển và chốt đơn trực
-                  tiếp với bạn qua Zalo.
-                </>
-              )}
+              Admin sẽ xác nhận màu sắc, phí vận chuyển và chốt đơn trực tiếp
+              với bạn qua Zalo. Bạn có thể trao đổi thêm/bớt sản phẩm trực tiếp
+              trên đơn này khi nhắn Zalo.
             </p>
           </div>
         </div>
@@ -824,24 +801,6 @@ export default function OrderDetailPage({
                   {formatVnd(order.totalAmount)}
                 </span>
               </div>
-              <div className="flex justify-between text-[11px] text-slate-500">
-                <span>
-                  {order.paymentMethod === "BANK_TRANSFER"
-                    ? "Chuyển khoản 100%"
-                    : "Tiền cọc xác nhận đơn"}
-                </span>
-                <span className="font-semibold tabular-nums text-slate-800">
-                  {formatVnd(transferAmount)}
-                </span>
-              </div>
-              {order.codAmount > 0 && (
-                <div className="flex justify-between text-[11px] text-slate-500">
-                  <span>COD thu khi nhận hàng</span>
-                  <span className="font-semibold tabular-nums text-slate-800">
-                    {formatVnd(order.codAmount)}
-                  </span>
-                </div>
-              )}
             </div>
           </div>
         </div>

@@ -119,8 +119,7 @@ function OrdersContent() {
             Quản lý đơn hàng & Đặt lại 1-Click
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            Bấm vào từng đơn để xem tiến trình 5 bước, mã QR thanh toán cọc và
-            vận đơn
+            Bấm vào từng đơn để theo dõi tiến trình 5 bước, vận đơn và xuất bill đối chiếu
           </p>
         </div>
         <Link
@@ -180,11 +179,6 @@ function OrdersContent() {
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${st.badgeClass}`}
                     >
                       {st.label}
-                    </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${pm.badgeClass}`}
-                    >
-                      {pm.label}
                     </span>
                     <span className="flex items-center gap-1 text-xs text-slate-500">
                       <Calendar className="h-3.5 w-3.5" />

@@ -228,16 +228,18 @@ function CheckoutContent() {
         </Link>
       </div>
 
-      {/* First-order 300k deposit + Zalo policy notice */}
+      {/* Zalo confirmation notice */}
       <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-teal-200 bg-teal-50/70 px-5 py-3.5 text-xs text-teal-950">
         <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
         <div className="space-y-0.5">
           <div className="font-bold">
-            {isFirstOrder
-              ? dict.cart.firstOrderPolicy
-              : dict.cart.returningPolicy}
+            Gửi đơn nhanh — Xác nhận trực tiếp qua Zalo
           </div>
-          <p className="text-teal-800">{dict.cart.zaloConfirmDesc}</p>
+          <p className="text-teal-800">
+            Sau khi gửi đơn, {settings.zaloName} (Zalo{" "}
+            <strong>{settings.zaloPhone}</strong>) sẽ liên hệ trực tiếp qua Zalo
+            để xác nhận đơn hàng và phí vận chuyển.
+          </p>
         </div>
       </div>
 
@@ -336,97 +338,10 @@ function CheckoutContent() {
             </div>
           </div>
 
-          {/* 2. Payment Method */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
-              <CreditCard className="h-4 w-4 text-teal-700" />
-              2. Hình thức thanh toán
-            </h2>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {isFirstOrder ? (
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("DEPOSIT_300K")}
-                  className={`rounded-xl border p-3.5 text-left transition-colors ${
-                    paymentMethod === "DEPOSIT_300K"
-                      ? "border-teal-700 bg-teal-50/60"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-slate-900">
-                      Cọc trước {formatVnd(settings.firstOrderDepositAmount)} + COD
-                    </span>
-                    <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      Đơn đầu tiên
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Cọc {formatVnd(settings.firstOrderDepositAmount)} giữ hàng, thanh toán phần còn lại khi nhận hàng. Sau khi Admin xác nhận cọc, các đơn sau sẽ không cần cọc nữa.
-                  </p>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("COD")}
-                  className={`rounded-xl border p-3.5 text-left transition-colors ${
-                    paymentMethod === "COD"
-                      ? "border-teal-700 bg-teal-50/60"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-slate-900">
-                      Thanh toán khi nhận hàng (COD 100%)
-                    </span>
-                    <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      Không cần cọc
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Tài khoản đã được Admin xác nhận cọc trước đó — đặt đơn ngay không cần chuyển cọc.
-                  </p>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("BANK_TRANSFER")}
-                className={`rounded-xl border p-3.5 text-left transition-colors ${
-                  paymentMethod === "BANK_TRANSFER"
-                    ? "border-teal-700 bg-teal-50/60"
-                    : "border-slate-200 hover:border-slate-300"
-                }`}
-              >
-                <div className="text-xs font-bold text-slate-900">
-                  Chuyển khoản 100%
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Ưu tiên soạn hàng & giao chành xe ngay sau khi Zalo chốt đơn.
-                </p>
-              </button>
-            </div>
-            {isFirstOrder ? (
-              <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-amber-800">
-                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                Khách đặt lần đầu vui lòng cọc trước{" "}
-                {formatVnd(settings.firstOrderDepositAmount)} (mã QR hiện ngay
-                sau khi bấm gửi đơn). Khi Admin đã xác nhận cọc, các đơn sau sẽ
-                được đặt không cần cọc.
-              </div>
-            ) : (
-              <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
-                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                Tài khoản đã được Admin xác nhận cọc trước đó — các đơn hàng mới
-                không yêu cầu đặt cọc nữa.
-              </div>
-            )}
-          </div>
-
-          {/* 3. Quick Inline Item Review */}
+          {/* 2. Quick Inline Item Review */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-bold text-slate-900">
-              3. Hàng hóa trong đơn ({summary.skuCount} phân loại ·{" "}
+              2. Hàng hóa trong đơn ({summary.skuCount} phân loại ·{" "}
               {summary.totalUnits} cái)
             </h2>
             <div className="divide-y divide-slate-100">
@@ -613,30 +528,9 @@ function CheckoutContent() {
               </div>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/50 p-3.5 text-xs">
-              <div className="flex justify-between">
-                <span className="font-semibold text-teal-900">
-                  {paymentMethod === "BANK_TRANSFER"
-                    ? "Chuyển khoản ngay (100%)"
-                    : depositAmount > 0
-                    ? "Cọc trước (đơn lần đầu)"
-                    : "Cần thanh toán trước"}
-                </span>
-                <strong className="text-sm tabular-nums text-teal-800">
-                  {formatVnd(depositAmount)}
-                </strong>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Thanh toán còn lại khi nhận hàng</span>
-                <strong className="tabular-nums text-slate-900">
-                  {formatVnd(codAmount)}
-                </strong>
-              </div>
-            </div>
-
-            <p className="text-[11px] leading-relaxed text-slate-500">
+            <p className="rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-[11px] leading-relaxed text-teal-900">
               {settings.zaloName} (Zalo <strong>{settings.zaloPhone}</strong>) sẽ
-              liên hệ trực tiếp qua Zalo của bạn để xác nhận đơn.
+              liên hệ trực tiếp qua Zalo của bạn để chốt đơn & thông báo chi tiết.
             </p>
 
             {error && (
@@ -667,13 +561,6 @@ function CheckoutContent() {
             <div className="truncate text-base font-bold tabular-nums text-teal-700">
               {formatVnd(totalAmount)}
             </div>
-            {depositAmount > 0 && (
-              <div className="text-[10px] font-semibold text-amber-700">
-                {paymentMethod === "BANK_TRANSFER"
-                  ? `CK ngay: ${formatVnd(depositAmount)}`
-                  : `Cọc trước: ${formatVnd(depositAmount)}`}
-              </div>
-            )}
           </div>
           <button
             type="submit"

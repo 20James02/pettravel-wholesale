@@ -342,14 +342,7 @@ export async function exportOrderBillPng(
 
   drawLabelValue(col2X, y + 16, "Ngày đặt hàng: ", orderDateStr, 315);
   drawLabelValue(col2X, y + 42, "Vận chuyển: ", shipLabel, 315);
-  drawLabelValue(
-    col2X,
-    y + 68,
-    "Thanh toán: ",
-    paymentLabel,
-    315,
-    paidAmount >= order.totalAmount ? "#047857" : "#0f172a"
-  );
+  drawLabelValue(col2X, y + 68, "Trạng thái: ", statusLabel.replace(/^✓\s*/, ""), 315, "#0f766e");
 
   // Product Table
   y += INFO_H + 20;
@@ -593,23 +586,6 @@ export async function exportOrderBillPng(
   ctx.fillStyle = "#0f766e";
   ctx.font = `900 20px ${fontSans}`;
   ctx.fillText(formatVnd(order.totalAmount), rightBoxX + rightBoxW - 16, sy + 10);
-
-  // Paid Strip
-  const stripY = y + SUMMARY_H - 38;
-  ctx.fillStyle = "#ecfdf5";
-  roundRect(ctx, rightBoxX + 14, stripY, rightBoxW - 28, 26, 7);
-  ctx.fill();
-  ctx.fillStyle = "#065f46";
-  ctx.font = `700 11px ${fontSans}`;
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  ctx.fillText(`Đã thanh toán: ${formatVnd(paidAmount)}`, rightBoxX + 24, stripY + 13);
-  ctx.textAlign = "right";
-  ctx.fillText(
-    `Còn lại: ${formatVnd(remainingAmount)}`,
-    rightBoxX + rightBoxW - 24,
-    stripY + 13
-  );
 
   // Footer
   y += SUMMARY_H + 20;

@@ -174,18 +174,6 @@ export function OrderReconciliationBill({
                   <span className="text-slate-500">Vận chuyển: </span>
                   <strong className="text-slate-900">{shipLabel}</strong>
                 </div>
-                <div>
-                  <span className="text-slate-500">Thanh toán: </span>
-                  <strong
-                    className={
-                      paidAmount >= order.totalAmount
-                        ? "text-emerald-700"
-                        : "text-slate-900"
-                    }
-                  >
-                    {paymentLabel}
-                  </strong>
-                </div>
               </div>
             </div>
 
@@ -323,11 +311,6 @@ export function OrderReconciliationBill({
                   <span className="text-xl font-black tabular-nums text-teal-700">
                     {formatVnd(order.totalAmount)}
                   </span>
-                </div>
-
-                <div className="mt-2.5 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800">
-                  <span>Đã thanh toán: {formatVnd(paidAmount)}</span>
-                  <span>Còn lại: {formatVnd(remainingAmount)}</span>
                 </div>
               </div>
             </div>

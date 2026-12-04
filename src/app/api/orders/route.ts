@@ -114,26 +114,9 @@ export async function POST(request: Request) {
     }
     const aggregatedItems = Array.from(aggregatedMap.values());
 
-    // Once Admin has confirmed deposit/payment (DEPOSIT_PAID or PAID) on any non-cancelled order,
-    // subsequent orders no longer require a deposit.
-    const confirmedDepositOrders = await prisma.order.count({
-      where: {
-        userId: user.id,
-        status: { not: "CANCELLED" },
-        paymentStatus: { in: ["DEPOSIT_PAID", "PAID"] },
-      },
-    });
-    const isFirstOrder = confirmedDepositOrders === 0;
-
-    // First order (until Admin confirms deposit) requires 300k deposit (or 100% transfer).
-    // Returning verified dealers (Admin already confirmed deposit) never need DEPOSIT_300K -> COD or 100% transfer.
-    const effectivePaymentMethod: PaymentMethod = isFirstOrder
-      ? parsed.data.paymentMethod === "COD"
-        ? "DEPOSIT_300K"
-        : parsed.data.paymentMethod
-      : parsed.data.paymentMethod === "DEPOSIT_300K"
-        ? "COD"
-        : parsed.data.paymentMethod;
+    // Payment & deposit details are handled directly via Zalo; default all web orders to COD with 0 deposit.
+    const isFirstOrder = false;
+    const effectivePaymentMethod: PaymentMethod = "COD";
 
     const variantIds = aggregatedItems.map((i) => i.variantId);
     const dbVariants = await prisma.productVariant.findMany({
@@ -222,15 +205,11 @@ export async function POST(request: Request) {
 
     const settings = await getWholesaleSettings();
 
-    // Phí vận chuyển sẽ được Admin chốt chính xác qua Zalo (mặc định 0 để Admin điều chỉnh sau nếu cần)
+    // Phí vận chuyển & thanh toán sẽ được Admin thông báo trực tiếp qua Zalo
     const shippingFee = 0;
     const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
-    const { depositAmount, codAmount } = computeDepositAndCod(
-      totalAmount,
-      effectivePaymentMethod,
-      isFirstOrder,
-      settings.firstOrderDepositAmount
-    );
+    const depositAmount = 0;
+    const codAmount = totalAmount;
 
     const zaloPhone = parsed.data.zaloPhone.trim() || parsed.data.shippingPhone.trim();
 
