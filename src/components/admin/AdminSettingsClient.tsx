@@ -225,7 +225,7 @@ export function AdminSettingsClient({
                   {previewDesc}
                 </div>
                 <div className="pt-0.5 text-[10px] font-medium text-sky-300">
-                  pettravel-wholesale-psi.vercel.app
+                  wholesale.lyepet.com
                 </div>
               </div>
             </div>

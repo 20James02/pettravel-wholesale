@@ -46,7 +46,7 @@ function resolveSiteUrl(): string {
   if (process.env.VERCEL_URL) {
     return `https://${process.env.VERCEL_URL}`;
   }
-  return "https://pettravel-wholesale-psi.vercel.app";
+  return "https://wholesale.lyepet.com";
 }
 
 export async function generateMetadata(): Promise<Metadata> {

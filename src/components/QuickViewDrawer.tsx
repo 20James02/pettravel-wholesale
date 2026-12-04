@@ -61,6 +61,15 @@ export function QuickViewDrawer({
     }
   }, [product?.id, product?.code]);
 
+  useEffect(() => {
+    if (!product) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [product, onClose]);
+
   const uniqueSizes = useMemo(() => {
     if (!product) return [];
     const seen = new Set<string>();
