@@ -381,7 +381,7 @@ export function AccountDashboard({
               </h1>
               <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
                 {stats.orderCount === 0
-                  ? "Đại lý mới (Cọc 300k lần đầu)"
+                  ? "Đại lý mới"
                   : "Đại lý thân thiết"}
               </span>
             </div>
