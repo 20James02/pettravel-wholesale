@@ -10,6 +10,7 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { ForceChangePasswordModal } from "@/components/ForceChangePasswordModal";
 import { I18nProvider } from "@/components/I18nProvider";
 import { SettingsProvider } from "@/components/SettingsProvider";
+import { MotionProvider, MotionPageTransition } from "@/components/MotionProvider";
 import { getWholesaleSettings } from "@/lib/settings";
 import {
   DEFAULT_LOCALE,
@@ -61,22 +62,24 @@ export default async function RootLayout({
   return (
     <html lang={initialLocale} className={beVietnamPro.variable}>
       <body className="min-h-screen bg-slate-50 font-sans text-slate-900 antialiased">
-        <SettingsProvider initialSettings={initialSettings}>
-          <I18nProvider initialLocale={initialLocale}>
-            <Header user={user} unreadNotifications={unreadNotifications} />
-            <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10">
-              {children}
-            </main>
-            <CartDrawer isAuthenticated={canAccessWholesale(user)} />
-            <MobileBottomNav
-              user={user}
-              unreadNotifications={unreadNotifications}
-            />
-            {user?.mustChangePassword && (
-              <ForceChangePasswordModal open={true} phone={user.phone} />
-            )}
-          </I18nProvider>
-        </SettingsProvider>
+        <MotionProvider>
+          <SettingsProvider initialSettings={initialSettings}>
+            <I18nProvider initialLocale={initialLocale}>
+              <Header user={user} unreadNotifications={unreadNotifications} />
+              <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10">
+                <MotionPageTransition>{children}</MotionPageTransition>
+              </main>
+              <CartDrawer isAuthenticated={canAccessWholesale(user)} />
+              <MobileBottomNav
+                user={user}
+                unreadNotifications={unreadNotifications}
+              />
+              {user?.mustChangePassword && (
+                <ForceChangePasswordModal open={true} phone={user.phone} />
+              )}
+            </I18nProvider>
+          </SettingsProvider>
+        </MotionProvider>
       </body>
     </html>
   );

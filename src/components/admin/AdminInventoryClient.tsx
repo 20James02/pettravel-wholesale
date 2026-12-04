@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Search,
   Save,
@@ -635,8 +636,15 @@ export function AdminInventoryClient({
                 </div>
 
                 {/* Variants inside this Product Group */}
-                {!isCollapsed && (
-                  <>
+                <AnimatePresence initial={false}>
+                  {!isCollapsed && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
                     {/* MOBILE VARIANT ROWS (< lg) */}
                     <div className="divide-y divide-slate-100 lg:hidden">
                       {group.variants.map((row) => {
@@ -978,8 +986,9 @@ export function AdminInventoryClient({
                         </tbody>
                       </table>
                     </div>
-                  </>
-                )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}

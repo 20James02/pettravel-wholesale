@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   LayoutGrid,
   Table2,
@@ -1355,13 +1356,24 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
       </div>
 
       {/* ================= MOBILE FILTER BOTTOM SHEET (< lg) ================= */}
-      {mobileFilterOpen && (
-        <div className="fixed inset-0 z-50 flex items-end lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
-            onClick={() => setMobileFilterOpen(false)}
-          />
-          <div className="relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-5 shadow-2xl">
+      <AnimatePresence>
+        {mobileFilterOpen && (
+          <div className="fixed inset-0 z-50 flex items-end lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px]"
+              onClick={() => setMobileFilterOpen(false)}
+            />
+            <motion.div
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", stiffness: 360, damping: 34 }}
+              className="relative z-10 max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-5 shadow-2xl"
+            >
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900">
                 Bộ lọc sản phẩm
@@ -1460,9 +1472,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                 </button>
               </div>
             </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
       {/* Quick View Color x Size Matrix Drawer */}
       <QuickViewDrawer

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Save,
   Check,
@@ -15,7 +16,7 @@ import {
   ImagePlus,
   Edit3,
 } from "lucide-react";
-import { parseTierPrices } from "@/lib/text";
+import { normalizeVietnamese, parseTierPrices } from "@/lib/text";
 import {
   broadcastInventoryUpdate,
   subscribeInventoryUpdates,
@@ -47,6 +48,7 @@ export interface AdminProductItem {
   tags: string;
   isActive: boolean;
   variantCount: number;
+  totalStock?: number;
 }
 
 export interface AdminCategoryItem {
@@ -159,6 +161,8 @@ export function AdminProductsClient({
   // Products state
   const [products, setProducts] = useState(initialProducts);
   const [prodSearch, setProdSearch] = useState("");
+  const [prodCatFilter, setProdCatFilter] = useState("");
+  const [prodTagFilter, setProdTagFilter] = useState("");
   const [prodLimit, setProdLimit] = useState(50);
   const [uploadingVarId, setUploadingVarId] = useState<string | null>(null);
   const [showCreateProd, setShowCreateProd] = useState(false);
@@ -205,15 +209,25 @@ export function AdminProductsClient({
   }, [variants, search, stockFilter]);
 
   const filteredProducts = useMemo(() => {
-    const q = prodSearch.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q)
+    const q = normalizeVietnamese(prodSearch.trim());
+    const list = products.filter((p) => {
+      if (prodCatFilter && p.categoryId !== prodCatFilter) return false;
+      if (prodTagFilter) {
+        const pTags = (p.tags || "")
+          .split(",")
+          .map((s) => s.trim().toLowerCase());
+        if (!pTags.includes(prodTagFilter.toLowerCase())) return false;
+      }
+      if (q) {
+        const hay = normalizeVietnamese(`${p.code} ${p.name} ${p.categoryName}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) =>
+      a.code.localeCompare(b.code, "vi", { numeric: true })
     );
-  }, [products, prodSearch]);
+  }, [products, prodSearch, prodCatFilter, prodTagFilter]);
 
   const handleSaveVariant = async (row: AdminVariantItem) => {
     const res = await fetch(`/api/admin/variants/${row.id}`, {
@@ -579,7 +593,7 @@ export function AdminProductsClient({
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-200 bg-white p-1 text-xs">
+        <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-white p-1 text-xs sm:flex sm:w-auto">
           {[
             { id: "variants", label: `Kho & SKU (${variants.length})` },
             { id: "products", label: `Sản phẩm (${products.length})` },
@@ -591,13 +605,20 @@ export function AdminProductsClient({
               onClick={() =>
                 setSubTab(t.id as "variants" | "products" | "categories")
               }
-              className={`rounded-lg px-3 py-1.5 font-bold ${
+              className={`relative rounded-lg px-2.5 py-2 text-center font-bold transition-colors sm:px-3 sm:py-1.5 ${
                 subTab === t.id
-                  ? "bg-teal-700 text-white"
+                  ? "text-white"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              {t.label}
+              {subTab === t.id && (
+                <motion.span
+                  layoutId="admin-products-subtab"
+                  className="absolute inset-0 rounded-lg bg-teal-700 shadow-2xs"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                />
+              )}
+              <span className="relative z-10 truncate">{t.label}</span>
             </button>
           ))}
         </div>
@@ -868,18 +889,57 @@ export function AdminProductsClient({
 
       {/* Sub-tab 2: Products CRUD */}
       {subTab === "products" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5">
-            <input
-              type="search"
-              value={prodSearch}
-              onChange={(e) => {
-                setProdSearch(e.target.value);
-                setProdLimit(50);
-              }}
-              placeholder="Tìm tên sản phẩm, mã SP, danh mục..."
-              className="w-full max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs"
-            />
+        <motion.div
+          key="tab-products"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="space-y-3"
+        >
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="search"
+                value={prodSearch}
+                onChange={(e) => {
+                  setProdSearch(e.target.value);
+                  setProdLimit(50);
+                }}
+                placeholder="Tìm tên sản phẩm, mã SP..."
+                className="min-h-[38px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+              />
+              <select
+                value={prodCatFilter}
+                onChange={(e) => {
+                  setProdCatFilter(e.target.value);
+                  setProdLimit(50);
+                }}
+                className="min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+              >
+                <option value="">Tất cả danh mục ({categories.length})</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.productCount})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={prodTagFilter}
+                onChange={(e) => {
+                  setProdTagFilter(e.target.value);
+                  setProdLimit(50);
+                }}
+                className="min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+              >
+                <option value="">Tất cả thẻ Tag ({tagsList.length})</option>
+                {tagsList.map((t) => (
+                  <option key={t.id} value={t.slug}>
+                    #{t.name} ({t.productCount})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 href="/admin/products/new"
@@ -904,11 +964,16 @@ export function AdminProductsClient({
             </div>
           )}
 
-          {showCreateProd && (
-            <form
-              onSubmit={handleCreateProduct}
-              className="grid grid-cols-1 gap-3 rounded-2xl border border-teal-200 bg-white p-5 text-xs sm:grid-cols-2 lg:grid-cols-3"
-            >
+          <AnimatePresence initial={false}>
+            {showCreateProd && (
+              <motion.form
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                onSubmit={handleCreateProduct}
+                className="grid grid-cols-1 gap-3 overflow-hidden rounded-2xl border border-teal-200 bg-white p-5 text-xs sm:grid-cols-2 lg:grid-cols-3"
+              >
               <input
                 type="text"
                 required
@@ -983,118 +1048,174 @@ export function AdminProductsClient({
               >
                 {creatingProd ? "Đang tạo..." : "Tạo sản phẩm & Ma trận SKU"}
               </button>
-            </form>
-          )}
+              </motion.form>
+            )}
+          </AnimatePresence>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="divide-y divide-slate-100">
-              {filteredProducts.slice(0, prodLimit).map((p) => (
-                <div
-                  key={p.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-2 text-[11px] font-semibold text-slate-500">
+              <span>
+                Hiển thị {Math.min(prodLimit, filteredProducts.length)}/{filteredProducts.length} sản phẩm
+              </span>
+              {(prodCatFilter || prodTagFilter || prodSearch) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProdSearch("");
+                    setProdCatFilter("");
+                    setProdTagFilter("");
+                  }}
+                  className="font-bold text-teal-700 hover:underline"
                 >
-                  <div className="flex items-center gap-3">
-                    {p.imageUrl ? (
-                      <img
-                        src={p.imageUrl}
-                        alt={p.name}
-                        className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[10px] text-slate-400">
-                        No img
+                  Xóa bộ lọc
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-100">
+              {filteredProducts.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Không có sản phẩm nào khớp bộ lọc.
+                </div>
+              ) : (
+                filteredProducts.slice(0, prodLimit).map((p) => (
+                  <div
+                    key={p.id}
+                    className="space-y-2.5 px-4 py-3.5 text-xs transition-colors hover:bg-slate-50/60"
+                  >
+                    {/* Top Row: Thumbnail + Info + Action Buttons */}
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        {p.imageUrl ? (
+                          <img
+                            src={p.imageUrl}
+                            alt={p.name}
+                            className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[10px] text-slate-400">
+                            No img
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {p.code && (
+                              <span className="shrink-0 rounded-md bg-teal-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                                {p.code}
+                              </span>
+                            )}
+                            <span className="line-clamp-2 font-bold text-slate-900">
+                              {p.name}
+                            </span>
+                            {!p.isActive && (
+                              <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                                Đang ẩn
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            <span>{p.categoryName}</span>
+                            <span>·</span>
+                            <span>{p.variantCount} phân loại</span>
+                            {typeof p.totalStock === "number" && (
+                              <>
+                                <span>·</span>
+                                <span
+                                  className={`font-bold ${
+                                    p.totalStock <= 0
+                                      ? "text-rose-600"
+                                      : p.totalStock < 15
+                                        ? "text-amber-700"
+                                        : "text-emerald-700"
+                                  }`}
+                                >
+                                  Tồn: {p.totalStock.toLocaleString("vi-VN")}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/admin/products/${p.id}/edit`}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-700"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Sửa / Xóa
+                        </Link>
+                        <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700">
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          {uploadingProdId === p.id ? "Đang tải..." : "Đổi ảnh R2"}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(e) =>
+                              handleUploadProductImage(p, e.target.files?.[0])
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleProduct(p)}
+                          className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
+                            p.isActive
+                              ? "border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
+                              : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          }`}
+                        >
+                          {p.isActive ? (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" />
+                              Ẩn SP
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3.5 w-3.5" />
+                              Hiện SP
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Bottom Row: Clean Dedicated 1-Click Tag Bar */}
+                    {tagsList.some((t) => t.isActive) && (
+                      <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100/80 pt-2">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-slate-400">
+                          <Tag className="h-3 w-3" />
+                          Tag:
+                        </span>
+                        {tagsList
+                          .filter((t) => t.isActive)
+                          .map((t) => {
+                            const pTags = (p.tags || "")
+                              .split(",")
+                              .map((s) => s.trim().toLowerCase());
+                            const active = pTags.includes(t.slug.toLowerCase());
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => handleToggleProductTag(p, t.slug)}
+                                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                  active
+                                    ? "border-teal-700 bg-teal-700 text-white"
+                                    : "border-slate-200 bg-white text-slate-500 hover:border-teal-500 hover:text-teal-700"
+                                }`}
+                                title={`Bấm để ${active ? "gỡ" : "gắn"} tag ${t.name}`}
+                              >
+                                {active ? "✓ " : "+ "}
+                                {t.name}
+                              </button>
+                            );
+                          })}
                       </div>
                     )}
-                    <div>
-                      <div className="flex items-center gap-2">
-                        {p.code && (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                            {p.code}
-                          </span>
-                        )}
-                        <span className="font-bold text-slate-900">{p.name}</span>
-                        {!p.isActive && (
-                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                            Đang ẩn
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {p.categoryName} · {p.variantCount} biến thể
-                      </div>
-                    </div>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/admin/products/${p.id}/edit`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-700"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      Sửa / Xóa
-                    </Link>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700">
-                      <ImagePlus className="h-3.5 w-3.5" />
-                      {uploadingProdId === p.id ? "Đang tải..." : "Đổi ảnh R2"}
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        className="hidden"
-                        onChange={(e) =>
-                          handleUploadProductImage(p, e.target.files?.[0])
-                        }
-                      />
-                    </label>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {tagsList
-                        .filter((t) => t.isActive)
-                        .map((t) => {
-                          const pTags = (p.tags || "")
-                            .split(",")
-                            .map((s) => s.trim().toLowerCase());
-                          const active = pTags.includes(t.slug.toLowerCase());
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => handleToggleProductTag(p, t.slug)}
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                active
-                                  ? "border-teal-700 bg-teal-700 text-white"
-                                  : "border-slate-200 bg-white text-slate-500 hover:border-teal-500 hover:text-teal-700"
-                              }`}
-                              title={`Bấm để ${active ? "gỡ" : "gắn"} tag ${t.name}`}
-                            >
-                              {active ? "✓ " : "+ "}
-                              {t.name}
-                            </button>
-                          );
-                        })}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleProduct(p)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
-                        p.isActive
-                          ? "border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      }`}
-                    >
-                      {p.isActive ? (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" />
-                          Ẩn SP
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-3.5 w-3.5" />
-                          Hiện SP
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
             {prodLimit < filteredProducts.length && (
               <div className="border-t border-slate-100 p-3 text-center">
@@ -1108,7 +1229,7 @@ export function AdminProductsClient({
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* Sub-tab 3: Categories & Product Tags */}

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   LayoutGrid,
   Zap,
@@ -33,32 +34,40 @@ export function MobileBottomNav({
 
   return (
     <>
-      {summary.skuCount > 0 && !hideFloatingCart && (
-        <div className="fixed bottom-[72px] left-3 right-3 z-30 lg:hidden">
-          <button
-            type="button"
-            onClick={openCart}
-            className="flex min-h-[48px] w-full items-center justify-between rounded-2xl bg-teal-700 px-4 py-2.5 text-white shadow-xl ring-1 ring-teal-900/10 transition-transform active:scale-[0.99]"
+      <AnimatePresence>
+        {summary.skuCount > 0 && !hideFloatingCart && (
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 400, damping: 28 }}
+            className="fixed bottom-[72px] left-3 right-3 z-30 lg:hidden"
           >
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-white/20 px-2 text-xs font-bold tabular-nums">
-                {summary.skuCount}
-              </span>
-              <div className="text-left">
-                <div className="text-xs font-bold leading-tight">
-                  {dict.nav.viewCartSummary} ({summary.totalUnits})
-                </div>
-                <div className="text-[11px] text-teal-100">
-                  {dict.nav.tapToCheckout}
+            <button
+              type="button"
+              onClick={openCart}
+              className="flex min-h-[48px] w-full items-center justify-between rounded-2xl bg-teal-700 px-4 py-2.5 text-white shadow-xl ring-1 ring-teal-900/10 transition-transform active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-white/20 px-2 text-xs font-bold tabular-nums">
+                  {summary.skuCount}
+                </span>
+                <div className="text-left">
+                  <div className="text-xs font-bold leading-tight">
+                    {dict.nav.viewCartSummary} ({summary.totalUnits})
+                  </div>
+                  <div className="text-[11px] text-teal-100">
+                    {dict.nav.tapToCheckout}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="text-sm font-bold tabular-nums">
-              {formatVnd(summary.subtotal)}
-            </div>
-          </button>
-        </div>
-      )}
+              <div className="text-sm font-bold tabular-nums">
+                {formatVnd(summary.subtotal)}
+              </div>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <nav
         aria-label="Mobile navigation"

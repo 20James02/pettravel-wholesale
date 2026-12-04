@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
   Trash2,
@@ -48,8 +49,6 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
     return unsub;
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const baseSummary = computeCartSummary(items);
   const dynamicFreeship = Math.max(1, settings.freeshipThreshold || 5_000_000);
   const summary = {
@@ -79,12 +78,24 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
-        onClick={closeCart}
-      />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px]"
+            onClick={closeCart}
+          />
+          <motion.aside
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", stiffness: 360, damping: 34 }}
+            className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl"
+          >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -375,7 +386,9 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
             )}
           </div>
         )}
-      </aside>
-    </div>
+          </motion.aside>
+        </div>
+      )}
+    </AnimatePresence>
   );
 }

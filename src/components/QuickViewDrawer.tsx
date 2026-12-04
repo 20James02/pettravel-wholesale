@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
   Layers,
@@ -134,15 +135,28 @@ export function QuickViewDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:items-stretch sm:justify-end sm:p-0">
-      <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-[3px]"
-        onClick={onClose}
-      />
-      <aside className="animate-dynamic-flip-pop relative z-10 flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-[0_24px_60px_-12px_rgba(15,23,42,0.45)] sm:max-h-full sm:rounded-none sm:border-0">
-        <div className="flex justify-center pt-2 sm:hidden">
-          <span className="h-1.5 w-10 rounded-full bg-slate-300" />
-        </div>
+    <AnimatePresence>
+      {product && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:items-stretch sm:justify-end sm:p-0">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[3px]"
+            onClick={onClose}
+          />
+          <motion.aside
+            initial={{ opacity: 0, scale: 0.9, y: 24, rotateY: -10 }}
+            animate={{ opacity: 1, scale: 1, y: 0, rotateY: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 16 }}
+            transition={{ type: "spring", stiffness: 360, damping: 28, mass: 0.85 }}
+            style={{ transformPerspective: 1200 }}
+            className="relative z-10 flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-[0_24px_60px_-12px_rgba(15,23,42,0.45)] sm:max-h-full sm:rounded-none sm:border-0"
+          >
+            <div className="flex justify-center pt-2 sm:hidden">
+              <span className="h-1.5 w-10 rounded-full bg-slate-300" />
+            </div>
 
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
@@ -702,7 +716,9 @@ export function QuickViewDrawer({
             </div>
           )}
         </div>
-      </aside>
-    </div>
+      </motion.aside>
+        </div>
+      )}
+    </AnimatePresence>
   );
 }

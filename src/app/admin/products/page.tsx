@@ -17,9 +17,10 @@ export default async function AdminProductsPage({
     prisma.product.findMany({
       include: {
         category: { select: { name: true } },
+        variants: { where: { isActive: true }, select: { stockQty: true } },
         _count: { select: { variants: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ code: "asc" }, { name: "asc" }],
     }),
     prisma.category.findMany({
       include: { _count: { select: { products: true } } },
@@ -66,6 +67,7 @@ export default async function AdminProductsPage({
         tags: p.tags,
         isActive: p.isActive,
         variantCount: p._count.variants,
+        totalStock: p.variants.reduce((sum, v) => sum + v.stockQty, 0),
       }))}
       initialCategories={categories.map((c) => ({
         id: c.id,
