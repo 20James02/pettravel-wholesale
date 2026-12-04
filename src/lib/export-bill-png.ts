@@ -222,11 +222,11 @@ export async function exportOrderBillPng(
   ctx.textBaseline = "top";
   ctx.fillStyle = "#0f172a";
   ctx.font = `800 20px ${fontSans}`;
-  ctx.fillText("PT.PET WHOLESALE", PAD + 58, y);
+  ctx.fillText("PT Pet WholeSale", PAD + 58, y);
 
   ctx.fillStyle = "#475569";
   ctx.font = `500 12px ${fontSans}`;
-  ctx.fillText("Kho Sỉ Phụ Kiện & Đồ Dùng Thú Cưng", PAD + 58, y + 25);
+  ctx.fillText("Tổng kho Phụ Kiện Thú Cưng", PAD + 58, y + 25);
 
   ctx.fillStyle = "#64748b";
   ctx.font = `500 11px ${fontSans}`;

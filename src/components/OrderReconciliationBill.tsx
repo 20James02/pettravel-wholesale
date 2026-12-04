@@ -104,15 +104,17 @@ export function OrderReconciliationBill({
             {/* Header */}
             <div className="flex items-start justify-between gap-5 border-b-2 border-slate-100 pb-5">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-base font-black tracking-tight text-white shadow-sm">
-                  PT.P
-                </div>
+                <img
+                  src="/brand-logo.png"
+                  alt="PT Pet WholeSale"
+                  className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover shadow-sm"
+                />
                 <div>
                   <div className="text-xl font-extrabold tracking-tight text-slate-900">
-                    PT.PET WHOLESALE
+                    PT Pet WholeSale
                   </div>
                   <div className="text-xs text-slate-600">
-                    Kho Sỉ Phụ Kiện &amp; Đồ Dùng Thú Cưng
+                    Tổng kho Phụ Kiện Thú Cưng
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500">
                     Zalo / Hotline: {settings.zaloPhone || settings.supportHotline}

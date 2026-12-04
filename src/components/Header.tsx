@@ -163,15 +163,17 @@ export function Header({
       <div className="mx-auto flex max-w-[1440px] items-center gap-2.5 px-3 py-2 sm:gap-3 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link href="/" className="flex shrink-0 items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-600 text-white shadow-sm ring-1 ring-teal-400/30">
-            <Package className="h-4.5 w-4.5" />
-          </div>
+          <img
+            src="/brand-logo.png"
+            alt="PT Pet WholeSale"
+            className="h-9 w-9 shrink-0 rounded-lg bg-white object-cover shadow-sm ring-1 ring-white/25"
+          />
           <div className="hidden sm:block">
             <div className="text-sm font-bold leading-tight text-white">
-              Pet Travel
+              PT Pet WholeSale
             </div>
-            <div className="text-[9px] font-bold uppercase tracking-widest text-teal-400">
-              B2B Wholesale
+            <div className="text-[9px] font-bold tracking-wide text-teal-300">
+              Tổng kho Phụ Kiện Thú Cưng
             </div>
           </div>
         </Link>

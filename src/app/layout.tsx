@@ -34,9 +34,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "PT.PET Wholesale — Cổng Đặt Hàng Sỉ Phụ Kiện Thú Cưng",
+  title: "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng",
   description:
-    "Bảng giá sỉ phụ kiện thú cưng PT.PET hỗ trợ đa ngôn ngữ Đông Nam Á, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
+    "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng. Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
 };
 
 export default async function RootLayout({
