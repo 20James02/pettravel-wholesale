@@ -102,8 +102,21 @@ export function QuickViewDrawer({
   const images = product.images?.length ? product.images : [product.imageUrl];
   const currentImg = selectedVariantImg || images[activeImageIdx] || images[0];
 
-  const displayedVariants =
-    selectedSizeFilter === "ALL"
+  const hasSeparateColorAndSize =
+    uniqueColors.length >= 1 && uniqueSizes.length > 1;
+  const activeColor = hasSeparateColorAndSize
+    ? selectedColor && uniqueColors.includes(selectedColor)
+      ? selectedColor
+      : uniqueColors[0]
+    : selectedColor;
+
+  const activeColorVariants = hasSeparateColorAndSize
+    ? product.variants.filter((v) => v.color === activeColor)
+    : [];
+
+  const displayedVariants = hasSeparateColorAndSize
+    ? activeColorVariants
+    : selectedSizeFilter === "ALL"
       ? product.variants
       : product.variants.filter(
           (v) => (v.size || v.variantName) === selectedSizeFilter
@@ -306,7 +319,225 @@ export function QuickViewDrawer({
             </div>
           </div>
 
-          {/* Color x Size Stock Matrix */}
+          {/* Color x Size Matrix OR Separate Color & Size Picker */}
+          {hasSeparateColorAndSize ? (
+            <div className="space-y-4">
+              {/* Step 1: Color Selector */}
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <Palette className="h-4 w-4 text-teal-700" />
+                    1. Chọn màu sắc ({uniqueColors.length} màu)
+                  </h3>
+                  <span className="text-[11px] font-semibold text-teal-700">
+                    Đang chọn: {activeColor}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {uniqueColors.map((c) => {
+                    const isActive = activeColor === c;
+                    const colorSelectedUnits = product.variants
+                      .filter((v) => v.color === c)
+                      .reduce((s, v) => s + (quantities[v.id] || 0), 0);
+                    const matchVar = product.variants.find((v) => v.color === c);
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          setSelectedColor(c);
+                          setSelectedVariantImg(
+                            matchVar?.imageUrl || product.imageUrl
+                          );
+                        }}
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                          isActive
+                            ? "border-teal-700 bg-teal-700 text-white shadow-sm"
+                            : colorSelectedUnits > 0
+                              ? "border-teal-400 bg-teal-50 text-teal-900"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-700"
+                        }`}
+                      >
+                        <span>{c}</span>
+                        {colorSelectedUnits > 0 && (
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                              isActive
+                                ? "bg-white/25 text-white"
+                                : "bg-teal-700 text-white"
+                            }`}
+                          >
+                            {colorSelectedUnits}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 2: Size Selector for Active Color */}
+              <div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <Ruler className="h-4 w-4 text-teal-700" />
+                    2. Chọn size — Màu {activeColor} ({activeColorVariants.length} size)
+                  </h3>
+                  {isAuthenticated && activeColorVariants.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[1, 2, 5].map((step) => (
+                        <button
+                          key={step}
+                          type="button"
+                          onClick={() => {
+                            setQuantities((prev) => {
+                              const next = { ...prev };
+                              for (const v of activeColorVariants) {
+                                if (v.stockQty <= 0) continue;
+                                next[v.id] = Math.min(
+                                  v.stockQty,
+                                  (next[v.id] || 0) + step
+                                );
+                              }
+                              return next;
+                            });
+                          }}
+                          className="rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-700 hover:text-white active:scale-95"
+                        >
+                          Đủ size +{step}
+                        </button>
+                      ))}
+                      {selectedEntries.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setQuantities({})}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          Xóa SL
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {activeColorVariants.map((v) => {
+                    const qty = quantities[v.id] || 0;
+                    const outOfStock = v.stockQty <= 0;
+                    return (
+                      <div
+                        key={v.id}
+                        className={`flex flex-col justify-between rounded-xl border p-2.5 transition-colors ${
+                          qty > 0
+                            ? "border-teal-600 bg-teal-50/50 ring-1 ring-teal-600/20"
+                            : "border-slate-200 bg-white"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div>
+                            <div className="text-sm font-extrabold text-slate-900">
+                              {v.size || v.variantName}
+                            </div>
+                            <div className="font-mono text-[10px] text-slate-400">
+                              {v.sku}
+                            </div>
+                          </div>
+                          {isAuthenticated && v.wholesalePrice !== null ? (
+                            <div className="text-xs font-bold tabular-nums text-teal-700">
+                              {formatVnd(v.wholesalePrice)}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              <Lock className="h-2.5 w-2.5" /> Ẩn giá
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between gap-1.5">
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                              outOfStock
+                                ? "bg-rose-50 text-rose-700"
+                                : v.stockQty < 10
+                                  ? "bg-amber-50 text-amber-800"
+                                  : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            {outOfStock ? "Hết" : `Còn ${v.stockQty}`}
+                          </span>
+
+                          {isAuthenticated && !outOfStock && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Giảm size ${v.size}`}
+                                onClick={() =>
+                                  setQuantities((prev) => ({
+                                    ...prev,
+                                    [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
+                                  }))
+                                }
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 active:scale-95"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                max={v.stockQty}
+                                value={qty === 0 ? "" : qty}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const val = Math.max(
+                                    0,
+                                    parseInt(e.target.value || "0", 10)
+                                  );
+                                  setQuantities((prev) => ({
+                                    ...prev,
+                                    [v.id]: Math.min(v.stockQty, val),
+                                  }));
+                                }}
+                                className="h-7 w-10 rounded-lg border border-slate-200 text-center text-xs font-bold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Tăng size ${v.size}`}
+                                onClick={() =>
+                                  setQuantities((prev) => ({
+                                    ...prev,
+                                    [v.id]: Math.min(
+                                      v.stockQty,
+                                      (prev[v.id] || 0) + 1
+                                    ),
+                                  }))
+                                }
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100 active:scale-95"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Selected summary pills across colors */}
+                {selectedEntries.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 text-[11px] text-teal-900">
+                    <span className="font-bold">Đã chọn: </span>
+                    {selectedEntries
+                      .map(
+                        ({ variant, qty }) =>
+                          `${variant.color} - ${variant.size} (×${qty})`
+                      )
+                      .join(" · ")}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
           <div>
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -686,6 +917,7 @@ export function QuickViewDrawer({
               </table>
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer */}
