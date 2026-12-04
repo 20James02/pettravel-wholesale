@@ -25,7 +25,7 @@ export default async function AdminEditProductPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [product, categories] = await Promise.all([
+  const [product, categories, dbTags] = await Promise.all([
     prisma.product.findUnique({
       where: { id },
       include: {
@@ -39,6 +39,11 @@ export default async function AdminEditProductPage({
       orderBy: { sortOrder: "asc" },
       select: { id: true, name: true },
     }),
+    prisma.productTag.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { slug: true, name: true },
+    }),
   ]);
 
   if (!product) {
@@ -51,6 +56,7 @@ export default async function AdminEditProductPage({
     <ProductEditorForm
       mode="edit"
       categories={categories}
+      availableTags={dbTags.map((t) => ({ key: t.slug, label: t.name }))}
       initial={{
         id: product.id,
         code: product.code,

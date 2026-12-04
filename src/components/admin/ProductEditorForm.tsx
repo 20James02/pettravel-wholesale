@@ -64,20 +64,25 @@ function slugToken(s: string): string {
 }
 
 const TAG_PRESETS = [
+  { key: "new", label: "Mới về" },
   { key: "bestseller", label: "Bán chạy" },
-  { key: "new", label: "Mẫu mới" },
-  { key: "promo", label: "Khuyến mãi" },
+  { key: "multisize", label: "Nhiều size" },
+  { key: "promo", label: "Giá tốt" },
 ];
 
 export function ProductEditorForm({
   mode,
   categories,
+  availableTags,
   initial,
 }: {
   mode: "create" | "edit";
   categories: CategoryOption[];
+  availableTags?: Array<{ key: string; label: string }>;
   initial: ProductFormInitial;
 }) {
+  const tagChoices =
+    availableTags && availableTags.length > 0 ? availableTags : TAG_PRESETS;
   const router = useRouter();
   const [code, setCode] = useState(initial.code);
   const [name, setName] = useState(initial.name);
@@ -597,7 +602,7 @@ export function ProductEditorForm({
             Nhãn nổi bật (Tags)
           </label>
           <div className="flex flex-wrap gap-2">
-            {TAG_PRESETS.map((t) => {
+            {tagChoices.map((t) => {
               const active = tags.includes(t.key);
               return (
                 <button

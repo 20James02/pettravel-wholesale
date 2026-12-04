@@ -73,8 +73,56 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [quickViewProduct, setQuickViewProduct] =
     useState<CatalogProductDTO | null>(null);
+  const [flippingCardId, setFlippingCardId] = useState<string | null>(null);
   const [inlineQty, setInlineQty] = useState<Record<string, number>>({});
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
+
+  const handleOpenMobileCard = (product: CatalogProductDTO) => {
+    setFlippingCardId(product.id);
+    setTimeout(() => {
+      setQuickViewProduct(product);
+      setFlippingCardId(null);
+    }, 110);
+  };
+
+  const getMobileCardBadge = (product: CatalogProductDTO) => {
+    const hasIncoming = product.variants.some((v) => v.stockStatus === "INCOMING");
+    const isNew = product.tags.some((t) => t.toLowerCase() === "new");
+    if (product.totalStock <= 0) {
+      if (hasIncoming) {
+        return {
+          label: "Sắp về",
+          cls: "bg-blue-600/85 text-white border-white/50",
+        };
+      }
+      return {
+        label: "Hết hàng",
+        cls: "bg-rose-600/85 text-white border-white/50",
+      };
+    }
+    if (product.totalStock < 15) {
+      return {
+        label: "Sắp hết",
+        cls: "bg-amber-500/90 text-white border-white/50",
+      };
+    }
+    if (isNew) {
+      return {
+        label: "Mới về",
+        cls: "bg-sky-600/85 text-white border-white/50",
+      };
+    }
+    if (hasIncoming) {
+      return {
+        label: "Sắp về",
+        cls: "bg-blue-600/85 text-white border-white/50",
+      };
+    }
+    return {
+      label: "Còn hàng",
+      cls: "bg-emerald-600/85 text-white border-white/50",
+    };
+  };
 
   // Selected (size, color) per product
   const [selectedChoice, setSelectedChoice] = useState<
@@ -389,7 +437,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
           <button
             type="button"
             onClick={() => updateFilter("category", "")}
-            className={`min-h-[40px] shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+            className={`min-h-[34px] shrink-0 rounded-xl border px-3 text-[11px] font-bold transition-colors ${
               !activeCategory
                 ? "border-teal-700 bg-teal-700 text-white shadow-xs"
                 : "border-slate-200 bg-white text-slate-700"
@@ -405,7 +453,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                 key={cat.id}
                 type="button"
                 onClick={() => updateFilter("category", active ? "" : cat.slug)}
-                className={`min-h-[40px] shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[34px] shrink-0 rounded-xl border px-3 text-[11px] font-semibold transition-colors ${
                   active
                     ? "border-teal-700 bg-teal-700 text-white shadow-xs"
                     : "border-slate-200 bg-white text-slate-700"
@@ -415,6 +463,50 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                 <span className={active ? "text-teal-100" : "text-slate-400"}>
                   ({cat.count})
                 </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Mobile Quick Tag & Stock Filter Strip */}
+        <div className="no-scrollbar mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {(initialData.facets.tags || []).map((tag) => {
+            const active = activeTag.toLowerCase() === tag.slug.toLowerCase();
+            return (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={() => updateFilter("tag", active ? "" : tag.slug)}
+                className={`min-h-[28px] shrink-0 rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                  active
+                    ? "border-slate-900 bg-slate-900 text-white shadow-2xs"
+                    : "border-slate-200 bg-white/90 text-slate-700"
+                }`}
+              >
+                #{tag.name}
+                {tag.count > 0 ? ` (${tag.count})` : ""}
+              </button>
+            );
+          })}
+          {[
+            { val: "in_stock", label: "Còn hàng" },
+            { val: "low_stock", label: "Sắp hết" },
+            { val: "incoming", label: "Sắp về" },
+            { val: "out_of_stock", label: "Hết hàng" },
+          ].map((st) => {
+            const active = activeStock === st.val;
+            return (
+              <button
+                key={st.val}
+                type="button"
+                onClick={() => updateFilter("stock", active ? "" : st.val)}
+                className={`min-h-[28px] shrink-0 rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+                  active
+                    ? "border-teal-700 bg-teal-50 text-teal-800"
+                    : "border-slate-200 bg-slate-50 text-slate-600"
+                }`}
+              >
+                {st.label}
               </button>
             );
           })}
@@ -441,26 +533,31 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: "bestseller", label: dict.catalog.bestseller, icon: Flame },
-              { id: "multisize", label: dict.catalog.multiSize, icon: Layers },
-              { id: "multicolor", label: dict.catalog.multiColor, icon: Palette },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = activeTag === t.id;
+            {(initialData.facets.tags?.length
+              ? initialData.facets.tags
+              : [
+                  { id: "new", slug: "new", name: "Mới về", color: "blue", count: 0 },
+                  { id: "bestseller", slug: "bestseller", name: dict.catalog.bestseller, color: "amber", count: 0 },
+                  { id: "multisize", slug: "multisize", name: dict.catalog.multiSize, color: "teal", count: 0 },
+                ]
+            ).map((t) => {
+              const active = activeTag.toLowerCase() === t.slug.toLowerCase();
               return (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => updateFilter("tag", active ? "" : t.id)}
+                  onClick={() => updateFilter("tag", active ? "" : t.slug)}
                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                     active
                       ? "border-teal-700 bg-teal-50 text-teal-800"
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
+                  <Flame className="h-3 w-3 text-teal-600" />
+                  {t.name}
+                  {t.count > 0 && (
+                    <span className="text-[10px] text-slate-400">({t.count})</span>
+                  )}
                 </button>
               );
             })}
@@ -514,8 +611,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             <div className="space-y-1">
               {[
                 { val: "", label: dict.catalog.all },
-                { val: "in_stock", label: dict.catalog.inStockOnly },
-                { val: "incoming", label: dict.catalog.incoming },
+                { val: "in_stock", label: "Còn hàng" },
+                { val: "low_stock", label: "Sắp hết" },
+                { val: "incoming", label: "Sắp về" },
+                { val: "out_of_stock", label: "Hết hàng" },
               ].map((opt) => (
                 <button
                   key={opt.val}
@@ -552,8 +651,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
         {/* ================= MAIN CONTENT ================= */}
         <section className="min-w-0 flex-1 space-y-3">
-          {/* Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 sm:px-4 sm:py-3">
+          {/* Toolbar (Desktop & Tablet — hidden on compact Mobile 6-card browse) */}
+          <div className="hidden flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 sm:px-4 sm:py-3 md:flex">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-slate-900">
                 {initialData.total} {dict.catalog.modelsCount}
@@ -667,274 +766,43 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             </div>
           ) : (
             <>
-              {/* ================= MOBILE OPTIMIZED WHOLESALE CARDS (< md) ================= */}
-              <div className="space-y-3 md:hidden">
+              {/* ================= MOBILE 6-CARD LIQUID GLASS VISUAL GRID (< md) ================= */}
+              <div className="grid grid-cols-2 gap-2.5 md:hidden">
                 {visibleProducts.map((product) => {
                   const activeVar = getActiveVariant(product);
-                  const { sizes, colors } = getProductOptions(product);
-                  const isJustAdded = justAddedId === activeVar.id;
-                  const outOfStock = activeVar.stockQty <= 0;
+                  const badge = getMobileCardBadge(product);
+                  const isFlipping = flippingCardId === product.id;
 
                   return (
-                    <article
+                    <button
                       key={product.id}
-                      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+                      type="button"
+                      onClick={() => handleOpenMobileCard(product)}
+                      aria-label={`Xem chi tiết ${product.code} - ${product.name}`}
+                      className={`liquid-glass-card group relative aspect-square w-full overflow-hidden p-0 text-left focus:outline-none ${
+                        isFlipping ? "animate-card-tap-flip" : ""
+                      }`}
                     >
-                      <div className="flex gap-3 p-3.5">
-                        <button
-                          type="button"
-                          onClick={() => setQuickViewProduct(product)}
-                          className="relative shrink-0"
-                          aria-label={`Xem chi tiết ${product.name}`}
-                        >
-                          <img
-                            src={activeVar.imageUrl || product.imageUrl}
-                            alt={`${product.name} - ${activeVar.variantName}`}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-20 w-20 rounded-xl border border-slate-200 bg-slate-50 object-cover"
-                          />
-                          {product.images.length > 1 && (
-                            <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-md bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                              <Images className="h-2.5 w-2.5" />
-                              {product.images.length}
-                            </span>
-                          )}
-                        </button>
+                      <img
+                        src={activeVar.imageUrl || product.imageUrl}
+                        alt={`${product.code} - ${product.name}`}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full rounded-[18px] bg-white object-cover transition-transform duration-300 group-active:scale-105"
+                      />
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                              {product.code}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                outOfStock
-                                  ? "bg-rose-50 text-rose-700"
-                                  : activeVar.stockQty < 10
-                                  ? "bg-amber-50 text-amber-800"
-                                  : "bg-emerald-50 text-emerald-700"
-                              }`}
-                            >
-                              {outOfStock
-                                ? activeVar.stockStatus === "INCOMING"
-                                  ? "Đang về"
-                                  : "Tạm hết"
-                                : `Còn ${activeVar.stockQty}`}
-                            </span>
-                            {(cartQtyByVariant.get(activeVar.id) || 0) > 0 && (
-                              <span className="rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                Trong giỏ: {cartQtyByVariant.get(activeVar.id)}
-                              </span>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setQuickViewProduct(product)}
-                            className="mt-1 line-clamp-2 text-left text-sm font-bold leading-snug text-slate-900"
-                          >
-                            {product.name}
-                          </button>
-                          {cleanDimensionText(activeVar.dimensions) && (
-                            <div className="mt-0.5 truncate text-[11px] text-slate-600">
-                              KT: {cleanDimensionText(activeVar.dimensions)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                      {/* Top-Left: Status / Tag Pill (Liquid Glass) */}
+                      <span
+                        className={`liquid-glass-pill absolute left-2 top-2 z-10 rounded-full border px-2 py-0.5 text-[10px] font-extrabold leading-tight tracking-tight ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
 
-                      {/* Size & Color Selectors on Mobile */}
-                      <div className="space-y-2 px-3.5 pb-3">
-                        {sizes.length > 1 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold uppercase text-slate-400">
-                              Size:
-                            </span>
-                            {sizes.map((sz) => {
-                              const active =
-                                (activeVar.size || activeVar.variantName) === sz;
-                              return (
-                                <button
-                                  key={sz}
-                                  type="button"
-                                  onClick={() =>
-                                    setProductSelection(product, sz, undefined)
-                                  }
-                                  className={`min-h-[32px] rounded-lg border px-2.5 text-xs font-semibold ${
-                                    active
-                                      ? "border-teal-700 bg-teal-50 text-teal-800"
-                                      : "border-slate-200 bg-white text-slate-700"
-                                  }`}
-                                >
-                                  {sz}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {colors.length > 1 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold uppercase text-slate-400">
-                              Màu:
-                            </span>
-                            {colors.map((cl) => {
-                              const active =
-                                (activeVar.color || "Mặc định") === cl;
-                              const matchVar = product.variants.find(
-                                (v) =>
-                                  (v.size || v.variantName) ===
-                                    (activeVar.size || activeVar.variantName) &&
-                                  (v.color || "Mặc định") === cl
-                              );
-                              const colorOut = (matchVar?.stockQty ?? 0) <= 0;
-                              return (
-                                <button
-                                  key={cl}
-                                  type="button"
-                                  onClick={() =>
-                                    setProductSelection(product, undefined, cl)
-                                  }
-                                  className={`min-h-[32px] rounded-lg border px-2.5 text-xs font-medium ${
-                                    active
-                                      ? "border-slate-900 bg-slate-900 text-white"
-                                      : colorOut
-                                      ? "border-slate-200 bg-slate-50 text-slate-400 line-through"
-                                      : "border-slate-200 bg-white text-slate-700"
-                                  }`}
-                                >
-                                  {cl}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Mobile Footer */}
-                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-3.5 py-2.5">
-                        <div>
-                          {initialData.isAuthenticated &&
-                          activeVar.wholesalePrice !== null ? (
-                            <div className="text-base font-bold tabular-nums text-teal-700">
-                              {formatVnd(activeVar.wholesalePrice)}
-                              <span className="text-[11px] font-normal text-slate-500">
-                                /{activeVar.packUnit}
-                              </span>
-                            </div>
-                          ) : (
-                            <Link
-                              href="/login"
-                              className="inline-flex items-center gap-1 text-xs font-bold text-amber-800"
-                            >
-                              <Lock className="h-3.5 w-3.5" /> Xem giá sỉ
-                            </Link>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {product.variants.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => setQuickViewProduct(product)}
-                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
-                            >
-                              <Layers className="h-3.5 w-3.5" />
-                              Đặt đủ màu
-                            </button>
-                          )}
-                          {initialData.isAuthenticated &&
-                            (() => {
-                              const inCartQty =
-                                cartQtyByVariant.get(activeVar.id) || 0;
-                              if (inCartQty > 0 && !outOfStock) {
-                                return (
-                                  <div className="flex items-center gap-1 rounded-xl border border-teal-300 bg-teal-50/70 p-0.5">
-                                    <button
-                                      type="button"
-                                      aria-label="Giảm số lượng"
-                                      onClick={() =>
-                                        updateQuantity(
-                                          activeVar.id,
-                                          inCartQty - activeVar.packSize
-                                        )
-                                      }
-                                      className="flex h-9 w-8 items-center justify-center rounded-lg bg-white text-teal-800 shadow-2xs active:bg-slate-100"
-                                    >
-                                      <Minus className="h-3.5 w-3.5" />
-                                    </button>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={activeVar.stockQty}
-                                      value={inCartQty}
-                                      onChange={(e) => {
-                                        const val = parseInt(
-                                          e.target.value || "0",
-                                          10
-                                        );
-                                        if (!Number.isNaN(val)) {
-                                          updateQuantity(
-                                            activeVar.id,
-                                            Math.min(activeVar.stockQty, Math.max(0, val))
-                                          );
-                                        }
-                                      }}
-                                      className="h-9 w-11 bg-transparent text-center text-sm font-bold tabular-nums text-teal-900 focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      aria-label="Tăng số lượng"
-                                      onClick={() =>
-                                        updateQuantity(
-                                          activeVar.id,
-                                          Math.min(
-                                            activeVar.stockQty,
-                                            inCartQty + activeVar.packSize
-                                          )
-                                        )
-                                      }
-                                      className="flex h-9 w-8 items-center justify-center rounded-lg bg-teal-700 text-white active:bg-teal-800"
-                                    >
-                                      <Plus className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                );
-                              }
-                              return (
-                                <button
-                                  type="button"
-                                  disabled={outOfStock}
-                                  onClick={() =>
-                                    handleAddSingleVariant(
-                                      product,
-                                      activeVar,
-                                      activeVar.moq
-                                    )
-                                  }
-                                  className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl px-4 text-xs font-bold text-white transition-colors disabled:bg-slate-300 ${
-                                    isJustAdded
-                                      ? "bg-emerald-600"
-                                      : "bg-teal-700 active:bg-teal-800"
-                                  }`}
-                                >
-                                  {isJustAdded ? (
-                                    <>
-                                      <Check className="h-4 w-4" /> Đã thêm
-                                    </>
-                                  ) : outOfStock ? (
-                                    "Tạm hết"
-                                  ) : (
-                                    <>
-                                      <Plus className="h-4 w-4" /> Thêm
-                                    </>
-                                  )}
-                                </button>
-                              );
-                            })()}
-                        </div>
-                      </div>
-                    </article>
+                      {/* Top-Right: Product Code Pill (Liquid Glass) */}
+                      <span className="liquid-glass-pill absolute right-2 top-2 z-10 rounded-full border border-white/45 bg-slate-900/75 px-2 py-0.5 font-mono text-[10px] font-extrabold leading-tight text-white">
+                        {product.code}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -1501,28 +1369,29 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             <div className="space-y-4">
               <div>
                 <h3 className="mb-2 text-xs font-bold text-slate-800">
-                  Nhóm nổi bật
+                  Thẻ Tag sản phẩm
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {[
-                    { id: "bestseller", label: "Bán chạy" },
-                    { id: "multisize", label: "Nhiều size" },
-                    { id: "multicolor", label: "Nhiều màu" },
-                  ].map((t) => (
+                  {(initialData.facets.tags || []).map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => {
-                        updateFilter("tag", activeTag === t.id ? "" : t.id);
+                        updateFilter(
+                          "tag",
+                          activeTag.toLowerCase() === t.slug.toLowerCase()
+                            ? ""
+                            : t.slug
+                        );
                         setMobileFilterOpen(false);
                       }}
-                      className={`min-h-[40px] rounded-xl border px-3.5 text-xs font-semibold ${
-                        activeTag === t.id
+                      className={`min-h-[38px] rounded-xl border px-3 text-xs font-semibold ${
+                        activeTag.toLowerCase() === t.slug.toLowerCase()
                           ? "border-teal-700 bg-teal-50 text-teal-800"
                           : "border-slate-200 text-slate-700"
                       }`}
                     >
-                      {t.label}
+                      #{t.name} {t.count > 0 ? `(${t.count})` : ""}
                     </button>
                   ))}
                 </div>
@@ -1535,8 +1404,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { val: "", label: "Tất cả" },
-                    { val: "in_stock", label: "Sẵn hàng" },
-                    { val: "incoming", label: "Đang về" },
+                    { val: "in_stock", label: "Còn hàng" },
+                    { val: "low_stock", label: "Sắp hết" },
+                    { val: "incoming", label: "Sắp về" },
+                    { val: "out_of_stock", label: "Hết hàng" },
                   ].map((opt) => (
                     <button
                       key={opt.val}
@@ -1545,7 +1416,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                         updateFilter("stock", opt.val);
                         setMobileFilterOpen(false);
                       }}
-                      className={`min-h-[42px] rounded-xl border px-2 text-xs font-semibold ${
+                      className={`min-h-[40px] rounded-xl border px-2 text-xs font-semibold ${
                         activeStock === opt.val
                           ? "border-teal-700 bg-teal-50 text-teal-800"
                           : "border-slate-200 text-slate-700"

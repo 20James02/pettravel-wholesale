@@ -48,6 +48,14 @@ export interface FacetOption {
   count: number;
 }
 
+export interface TagFacetOption {
+  id: string;
+  name: string;
+  slug: string;
+  color: string;
+  count: number;
+}
+
 export interface CatalogResponseDTO {
   isAuthenticated: boolean;
   products: CatalogProductDTO[];
@@ -55,6 +63,7 @@ export interface CatalogResponseDTO {
   facets: {
     categories: FacetOption[];
     brands: FacetOption[];
+    tags: TagFacetOption[];
   };
 }
 

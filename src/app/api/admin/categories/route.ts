@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
     include: { _count: { select: { products: true } } },
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ category: created }, { status: 201 });
 }
 
@@ -79,5 +81,37 @@ export async function PATCH(request: Request) {
     include: { _count: { select: { products: true } } },
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ category: updated });
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireAdminPermission("products:manage");
+  if (auth.response) return auth.response;
+
+  const { searchParams } = new URL(request.url);
+  const id = searchParams.get("id");
+  if (!id) {
+    return NextResponse.json({ error: "Thiếu ID danh mục" }, { status: 400 });
+  }
+
+  const cat = await prisma.category.findUnique({
+    where: { id },
+    include: { _count: { select: { products: true } } },
+  });
+  if (!cat) {
+    return NextResponse.json({ error: "Không tìm thấy danh mục" }, { status: 404 });
+  }
+  if (cat._count.products > 0) {
+    return NextResponse.json(
+      {
+        error: `Danh mục "${cat.name}" đang có ${cat._count.products} sản phẩm. Hãy chuyển sản phẩm sang danh mục khác trước khi xóa.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  await prisma.category.delete({ where: { id } });
+  revalidatePath("/", "layout");
+  return NextResponse.json({ ok: true });
 }

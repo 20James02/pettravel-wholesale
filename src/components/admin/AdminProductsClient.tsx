@@ -57,15 +57,37 @@ export interface AdminCategoryItem {
   productCount: number;
 }
 
+export interface AdminTagItem {
+  id: string;
+  slug: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+  isActive: boolean;
+  productCount: number;
+}
+
+const TAG_COLOR_OPTIONS = [
+  { value: "blue", label: "Xanh dương", cls: "bg-blue-100 text-blue-800 border-blue-200" },
+  { value: "teal", label: "Xanh ngọc", cls: "bg-teal-100 text-teal-800 border-teal-200" },
+  { value: "emerald", label: "Xanh lá", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" },
+  { value: "amber", label: "Vàng cam", cls: "bg-amber-100 text-amber-800 border-amber-200" },
+  { value: "rose", label: "Đỏ hồng", cls: "bg-rose-100 text-rose-800 border-rose-200" },
+  { value: "violet", label: "Tím", cls: "bg-violet-100 text-violet-800 border-violet-200" },
+  { value: "slate", label: "Xám đậm", cls: "bg-slate-200 text-slate-800 border-slate-300" },
+];
+
 export function AdminProductsClient({
   initialVariants,
   initialProducts,
   initialCategories,
+  initialTags = [],
   initialStockFilter = "",
 }: {
   initialVariants: AdminVariantItem[];
   initialProducts: AdminProductItem[];
   initialCategories: AdminCategoryItem[];
+  initialTags?: AdminTagItem[];
   initialStockFilter?: string;
 }) {
   const [subTab, setSubTab] = useState<"variants" | "products" | "categories">(
@@ -154,10 +176,17 @@ export function AdminProductsClient({
     stockQty: "30",
   });
 
-  // Categories state
+  // Categories & Tags state
   const [categories, setCategories] = useState(initialCategories);
   const [newCatName, setNewCatName] = useState("");
   const [newCatOrder, setNewCatOrder] = useState("10");
+  const [catMsg, setCatMsg] = useState("");
+
+  const [tagsList, setTagsList] = useState<AdminTagItem[]>(initialTags);
+  const [newTagName, setNewTagName] = useState("");
+  const [newTagColor, setNewTagColor] = useState("teal");
+  const [newTagOrder, setNewTagOrder] = useState("10");
+  const [tagMsg, setTagMsg] = useState("");
 
   const filteredVariants = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -408,7 +437,134 @@ export function AdminProductsClient({
         },
       ]);
       setNewCatName("");
+      setCatMsg("Đã thêm danh mục mới!");
+      setTimeout(() => setCatMsg(""), 2500);
     }
+  };
+
+  const handleSaveCategory = async (cat: AdminCategoryItem) => {
+    const res = await fetch("/api/admin/categories", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: cat.id,
+        name: cat.name,
+        sortOrder: cat.sortOrder,
+      }),
+    });
+    if (res.ok) {
+      setCatMsg(`Đã cập nhật danh mục "${cat.name}"`);
+      setTimeout(() => setCatMsg(""), 2500);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: AdminCategoryItem) => {
+    if (!window.confirm(`Xóa danh mục "${cat.name}"?`)) return;
+    const res = await fetch(`/api/admin/categories?id=${cat.id}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setCatMsg(data.error || "Không thể xóa danh mục");
+      return;
+    }
+    setCategories((prev) => prev.filter((c) => c.id !== cat.id));
+    setCatMsg(`Đã xóa danh mục "${cat.name}"`);
+    setTimeout(() => setCatMsg(""), 2500);
+  };
+
+  const handleAddTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTagName.trim()) return;
+    const res = await fetch("/api/admin/tags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: newTagName.trim(),
+        color: newTagColor,
+        sortOrder: parseInt(newTagOrder || "10", 10),
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.tag) {
+      setTagsList((prev) => [...prev, data.tag]);
+      setNewTagName("");
+      setTagMsg(`Đã tạo thẻ tag "${data.tag.name}"`);
+      setTimeout(() => setTagMsg(""), 2500);
+    } else {
+      setTagMsg(data.error || "Không thể tạo thẻ tag");
+    }
+  };
+
+  const handleSaveTag = async (tag: AdminTagItem) => {
+    const res = await fetch("/api/admin/tags", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: tag.id,
+        name: tag.name,
+        color: tag.color,
+        sortOrder: tag.sortOrder,
+        isActive: tag.isActive,
+      }),
+    });
+    if (res.ok) {
+      setTagMsg(`Đã cập nhật tag "${tag.name}"`);
+      setTimeout(() => setTagMsg(""), 2500);
+    }
+  };
+
+  const handleDeleteTag = async (tag: AdminTagItem) => {
+    if (
+      !window.confirm(
+        `Xóa thẻ tag "${tag.name}"? Thẻ này cũng sẽ được gỡ khỏi ${tag.productCount} sản phẩm.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/admin/tags?id=${tag.id}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setTagsList((prev) => prev.filter((t) => t.id !== tag.id));
+      setProducts((prev) =>
+        prev.map((p) => ({
+          ...p,
+          tags: p.tags
+            .split(",")
+            .map((s) => s.trim())
+            .filter((s) => s && s.toLowerCase() !== tag.slug.toLowerCase())
+            .join(","),
+        }))
+      );
+      setTagMsg(`Đã xóa thẻ tag "${tag.name}"`);
+      setTimeout(() => setTagMsg(""), 2500);
+    }
+  };
+
+  const handleToggleProductTag = async (
+    p: AdminProductItem,
+    slug: string
+  ) => {
+    const set = new Set(
+      (p.tags || "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const key = slug.toLowerCase();
+    const adding = !set.has(key);
+    if (adding) set.add(key);
+    else set.delete(key);
+    const nextTags = Array.from(set).join(",");
+    await handleUpdateProductTags(p, nextTags);
+    setTagsList((prev) =>
+      prev.map((t) =>
+        t.slug.toLowerCase() === key
+          ? { ...t, productCount: Math.max(0, t.productCount + (adding ? 1 : -1)) }
+          : t
+      )
+    );
   };
 
   return (
@@ -427,7 +583,7 @@ export function AdminProductsClient({
           {[
             { id: "variants", label: `Kho & SKU (${variants.length})` },
             { id: "products", label: `Sản phẩm (${products.length})` },
-            { id: "categories", label: `Danh mục (${categories.length})` },
+            { id: "categories", label: `Danh mục & Tag (${categories.length}/${tagsList.length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -889,19 +1045,31 @@ export function AdminProductsClient({
                         }
                       />
                     </label>
-                    <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
-                      <Tag className="h-3 w-3 text-slate-400" />
-                      <input
-                        type="text"
-                        defaultValue={p.tags}
-                        onBlur={(e) => {
-                          if (e.target.value !== p.tags) {
-                            handleUpdateProductTags(p, e.target.value);
-                          }
-                        }}
-                        placeholder="bestseller,new,promo"
-                        className="w-36 bg-transparent text-[11px] focus:outline-none"
-                      />
+                    <div className="flex flex-wrap items-center gap-1">
+                      {tagsList
+                        .filter((t) => t.isActive)
+                        .map((t) => {
+                          const pTags = (p.tags || "")
+                            .split(",")
+                            .map((s) => s.trim().toLowerCase());
+                          const active = pTags.includes(t.slug.toLowerCase());
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => handleToggleProductTag(p, t.slug)}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                active
+                                  ? "border-teal-700 bg-teal-700 text-white"
+                                  : "border-slate-200 bg-white text-slate-500 hover:border-teal-500 hover:text-teal-700"
+                              }`}
+                              title={`Bấm để ${active ? "gỡ" : "gắn"} tag ${t.name}`}
+                            >
+                              {active ? "✓ " : "+ "}
+                              {t.name}
+                            </button>
+                          );
+                        })}
                     </div>
                     <button
                       type="button"
@@ -943,58 +1111,258 @@ export function AdminProductsClient({
         </div>
       )}
 
-      {/* Sub-tab 3: Categories */}
+      {/* Sub-tab 3: Categories & Product Tags */}
       {subTab === "categories" && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <form
-            onSubmit={handleAddCategory}
-            className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs lg:col-span-4"
-          >
-            <h2 className="text-sm font-bold text-slate-900">
-              Thêm danh mục mới
-            </h2>
-            <input
-              type="text"
-              required
-              placeholder="Tên danh mục *"
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-            <input
-              type="number"
-              min={0}
-              placeholder="Thứ tự hiển thị"
-              value={newCatOrder}
-              onChange={(e) => setNewCatOrder(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2"
-            />
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-teal-700 py-2.5 font-bold text-white hover:bg-teal-800"
+        <div className="space-y-6">
+          {/* Categories Management */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <form
+              onSubmit={handleAddCategory}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs lg:col-span-4"
             >
-              Thêm danh mục
-            </button>
-          </form>
+              <h2 className="text-sm font-bold text-slate-900">
+                Thêm danh mục mới
+              </h2>
+              <input
+                type="text"
+                required
+                placeholder="Tên danh mục *"
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+              <input
+                type="number"
+                min={0}
+                placeholder="Thứ tự hiển thị"
+                value={newCatOrder}
+                onChange={(e) => setNewCatOrder(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+              {catMsg && (
+                <div className="rounded-lg bg-teal-50 px-3 py-2 text-[11px] font-semibold text-teal-800">
+                  {catMsg}
+                </div>
+              )}
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-teal-700 py-2.5 font-bold text-white hover:bg-teal-800"
+              >
+                Thêm danh mục
+              </button>
+            </form>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-8">
-            <div className="divide-y divide-slate-100 text-xs">
-              {categories.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between px-4 py-3"
-                >
-                  <div>
-                    <div className="font-bold text-slate-900">{c.name}</div>
-                    <div className="font-mono text-[11px] text-slate-400">
-                      /{c.slug} · Thứ tự: {c.sortOrder}
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-8">
+              <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700">
+                Danh sách danh mục ({categories.length})
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {categories.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                  >
+                    <div className="flex min-w-[200px] flex-1 items-center gap-2">
+                      <input
+                        type="text"
+                        value={c.name}
+                        onChange={(e) =>
+                          setCategories((prev) =>
+                            prev.map((x) =>
+                              x.id === c.id ? { ...x, name: e.target.value } : x
+                            )
+                          )
+                        }
+                        className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={c.sortOrder}
+                        onChange={(e) =>
+                          setCategories((prev) =>
+                            prev.map((x) =>
+                              x.id === c.id
+                                ? { ...x, sortOrder: parseInt(e.target.value || "0", 10) }
+                                : x
+                            )
+                          )
+                        }
+                        className="w-16 rounded-lg border border-slate-200 px-2 py-1.5 text-center text-xs font-semibold"
+                        title="Thứ tự hiển thị"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                        {c.productCount} SP
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveCategory(c)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
+                      >
+                        <Save className="h-3 w-3" /> Lưu
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(c)}
+                        className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                        title="Xóa danh mục"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
-                    {c.productCount} sản phẩm
-                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Product Tags Management */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <form
+              onSubmit={handleAddTag}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs lg:col-span-4"
+            >
+              <div className="flex items-center gap-1.5">
+                <Tag className="h-4 w-4 text-teal-700" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  Thêm thẻ Tag sản phẩm
+                </h2>
+              </div>
+              <input
+                type="text"
+                required
+                placeholder="Tên thẻ tag (VD: Mới về, Bán chạy, Xả kho) *"
+                value={newTagName}
+                onChange={(e) => setNewTagName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={newTagColor}
+                  onChange={(e) => setNewTagColor(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-slate-700"
+                >
+                  {TAG_COLOR_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      Màu: {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Thứ tự"
+                  value={newTagOrder}
+                  onChange={(e) => setNewTagOrder(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              {tagMsg && (
+                <div className="rounded-lg bg-teal-50 px-3 py-2 text-[11px] font-semibold text-teal-800">
+                  {tagMsg}
                 </div>
-              ))}
+              )}
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-slate-900 py-2.5 font-bold text-white hover:bg-slate-800"
+              >
+                Thêm thẻ Tag
+              </button>
+            </form>
+
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-8">
+              <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700">
+                Quản lý thẻ Tag ({tagsList.length}) — Gắn 1 chạm tại tab Sản phẩm
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {tagsList.map((t) => {
+                  const colorMeta =
+                    TAG_COLOR_OPTIONS.find((o) => o.value === t.color) ||
+                    TAG_COLOR_OPTIONS[1];
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                    >
+                      <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${colorMeta.cls}`}
+                        >
+                          #{t.slug}
+                        </span>
+                        <input
+                          type="text"
+                          value={t.name}
+                          onChange={(e) =>
+                            setTagsList((prev) =>
+                              prev.map((x) =>
+                                x.id === t.id ? { ...x, name: e.target.value } : x
+                              )
+                            )
+                          }
+                          className="min-w-[120px] flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                        />
+                        <select
+                          value={t.color}
+                          onChange={(e) =>
+                            setTagsList((prev) =>
+                              prev.map((x) =>
+                                x.id === t.id ? { ...x, color: e.target.value } : x
+                              )
+                            )
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold"
+                        >
+                          {TAG_COLOR_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={0}
+                          value={t.sortOrder}
+                          onChange={(e) =>
+                            setTagsList((prev) =>
+                              prev.map((x) =>
+                                x.id === t.id
+                                  ? { ...x, sortOrder: parseInt(e.target.value || "0", 10) }
+                                  : x
+                              )
+                            )
+                          }
+                          className="w-14 rounded-lg border border-slate-200 px-2 py-1.5 text-center text-xs font-semibold"
+                          title="Thứ tự"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                          {t.productCount} SP
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveTag(t)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
+                        >
+                          <Save className="h-3 w-3" /> Lưu
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTag(t)}
+                          className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                          title="Xóa tag"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

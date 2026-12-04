@@ -132,6 +132,16 @@ model Category {
   products  Product[]
 }
 
+model ProductTag {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  color     String   @default("teal") // teal | emerald | amber | rose | blue | violet | slate
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
 model Brand {
   id       String    @id @default(cuid())
   name     String

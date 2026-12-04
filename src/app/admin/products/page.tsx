@@ -9,7 +9,7 @@ export default async function AdminProductsPage({
   searchParams: Promise<{ stock?: string }>;
 }) {
   const sp = await searchParams;
-  const [variants, products, categories] = await Promise.all([
+  const [variants, products, categories, tags] = await Promise.all([
     prisma.productVariant.findMany({
       include: { product: { select: { name: true, imageUrl: true } } },
       orderBy: { sku: "asc" },
@@ -25,7 +25,18 @@ export default async function AdminProductsPage({
       include: { _count: { select: { products: true } } },
       orderBy: { sortOrder: "asc" },
     }),
+    prisma.productTag.findMany({
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
   ]);
+
+  const tagCountMap = new Map<string, number>();
+  for (const p of products) {
+    for (const raw of (p.tags || "").split(",")) {
+      const slug = raw.trim().toLowerCase();
+      if (slug) tagCountMap.set(slug, (tagCountMap.get(slug) || 0) + 1);
+    }
+  }
 
   return (
     <AdminProductsClient
@@ -62,6 +73,15 @@ export default async function AdminProductsPage({
         slug: c.slug,
         sortOrder: c.sortOrder,
         productCount: c._count.products,
+      }))}
+      initialTags={tags.map((t) => ({
+        id: t.id,
+        slug: t.slug,
+        name: t.name,
+        color: t.color,
+        sortOrder: t.sortOrder,
+        isActive: t.isActive,
+        productCount: tagCountMap.get(t.slug.toLowerCase()) || 0,
       }))}
     />
   );

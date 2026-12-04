@@ -37,18 +37,24 @@ export async function queryCatalog(
   isAuthenticated: boolean,
   locale: Locale = DEFAULT_LOCALE
 ): Promise<CatalogResponseDTO> {
-  const rawProducts = await prisma.product.findMany({
-    where: { isActive: true },
-    include: {
-      category: true,
-      brand: true,
-      variants: {
-        where: { isActive: true },
-        orderBy: { wholesalePrice: "asc" },
+  const [rawProducts, dbTags] = await Promise.all([
+    prisma.product.findMany({
+      where: { isActive: true },
+      include: {
+        category: true,
+        brand: true,
+        variants: {
+          where: { isActive: true },
+          orderBy: { wholesalePrice: "asc" },
+        },
       },
-    },
-    orderBy: [{ category: { sortOrder: "asc" } }, { code: "asc" }],
-  });
+      orderBy: [{ category: { sortOrder: "asc" } }, { code: "asc" }],
+    }),
+    prisma.productTag.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+  ]);
 
   const normalizedQuery = params.q ? normalizeVietnamese(params.q) : "";
   const queryTokens = normalizedQuery ? normalizedQuery.split(" ").filter(Boolean) : [];
@@ -157,6 +163,8 @@ export async function queryCatalog(
     { id: string; name: string; slug: string; count: number }
   >();
 
+  const tagCountMap = new Map<string, number>();
+
   for (const item of allMapped) {
     const c = item.dto.category;
     const prevC = catCountMap.get(c.slug);
@@ -171,14 +179,31 @@ export async function queryCatalog(
     const b = item.dto.brand;
     const prevB = brandCountMap.get(b.slug);
     brandCountMap.set(b.slug, { ...b, count: (prevB?.count ?? 0) + 1 });
+
+    for (const tSlug of item.dto.tags) {
+      const k = tSlug.toLowerCase();
+      tagCountMap.set(k, (tagCountMap.get(k) || 0) + 1);
+    }
   }
 
   let filtered = allMapped.filter((item) => {
     if (normalizedQuery && item.score === 0) return false;
     if (params.category && item.dto.category.slug !== params.category) return false;
     if (params.brand && item.dto.brand.slug !== params.brand) return false;
-    if (params.tag && !item.dto.tags.includes(params.tag)) return false;
+    if (
+      params.tag &&
+      !item.dto.tags.some((t) => t.toLowerCase() === params.tag!.toLowerCase())
+    ) {
+      return false;
+    }
     if (params.stock === "in_stock" && item.dto.totalStock <= 0) return false;
+    if (
+      params.stock === "low_stock" &&
+      !(item.dto.totalStock > 0 && item.dto.totalStock < 15)
+    ) {
+      return false;
+    }
+    if (params.stock === "out_of_stock" && item.dto.totalStock > 0) return false;
     if (
       params.stock === "incoming" &&
       !item.dto.variants.some((v) => v.stockStatus === "INCOMING")
@@ -282,6 +307,13 @@ export async function queryCatalog(
       brands: Array.from(brandCountMap.values()).sort((a, b) =>
         a.name.localeCompare(b.name, "vi")
       ),
+      tags: dbTags.map((t) => ({
+        id: t.id,
+        name: t.name,
+        slug: t.slug,
+        color: t.color,
+        count: tagCountMap.get(t.slug.toLowerCase()) || 0,
+      })),
     },
   };
 }

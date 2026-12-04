@@ -135,12 +135,12 @@ export function QuickViewDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:items-stretch sm:justify-end sm:p-0">
       <div
-        className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-[3px]"
         onClick={onClose}
       />
-      <aside className="relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-full sm:rounded-none">
+      <aside className="animate-dynamic-flip-pop relative z-10 flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-[0_24px_60px_-12px_rgba(15,23,42,0.45)] sm:max-h-full sm:rounded-none sm:border-0">
         <div className="flex justify-center pt-2 sm:hidden">
           <span className="h-1.5 w-10 rounded-full bg-slate-300" />
         </div>
