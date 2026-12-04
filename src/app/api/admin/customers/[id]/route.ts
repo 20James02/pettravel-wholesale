@@ -18,6 +18,7 @@ const patchCustomerSchema = z.object({
   tempPassword: z.string().min(6).max(64).optional(),
   fullName: z.string().trim().min(2).max(100).optional(),
   shopName: z.string().trim().min(2).max(120).optional(),
+  zaloPhone: z.string().trim().max(30).optional(),
   address: z.string().trim().min(5).max(300).optional(),
   businessType: z.enum(["HOUSEHOLD", "COMPANY", "INDIVIDUAL"]).optional(),
   businessName: z.string().trim().max(200).optional(),
@@ -25,6 +26,9 @@ const patchCustomerSchema = z.object({
   taxAddress: z.string().trim().max(300).optional(),
   invoiceEmail: z.string().trim().max(120).optional(),
   internalNote: z.string().trim().max(1000).optional(),
+  loyaltyTier: z
+    .enum(["AUTO", "STANDARD", "SILVER", "GOLD", "DIAMOND", "VIP"])
+    .optional(),
 });
 
 export async function PATCH(
@@ -143,6 +147,9 @@ export async function PATCH(
         ...(parsed.data.shopName !== undefined
           ? { shopName: parsed.data.shopName }
           : {}),
+        ...(parsed.data.zaloPhone !== undefined
+          ? { zaloPhone: parsed.data.zaloPhone }
+          : {}),
         ...(parsed.data.address !== undefined
           ? { address: parsed.data.address }
           : {}),
@@ -164,11 +171,15 @@ export async function PATCH(
         ...(parsed.data.internalNote !== undefined
           ? { internalNote: parsed.data.internalNote }
           : {}),
+        ...(parsed.data.loyaltyTier !== undefined
+          ? { loyaltyTier: parsed.data.loyaltyTier }
+          : {}),
       },
       select: {
         id: true,
         fullName: true,
         shopName: true,
+        zaloPhone: true,
         address: true,
         businessType: true,
         businessName: true,
@@ -176,6 +187,7 @@ export async function PATCH(
         taxAddress: true,
         invoiceEmail: true,
         internalNote: true,
+        loyaltyTier: true,
         status: true,
         mustChangePassword: true,
       },

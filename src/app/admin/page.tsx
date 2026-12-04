@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
+import { AdminAnalyticsDashboard } from "@/components/admin/AdminAnalyticsDashboard";
 
 export const dynamic = "force-dynamic";
 
@@ -153,6 +154,9 @@ export default async function AdminDashboardPage() {
           Xuất báo cáo 30 ngày (CSV)
         </a>
       </div>
+
+      {/* Analytics: Traffic (Guest vs Customer), Conversion Funnel, Devices & Loyalty Tiers */}
+      <AdminAnalyticsDashboard />
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">

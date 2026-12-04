@@ -11,6 +11,7 @@ import { ForceChangePasswordModal } from "@/components/ForceChangePasswordModal"
 import { I18nProvider } from "@/components/I18nProvider";
 import { SettingsProvider } from "@/components/SettingsProvider";
 import { MotionProvider, MotionPageTransition } from "@/components/MotionProvider";
+import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { getWholesaleSettings } from "@/lib/settings";
 import {
   DEFAULT_LOCALE,
@@ -66,6 +67,7 @@ export default async function RootLayout({
           <SettingsProvider initialSettings={initialSettings}>
             <I18nProvider initialLocale={initialLocale}>
               <Header user={user} unreadNotifications={unreadNotifications} />
+              <AnalyticsTracker />
               <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10">
                 <MotionPageTransition>{children}</MotionPageTransition>
               </main>

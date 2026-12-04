@@ -36,6 +36,7 @@ import {
 import { QuickViewDrawer } from "@/components/QuickViewDrawer";
 import { useI18n } from "@/components/I18nProvider";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
+import { trackAnalyticsEvent } from "@/lib/analytics-client";
 
 interface CatalogBrowserProps {
   initialData: CatalogResponseDTO;
@@ -343,6 +344,13 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     );
 
     setJustAddedId(variant.id);
+    trackAnalyticsEvent({
+      eventType: "ADD_TO_CART",
+      productId: product.id,
+      productCode: product.code,
+      sku: variant.sku,
+      value: targetQty,
+    });
     setInlineQty((prev) => ({ ...prev, [variant.id]: 0 }));
     setTimeout(() => setJustAddedId(null), 900);
   };

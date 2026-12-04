@@ -37,9 +37,11 @@ export default async function AdminCustomersPage() {
         taxAddress: c.taxAddress,
         invoiceEmail: c.invoiceEmail,
         internalNote: c.internalNote,
+        loyaltyTier: c.loyaltyTier || "AUTO",
         status: c.status,
         mustChangePassword: c.mustChangePassword,
         lastLoginAt: c.lastLoginAt?.toISOString() || null,
+        createdAt: c.createdAt.toISOString(),
         orderCount: c._count.orders,
         totalSpent: spendMap.get(c.id) || 0,
       }))}

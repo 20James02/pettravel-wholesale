@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   UserPlus,
   Search,
@@ -13,8 +14,10 @@ import {
   X,
   Save,
   FileText,
+  Crown,
 } from "lucide-react";
-import { formatVnd } from "@/lib/text";
+import { formatVnd, normalizeVietnamese } from "@/lib/text";
+import { LOYALTY_TIERS, resolveCustomerTier } from "@/lib/loyalty";
 
 export interface AdminDealerRow {
   id: string;
@@ -30,9 +33,11 @@ export interface AdminDealerRow {
   taxAddress: string;
   invoiceEmail: string;
   internalNote: string;
+  loyaltyTier: string;
   status: string;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
+  createdAt?: string;
   orderCount: number;
   totalSpent: number;
 }
@@ -45,6 +50,7 @@ export function AdminCustomersClient({
   const [customers, setCustomers] = useState(initialCustomers);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [tierFilter, setTierFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
 
   const [newCustomer, setNewCustomer] = useState({
@@ -70,22 +76,32 @@ export function AdminCustomersClient({
   const [savingDetail, setSavingDetail] = useState(false);
   const [detailMsg, setDetailMsg] = useState("");
 
+  const tierCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of customers) {
+      const { meta } = resolveCustomerTier(c.loyaltyTier, c.totalSpent);
+      map[meta.key] = (map[meta.key] || 0) + 1;
+    }
+    return map;
+  }, [customers]);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeVietnamese(search.trim());
     return customers.filter((c) => {
       if (statusFilter && c.status !== statusFilter) return false;
+      if (tierFilter) {
+        const { meta } = resolveCustomerTier(c.loyaltyTier, c.totalSpent);
+        if (meta.key !== tierFilter) return false;
+      }
       if (q) {
-        return (
-          c.shopName.toLowerCase().includes(q) ||
-          c.fullName.toLowerCase().includes(q) ||
-          c.phone.toLowerCase().includes(q) ||
-          c.taxCode.toLowerCase().includes(q) ||
-          c.businessName.toLowerCase().includes(q)
+        const hay = normalizeVietnamese(
+          `${c.shopName} ${c.fullName} ${c.phone} ${c.zaloPhone} ${c.taxCode} ${c.businessName}`
         );
+        return hay.includes(q);
       }
       return true;
     });
-  }, [customers, search, statusFilter]);
+  }, [customers, search, statusFilter, tierFilter]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,6 +122,7 @@ export function AdminCustomersClient({
       email: data.customer.email || "",
       zaloPhone: data.customer.zaloPhone || data.customer.phone,
       internalNote: "",
+      loyaltyTier: "AUTO",
       lastLoginAt: null,
       orderCount: 0,
       totalSpent: 0,
@@ -186,6 +203,7 @@ export function AdminCustomersClient({
           action: "UPDATE_INFO",
           fullName: selected.fullName,
           shopName: selected.shopName,
+          zaloPhone: selected.zaloPhone,
           address: selected.address,
           businessType: selected.businessType,
           businessName: selected.businessName,
@@ -193,6 +211,7 @@ export function AdminCustomersClient({
           taxAddress: selected.taxAddress,
           invoiceEmail: selected.invoiceEmail,
           internalNote: selected.internalNote,
+          loyaltyTier: selected.loyaltyTier || "AUTO",
         }),
       });
       const data = await res.json();
@@ -381,11 +400,45 @@ export function AdminCustomersClient({
         </select>
       </div>
 
+      {/* Loyalty Tier Filter Pills */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setTierFilter("")}
+          className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+            !tierFilter
+              ? "bg-slate-900 text-white"
+              : "border border-slate-200 bg-white text-slate-700 hover:border-teal-600"
+          }`}
+        >
+          Tất cả hạng ({customers.length})
+        </button>
+        {[...LOYALTY_TIERS].reverse().map((tier) => (
+          <button
+            key={tier.key}
+            type="button"
+            onClick={() =>
+              setTierFilter((cur) => (cur === tier.key ? "" : tier.key))
+            }
+            className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+              tierFilter === tier.key
+                ? "border-teal-700 bg-teal-700 text-white"
+                : tier.badgeClass
+            }`}
+          >
+            <Crown className="h-3 w-3" />
+            {tier.label} ({tierCounts[tier.key] || 0})
+          </button>
+        ))}
+      </div>
+
       {/* Dealers List */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="divide-y divide-slate-100">
           {filtered.map((c) => {
             const isSuspended = c.status === "SUSPENDED";
+            const { meta: tierMeta, isManual: isManualTier } =
+              resolveCustomerTier(c.loyaltyTier, c.totalSpent);
             return (
               <div
                 key={c.id}
@@ -403,6 +456,17 @@ export function AdminCustomersClient({
                     >
                       {c.shopName}
                     </button>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${tierMeta.badgeClass}`}
+                      title={
+                        isManualTier
+                          ? "Hạng do Admin chỉ định thủ công"
+                          : "Hạng tự động theo tổng doanh số"
+                      }
+                    >
+                      <Crown className="h-2.5 w-2.5" />
+                      {tierMeta.label}
+                    </span>
                     {isSuspended ? (
                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                         Đang khóa
@@ -501,9 +565,24 @@ export function AdminCustomersClient({
       </div>
 
       {/* Dealer Detail Drawer */}
-      {selected && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs">
-          <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
+      <AnimatePresence>
+        {selected && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setSelected(null)}
+          >
+            <motion.div
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", stiffness: 360, damping: 34 }}
+              className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
@@ -553,6 +632,45 @@ export function AdminCustomersClient({
                     }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Số Zalo liên hệ
+                  </label>
+                  <input
+                    type="tel"
+                    value={selected.zaloPhone}
+                    onChange={(e) =>
+                      setSelected({ ...selected, zaloPhone: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 flex items-center gap-1 font-semibold text-teal-800">
+                    <Crown className="h-3.5 w-3.5" />
+                    Hạng khách hàng thân thiết
+                  </label>
+                  <select
+                    value={selected.loyaltyTier || "AUTO"}
+                    onChange={(e) =>
+                      setSelected({ ...selected, loyaltyTier: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-teal-300 bg-teal-50/40 px-3 py-2 font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                  >
+                    <option value="AUTO">
+                      Tự động theo doanh số (
+                      {resolveCustomerTier("AUTO", selected.totalSpent).meta.label})
+                    </option>
+                    {LOYALTY_TIERS.map((tier) => (
+                      <option key={tier.key} value={tier.key}>
+                        Chỉ định: {tier.label} (≥ {formatVnd(tier.minSpent)})
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -658,9 +776,10 @@ export function AdminCustomersClient({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

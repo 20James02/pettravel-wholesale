@@ -27,6 +27,7 @@ model User {
   taxAddress            String         @default("")
   invoiceEmail          String         @default("")
   internalNote          String         @default("")
+  loyaltyTier           String         @default("AUTO") // AUTO | STANDARD | SILVER | GOLD | DIAMOND | VIP
   // Role & Security
   role                  String         @default("CUSTOMER") // CUSTOMER | ADMIN | SALES_STAFF | ACCOUNTANT | WAREHOUSE_STAFF
   status                String         @default("ACTIVE") // ACTIVE | SUSPENDED
@@ -76,6 +77,26 @@ model AuditLog {
 
   @@index([targetUserId, createdAt])
   @@index([action, createdAt])
+}
+
+model AnalyticsEvent {
+  id          String   @id @default(cuid())
+  visitorId   String
+  userId      String?
+  visitorType String   @default("GUEST") // GUEST | CUSTOMER
+  eventType   String   // PAGE_VIEW | VIEW_PRODUCT | ADD_TO_CART | BEGIN_CHECKOUT | PURCHASE
+  path        String   @default("")
+  productId   String?
+  productCode String?
+  sku         String?
+  value       Int      @default(0)
+  deviceType  String   @default("DESKTOP") // MOBILE | DESKTOP
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([eventType, createdAt])
+  @@index([visitorType, createdAt])
+  @@index([visitorId, createdAt])
 }
 
 model SystemSetting {

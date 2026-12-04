@@ -296,18 +296,32 @@ export async function POST(request: Request) {
       });
     });
 
-    // Notify customer about newly created order
-    await prisma.notification.create({
-      data: {
-        userId: user.id,
-        title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
-        message: isFirstOrder
-          ? `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} chốt đơn. Đơn đầu tiên vui lòng cọc trước ${formatVnd(settings.firstOrderDepositAmount)}.`
-          : `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
-        type: "ORDER",
-        linkUrl: `/orders/${createdOrder.id}`,
-      },
-    });
+    // Notify customer about newly created order & record server-side PURCHASE analytics event
+    await Promise.all([
+      prisma.notification.create({
+        data: {
+          userId: user.id,
+          title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
+          message: `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
+          type: "ORDER",
+          linkUrl: `/orders/${createdOrder.id}`,
+        },
+      }),
+      prisma.analyticsEvent
+        .create({
+          data: {
+            visitorId: `user:${user.id}`,
+            userId: user.id,
+            visitorType: "CUSTOMER",
+            eventType: "PURCHASE",
+            path: "/checkout",
+            productCode: createdOrder.orderCode,
+            value: totalAmount,
+            deviceType: "DESKTOP",
+          },
+        })
+        .catch(() => {}),
+    ]);
 
     return NextResponse.json({ order: createdOrder }, { status: 201 });
   } catch (err) {

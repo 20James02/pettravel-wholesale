@@ -24,6 +24,7 @@ import {
   normalizeOrderQuantity,
 } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
+import { trackAnalyticsEvent } from "@/lib/analytics-client";
 
 interface QuickViewDrawerProps {
   product: CatalogProductDTO | null;
@@ -51,7 +52,14 @@ export function QuickViewDrawer({
     setSelectedColor(null);
     setQuantities({});
     setSelectedSizeFilter("ALL");
-  }, [product?.id]);
+    if (product?.id) {
+      trackAnalyticsEvent({
+        eventType: "VIEW_PRODUCT",
+        productId: product.id,
+        productCode: product.code,
+      });
+    }
+  }, [product?.id, product?.code]);
 
   const uniqueSizes = useMemo(() => {
     if (!product) return [];
@@ -128,6 +136,13 @@ export function QuickViewDrawer({
     );
     setAddedFeedback(true);
     setQuantities({});
+    trackAnalyticsEvent({
+      eventType: "ADD_TO_CART",
+      productId: product.id,
+      productCode: product.code,
+      sku: selectedEntries[0]?.variant.sku,
+      value: selectedEntries.reduce((sum, e) => sum + e.qty, 0),
+    });
     setTimeout(() => {
       setAddedFeedback(false);
       onClose();
