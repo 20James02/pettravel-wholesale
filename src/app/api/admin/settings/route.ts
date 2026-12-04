@@ -14,6 +14,21 @@ const settingsSchema = z.object({
   firstOrderDepositAmount: z.number().int().min(0),
   freeshipThreshold: z.number().int().min(0),
   supportHotline: z.string().trim().min(8).max(25),
+  ogTitle: z.string().trim().min(2).max(160).optional(),
+  ogDescription: z.string().trim().min(2).max(360).optional(),
+  ogImageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(
+      (val) =>
+        val === "" ||
+        val.startsWith("/") ||
+        val.startsWith("https://") ||
+        val.startsWith("http://"),
+      "URL ảnh thumbnail không hợp lệ"
+    )
+    .optional(),
 });
 
 export async function GET() {

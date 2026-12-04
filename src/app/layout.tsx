@@ -12,7 +12,10 @@ import { I18nProvider } from "@/components/I18nProvider";
 import { SettingsProvider } from "@/components/SettingsProvider";
 import { MotionProvider, MotionPageTransition } from "@/components/MotionProvider";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
-import { getWholesaleSettings } from "@/lib/settings";
+import {
+  DEFAULT_WHOLESALE_SETTINGS,
+  getWholesaleSettings,
+} from "@/lib/settings";
 import {
   DEFAULT_LOCALE,
   LOCALE_COOKIE,
@@ -33,11 +36,56 @@ export const viewport: Viewport = {
   themeColor: "#0f766e",
 };
 
-export const metadata: Metadata = {
-  title: "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng",
-  description:
-    "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng. Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
-};
+function resolveSiteUrl(): string {
+  if (process.env.NEXT_PUBLIC_SITE_URL) {
+    return process.env.NEXT_PUBLIC_SITE_URL;
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`;
+  }
+  return "https://pettravel-wholesale-psi.vercel.app";
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getWholesaleSettings();
+  const siteUrl = resolveSiteUrl();
+  const title =
+    settings.ogTitle?.trim() || DEFAULT_WHOLESALE_SETTINGS.ogTitle;
+  const description =
+    settings.ogDescription?.trim() || DEFAULT_WHOLESALE_SETTINGS.ogDescription;
+  const imageUrl = settings.ogImageUrl?.trim() || "/brand-logo.png";
+
+  return {
+    metadataBase: new URL(siteUrl),
+    title,
+    description,
+    openGraph: {
+      type: "website",
+      locale: "vi_VN",
+      url: "/",
+      siteName: "PT Pet WholeSale",
+      title,
+      description,
+      images: [
+        {
+          url: imageUrl,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [imageUrl],
+    },
+  };
+}
 
 export default async function RootLayout({
   children,

@@ -72,7 +72,7 @@ export function detectImageType(buf: Buffer): {
 
 export async function uploadMediaImage(
   buffer: Buffer,
-  folder: "products" | "avatars" = "products"
+  folder: "products" | "avatars" | "branding" = "products"
 ): Promise<{ url: string; backend: "r2" | "local" }> {
   const detected = detectImageType(buffer);
   if (!detected) {

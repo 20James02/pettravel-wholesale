@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireAdminPermission } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_IMAGE_BYTES,
@@ -9,10 +10,19 @@ import {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireAdminPermission("products:manage");
-    if (auth.response) return auth.response;
+    const user = await getSessionUser();
+    if (
+      !user ||
+      (!hasPermission(user.role, "products:manage") &&
+        !hasPermission(user.role, "settings:manage"))
+    ) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền tải ảnh lên" },
+        { status: 403 }
+      );
+    }
 
-    const rl = checkRateLimit(`admin-upload:${auth.user.id}`, 30, 5 * 60 * 1000);
+    const rl = checkRateLimit(`admin-upload:${user.id}`, 30, 5 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Tải ảnh quá nhanh, vui lòng thử lại sau ít phút" },
@@ -22,6 +32,8 @@ export async function POST(request: Request) {
 
     const formData = await request.formData();
     const file = formData.get("file");
+    const rawFolder = String(formData.get("folder") || "products").trim();
+    const folder = rawFolder === "branding" ? "branding" : "products";
     if (!file || !(file instanceof File)) {
       return NextResponse.json(
         { error: "Vui lòng chọn tệp hình ảnh" },
@@ -44,7 +56,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await uploadMediaImage(buffer, "products");
+    const result = await uploadMediaImage(buffer, folder);
     return NextResponse.json({
       ok: true,
       url: result.url,

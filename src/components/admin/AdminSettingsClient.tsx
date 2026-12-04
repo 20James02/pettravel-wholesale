@@ -1,7 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { Save, CheckCircle2, MessageCircle, CreditCard, Shield } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  Save,
+  CheckCircle2,
+  MessageCircle,
+  CreditCard,
+  Shield,
+  Share2,
+  Upload,
+  RotateCcw,
+  Image as ImageIcon,
+} from "lucide-react";
 import type { WholesaleSettings } from "@/lib/settings";
 import { broadcastSettingsUpdate } from "@/components/SettingsProvider";
 
@@ -12,8 +22,43 @@ export function AdminSettingsClient({
 }) {
   const [form, setForm] = useState(initialSettings);
   const [saving, setSaving] = useState(false);
+  const [uploadingOg, setUploadingOg] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleUploadOgImage = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingOg(true);
+    setError("");
+    setMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", "branding");
+      const res = await fetch("/api/admin/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setError(data.error || "Không thể tải ảnh thumbnail lên");
+        return;
+      }
+      setForm((prev) => ({ ...prev, ogImageUrl: data.url as string }));
+      setMsg(
+        "Đã tải ảnh thumbnail lên thành công! Bấm \"Lưu cấu hình hệ thống\" để áp dụng."
+      );
+    } catch {
+      setError("Lỗi kết nối khi tải ảnh thumbnail");
+    } finally {
+      setUploadingOg(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +87,13 @@ export function AdminSettingsClient({
     }
   };
 
+  const previewImg = form.ogImageUrl?.trim() || "/brand-logo.png";
+  const previewTitle =
+    form.ogTitle?.trim() || "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng";
+  const previewDesc =
+    form.ogDescription?.trim() ||
+    "Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.";
+
   return (
     <form onSubmit={handleSave} className="space-y-5">
       <div>
@@ -49,15 +101,143 @@ export function AdminSettingsClient({
           Cấu hình Hệ thống & Vận hành
         </h1>
         <p className="text-xs text-slate-500">
-          Quản lý thông tin Zalo Admin tiếp nhận đăng ký, tài khoản ngân hàng nhận cọc và chính sách sỉ
+          Quản lý ảnh thumbnail khi gửi link (Zalo / Facebook), thông tin Zalo Admin và chính sách sỉ
         </p>
+      </div>
+
+      {/* Link Share Thumbnail (Open Graph) */}
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-xs">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Share2 className="h-4 w-4 text-teal-700" />
+            Thumbnail &amp; Xem trước Link chia sẻ (Zalo / Facebook / Telegram)
+          </div>
+          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[10px] font-bold text-teal-800">
+            Tỉ lệ khuyên dùng 1200×630px
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Left: Form controls */}
+          <div className="space-y-3 lg:col-span-7">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Ảnh Thumbnail link chia sẻ (og:image)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleUploadOgImage}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingOg}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingOg ? "Đang tải ảnh lên..." : "Tải ảnh lên (R2)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({ ...form, ogImageUrl: "/brand-logo.png" })
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Dùng logo mặc định
+                </button>
+              </div>
+              <input
+                type="text"
+                value={form.ogImageUrl || ""}
+                onChange={(e) =>
+                  setForm({ ...form, ogImageUrl: e.target.value })
+                }
+                placeholder="https://... hoặc /brand-logo.png"
+                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[11px] text-slate-700"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Hỗ trợ JPG, PNG, WebP (tối đa 5MB). Sau khi đổi ảnh và lưu, Zalo/Facebook có thể mất vài phút hoặc cần dán link mới để cập nhật cache.
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Tiêu đề hiển thị khi gửi link (og:title)
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={form.ogTitle || ""}
+                onChange={(e) => setForm({ ...form, ogTitle: e.target.value })}
+                placeholder="PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">
+                Mô tả ngắn khi gửi link (og:description)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={360}
+                value={form.ogDescription || ""}
+                onChange={(e) =>
+                  setForm({ ...form, ogDescription: e.target.value })
+                }
+                placeholder="Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+          </div>
+
+          {/* Right: Live Preview Card */}
+          <div className="lg:col-span-5">
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+              <ImageIcon className="h-3.5 w-3.5" />
+              Xem trước khi gửi qua Zalo / Messenger
+            </div>
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 text-white shadow-sm">
+              <div className="relative aspect-[1.91/1] w-full overflow-hidden bg-slate-800">
+                {previewImg ? (
+                  <img
+                    src={previewImg}
+                    alt="Xem trước thumbnail link"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-slate-500">
+                    Chưa có ảnh thumbnail
+                  </div>
+                )}
+              </div>
+              <div className="space-y-1 p-3">
+                <div className="line-clamp-1 text-xs font-bold text-white">
+                  {previewTitle}
+                </div>
+                <div className="line-clamp-2 text-[11px] leading-snug text-slate-300">
+                  {previewDesc}
+                </div>
+                <div className="pt-0.5 text-[10px] font-medium text-sky-300">
+                  pettravel-wholesale-psi.vercel.app
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Zalo Config */}
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-xs">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
           <MessageCircle className="h-4 w-4 text-sky-600" />
-          Thông tin Zalo Admin & Đăng ký đại lý
+          Thông tin Zalo Admin &amp; Đăng ký đại lý
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
@@ -154,7 +334,7 @@ export function AdminSettingsClient({
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-xs">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5 text-sm font-bold text-slate-900">
           <Shield className="h-4 w-4 text-teal-700" />
-          Chính sách bán sỉ & Hỗ trợ
+          Chính sách bán sỉ &amp; Hỗ trợ
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>

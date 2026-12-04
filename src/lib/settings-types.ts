@@ -11,6 +11,9 @@ export interface WholesaleSettings {
   firstOrderDepositAmount: number;
   freeshipThreshold: number;
   supportHotline: string;
+  ogTitle: string;
+  ogDescription: string;
+  ogImageUrl: string;
 }
 
 export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
@@ -24,4 +27,8 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   firstOrderDepositAmount: 300000,
   freeshipThreshold: 5000000,
   supportHotline: ADMIN_ZALO_PHONE,
+  ogTitle: "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng",
+  ogDescription:
+    "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng. Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
+  ogImageUrl: "/brand-logo.png",
 };
