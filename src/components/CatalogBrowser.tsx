@@ -1132,8 +1132,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                   </div>
                 </div>
               ) : (
-                /* ================= DESKTOP GRID VIEW (>= md) ================= */
-                <div className="hidden grid-cols-2 gap-4 md:grid xl:grid-cols-3">
+                /* ================= DESKTOP COMPACT 5-COLUMN GRID VIEW (>= md) ================= */
+                <div className="hidden grid-cols-3 gap-2.5 md:grid lg:grid-cols-5">
                   {visibleProducts.map((product) => {
                     const activeVar = getActiveVariant(product);
                     const { sizes, colors } = getProductOptions(product);
@@ -1143,30 +1143,30 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                     return (
                       <article
                         key={product.id}
-                        className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-shadow hover:shadow-md"
+                        className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs transition-all hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"
                       >
                         <button
                           type="button"
                           onClick={() => setQuickViewProduct(product)}
-                          className="relative aspect-[4/3] w-full overflow-hidden border-b border-slate-100 bg-slate-50"
+                          className="relative aspect-square w-full overflow-hidden border-b border-slate-100 bg-slate-50"
                         >
                           <img
                             src={activeVar.imageUrl || product.imageUrl}
                             alt={`${product.name} - ${activeVar.variantName}`}
                             loading="lazy"
                             decoding="async"
-                            className="h-full w-full object-contain p-2 transition-transform duration-200 hover:scale-105"
+                            className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
                           />
-                          <span className="absolute left-2.5 top-2.5 rounded-md bg-slate-900/80 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                          <span className="absolute left-1.5 top-1.5 rounded bg-slate-900/80 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
                             {product.code}
                           </span>
                           {(cartQtyByVariant.get(activeVar.id) || 0) > 0 && (
-                            <span className="absolute left-2.5 bottom-2 rounded-md bg-teal-600/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                              Trong giỏ: {cartQtyByVariant.get(activeVar.id)}
+                            <span className="absolute bottom-1.5 left-1.5 rounded bg-teal-600/95 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-xs">
+                              Giỏ: {cartQtyByVariant.get(activeVar.id)}
                             </span>
                           )}
                           <span
-                            className={`absolute right-2.5 top-2.5 rounded-full px-2 py-0.5 text-[10px] font-bold shadow-xs ${
+                            className={`absolute right-1.5 top-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold shadow-xs ${
                               outOfStock
                                 ? "bg-rose-600 text-white"
                                 : activeVar.stockQty < 10
@@ -1175,44 +1175,33 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                             }`}
                           >
                             {outOfStock
-                              ? "Tạm hết"
-                              : `Kho: ${activeVar.stockQty}`}
+                              ? "Hết"
+                              : `Kho ${activeVar.stockQty}`}
                           </span>
-                          {product.images.length > 1 && (
-                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-700 shadow-xs">
-                              <Images className="h-3 w-3 text-teal-700" />
-                              {product.images.length} ảnh
-                            </span>
-                          )}
                         </button>
 
-                        <div className="flex flex-1 flex-col p-4">
-                          <div className="text-[11px] font-semibold text-teal-700">
+                        <div className="flex flex-1 flex-col p-2.5">
+                          <div className="truncate text-[10px] font-semibold text-teal-700">
                             {product.category.name}
                           </div>
                           <button
                             type="button"
                             onClick={() => setQuickViewProduct(product)}
-                            className="mt-0.5 line-clamp-2 text-left text-sm font-bold text-slate-900 hover:text-teal-700"
+                            className="mt-0.5 line-clamp-2 text-left text-xs font-bold leading-snug text-slate-900 hover:text-teal-700"
                           >
                             {product.name}
                           </button>
-                          {activeVar.dimensions && (
-                            <div className="mt-1 truncate text-[11px] text-slate-600">
-                              KT: {activeVar.dimensions}
-                            </div>
-                          )}
 
                           {sizes.length > 1 && (
-                            <div className="mt-2 flex flex-wrap gap-1">
-                              {sizes.map((sz) => (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {sizes.slice(0, 4).map((sz) => (
                                 <button
                                   key={sz}
                                   type="button"
                                   onClick={() =>
                                     setProductSelection(product, sz, undefined)
                                   }
-                                  className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                                     (activeVar.size || activeVar.variantName) ===
                                     sz
                                       ? "border-teal-700 bg-teal-50 text-teal-800"
@@ -1222,12 +1211,21 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                   {sz}
                                 </button>
                               ))}
+                              {sizes.length > 4 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setQuickViewProduct(product)}
+                                  className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 hover:text-teal-700"
+                                >
+                                  +{sizes.length - 4}
+                                </button>
+                              )}
                             </div>
                           )}
 
                           {colors.length > 1 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {colors.map((cl) => {
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {colors.slice(0, 4).map((cl) => {
                                 const match = product.variants.find(
                                   (v) =>
                                     (v.size || v.variantName) ===
@@ -1247,7 +1245,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                         cl
                                       )
                                     }
-                                    className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                                    className={`rounded border px-1.5 py-0.5 text-[9px] font-medium ${
                                       (activeVar.color || "Mặc định") === cl
                                         ? "border-slate-900 bg-slate-900 text-white"
                                         : colorOut
@@ -1259,53 +1257,45 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                   </button>
                                 );
                               })}
+                              {colors.length > 4 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setQuickViewProduct(product)}
+                                  className="rounded border border-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 hover:text-teal-700"
+                                >
+                                  +{colors.length - 4}
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
 
-                        <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-3">
-                          <div>
+                        <div className="mt-auto flex items-center justify-between gap-1.5 border-t border-slate-100 bg-slate-50/70 px-2.5 py-2">
+                          <div className="min-w-0">
                             {initialData.isAuthenticated &&
                             activeVar.wholesalePrice !== null ? (
-                              <div>
-                                <div className="text-sm font-bold tabular-nums text-teal-700">
-                                  {formatVnd(activeVar.wholesalePrice)}
-                                  <span className="text-[10px] font-normal text-slate-500">
-                                    /{activeVar.packUnit}
-                                  </span>
-                                </div>
-                                {activeVar.tierPrices.length > 0 && (
-                                  <div className="mt-0.5 flex flex-wrap gap-1">
-                                    {activeVar.tierPrices.slice(0, 2).map((t) => (
-                                      <span
-                                        key={t.minQty}
-                                        className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-emerald-800"
-                                      >
-                                        {t.minQty}+: {Math.round(t.price / 1000)}k
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
+                              <div className="truncate text-xs font-bold tabular-nums text-teal-700">
+                                {formatVnd(activeVar.wholesalePrice)}
                               </div>
                             ) : (
                               <Link
                                 href="/login"
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:underline"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-800 hover:underline"
                               >
-                                <Lock className="h-3.5 w-3.5" /> Xem giá sỉ
+                                <Lock className="h-3 w-3" /> Giá sỉ
                               </Link>
                             )}
                           </div>
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-1">
                             {product.variants.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => setQuickViewProduct(product)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-teal-600 hover:text-teal-700"
+                                title="Đặt đủ màu / size"
                               >
                                 <Layers className="h-3.5 w-3.5" />
-                                Bảng kho
                               </button>
                             )}
                             {initialData.isAuthenticated && (
@@ -1319,19 +1309,17 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     activeVar.moq
                                   )
                                 }
-                                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:bg-slate-300 ${
+                                className={`inline-flex h-7 items-center gap-0.5 rounded-lg px-2 text-[11px] font-bold text-white disabled:bg-slate-300 ${
                                   isJustAdded
                                     ? "bg-emerald-600"
                                     : "bg-teal-700 hover:bg-teal-800"
                                 }`}
                               >
                                 {isJustAdded ? (
-                                  <>
-                                    <Check className="h-3.5 w-3.5" /> Đã thêm
-                                  </>
+                                  <Check className="h-3.5 w-3.5" />
                                 ) : (
                                   <>
-                                    <Plus className="h-3.5 w-3.5" /> +
+                                    <Plus className="h-3 w-3" />
                                     {activeVar.moq}
                                   </>
                                 )}
