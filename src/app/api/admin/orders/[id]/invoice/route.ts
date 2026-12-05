@@ -129,17 +129,19 @@ export async function POST(
       include: { items: true },
     });
 
-    await prisma.notification.create({
-      data: {
-        userId: order.userId,
-        title: `Hóa đơn điện tử đơn ${order.orderCode} đã sẵn sàng`,
-        message: invoiceNumber
-          ? `Hóa đơn số ${invoiceNumber} đã được tải lên. Bạn có thể xem và tải file PDF ngay trong chi tiết đơn hàng.`
-          : `Hóa đơn điện tử (PDF) đã được gắn vào đơn hàng ${order.orderCode}.`,
-        type: "INVOICE",
-        linkUrl: `/orders/${order.id}`,
-      },
-    });
+    if (order.userId) {
+      await prisma.notification.create({
+        data: {
+          userId: order.userId,
+          title: `Hóa đơn điện tử đơn ${order.orderCode} đã sẵn sàng`,
+          message: invoiceNumber
+            ? `Hóa đơn số ${invoiceNumber} đã được tải lên. Bạn có thể xem và tải file PDF ngay trong chi tiết đơn hàng.`
+            : `Hóa đơn điện tử (PDF) đã được gắn vào đơn hàng ${order.orderCode}.`,
+          type: "INVOICE",
+          linkUrl: `/orders/${order.id}`,
+        },
+      });
+    }
 
     await recordAuditLog({
       actorUserId: admin.id,

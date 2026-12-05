@@ -396,7 +396,7 @@ export async function PATCH(
       });
     }
 
-    if (eventsToAdd.length > 0) {
+    if (eventsToAdd.length > 0 && existing.userId) {
       await prisma.notification.create({
         data: {
           userId: existing.userId,

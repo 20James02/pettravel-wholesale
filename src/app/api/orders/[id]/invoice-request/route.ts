@@ -85,26 +85,26 @@ export async function POST(
 
     const merged = {
       businessType:
-        parsed.data.businessType || order.user.businessType || "HOUSEHOLD",
+        parsed.data.businessType || order.user?.businessType || "HOUSEHOLD",
       businessName:
         (parsed.data.businessName !== undefined
           ? parsed.data.businessName
-          : order.user.businessName
+          : order.user?.businessName
         )?.trim() || "",
       taxCode:
         (parsed.data.taxCode !== undefined
           ? parsed.data.taxCode
-          : order.user.taxCode
+          : order.user?.taxCode
         )?.trim() || "",
       taxAddress:
         (parsed.data.taxAddress !== undefined
           ? parsed.data.taxAddress
-          : order.user.taxAddress
+          : order.user?.taxAddress
         )?.trim() || "",
       invoiceEmail:
         (parsed.data.invoiceEmail !== undefined
           ? parsed.data.invoiceEmail
-          : order.user.invoiceEmail || order.user.email || ""
+          : order.user?.invoiceEmail || order.user?.email || ""
         )?.trim() || "",
     };
 
@@ -137,17 +137,19 @@ export async function POST(
     };
 
     const [, updatedOrder, admins] = await Promise.all([
-      // Save back to user profile for future orders
-      prisma.user.update({
-        where: { id: order.userId },
-        data: {
-          businessType: merged.businessType,
-          businessName: merged.businessName,
-          taxCode: merged.taxCode,
-          taxAddress: merged.taxAddress,
-          invoiceEmail: merged.invoiceEmail,
-        },
-      }),
+      // Save back to user profile for future orders (if order is linked to a user)
+      order.userId
+        ? prisma.user.update({
+            where: { id: order.userId },
+            data: {
+              businessType: merged.businessType,
+              businessName: merged.businessName,
+              taxCode: merged.taxCode,
+              taxAddress: merged.taxAddress,
+              invoiceEmail: merged.invoiceEmail,
+            },
+          })
+        : Promise.resolve(null),
       prisma.order.update({
         where: { id: order.id },
         data: {

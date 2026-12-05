@@ -136,63 +136,93 @@ export async function POST(request: Request) {
 
     const passwordHash = await hashPassword(rawTempPassword);
 
-    const created = await prisma.user.create({
-      data: {
-        phone: normalizedPhone,
-        zaloPhone: parsed.data.zaloPhone
-          ? normalizePhone(parsed.data.zaloPhone)
-          : normalizedPhone,
-        email: emailValue,
-        passwordHash,
-        fullName: parsed.data.fullName,
-        shopName: parsed.data.shopName,
-        address: parsed.data.address,
-        businessType: parsed.data.businessType,
-        businessName: parsed.data.businessName,
-        taxCode: parsed.data.taxCode,
-        taxAddress: parsed.data.taxAddress,
-        invoiceEmail: parsed.data.invoiceEmail || emailValue || "",
-        role: "CUSTOMER",
-        status: "ACTIVE",
-        isActive: true,
-        mustChangePassword: parsed.data.mustChangePassword,
-      },
-      select: {
-        id: true,
-        email: true,
-        phone: true,
-        zaloPhone: true,
-        fullName: true,
-        shopName: true,
-        address: true,
-        businessType: true,
-        businessName: true,
-        taxCode: true,
-        taxAddress: true,
-        invoiceEmail: true,
-        status: true,
-        isActive: true,
-        mustChangePassword: true,
-        createdAt: true,
-      },
+    const { created, linkedOrdersCount } = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          phone: normalizedPhone,
+          zaloPhone: parsed.data.zaloPhone
+            ? normalizePhone(parsed.data.zaloPhone)
+            : normalizedPhone,
+          email: emailValue,
+          passwordHash,
+          fullName: parsed.data.fullName,
+          shopName: parsed.data.shopName,
+          address: parsed.data.address,
+          businessType: parsed.data.businessType,
+          businessName: parsed.data.businessName,
+          taxCode: parsed.data.taxCode,
+          taxAddress: parsed.data.taxAddress,
+          invoiceEmail: parsed.data.invoiceEmail || emailValue || "",
+          role: "CUSTOMER",
+          status: "ACTIVE",
+          isActive: true,
+          mustChangePassword: parsed.data.mustChangePassword,
+        },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          zaloPhone: true,
+          fullName: true,
+          shopName: true,
+          address: true,
+          businessType: true,
+          businessName: true,
+          taxCode: true,
+          taxAddress: true,
+          invoiceEmail: true,
+          status: true,
+          isActive: true,
+          mustChangePassword: true,
+          createdAt: true,
+        },
+      });
+
+      // Automatically link any prior Admin-created orders assigned to this phone number
+      const linked = await tx.order.updateMany({
+        where: {
+          userId: null,
+          assignedPhone: normalizedPhone,
+        },
+        data: {
+          userId: user.id,
+        },
+      });
+
+      return { created: user, linkedOrdersCount: linked.count };
     });
 
-    await recordAuditLog({
-      actorUserId: admin.id,
-      targetUserId: created.id,
-      action: "ADMIN_CREATED_ACCOUNT",
-      ipAddress,
-      userAgent,
-      metadata: {
-        phone: normalizedPhone,
-        shopName: created.shopName,
-        mustChangePassword: created.mustChangePassword,
-      },
-    });
+    await Promise.all([
+      recordAuditLog({
+        actorUserId: admin.id,
+        targetUserId: created.id,
+        action: "ADMIN_CREATED_ACCOUNT",
+        ipAddress,
+        userAgent,
+        metadata: {
+          phone: normalizedPhone,
+          shopName: created.shopName,
+          mustChangePassword: created.mustChangePassword,
+          linkedOrdersCount,
+        },
+      }),
+      linkedOrdersCount > 0
+        ? prisma.notification.create({
+            data: {
+              userId: created.id,
+              title: `Đã tự động liên kết ${linkedOrdersCount} đơn hàng trước đó`,
+              message: `Hệ thống đã tự động gắn ${linkedOrdersCount} đơn hàng sỉ trước đây theo SĐT ${normalizedPhone} vào tài khoản của bạn.`,
+              type: "ORDER",
+              linkUrl: "/orders",
+            },
+          })
+        : Promise.resolve(null),
+    ]);
 
     return NextResponse.json(
       {
         customer: created,
+        linkedOrdersCount,
         tempPassword: rawTempPassword,
       },
       { status: 201 }

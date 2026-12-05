@@ -16,6 +16,7 @@ import {
   Check,
   AlertTriangle,
   X,
+  Plus,
 } from "lucide-react";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import {
@@ -44,6 +45,8 @@ export interface AdminOrderListRow {
   depositAmount: number;
   createdAt: string;
   shopName: string;
+  isUnlinkedPhone?: boolean;
+  assignedPhone?: string;
   itemCount: number;
 }
 
@@ -225,13 +228,22 @@ export function AdminOrdersClient({
             Liên hệ Zalo xác nhận cọc, hình thức vận chuyển, tổng tiền & in phiếu soạn/giao hàng
           </p>
         </div>
-        <a
-          href="/api/admin/reports/export?days=90"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
-        >
-          <Download className="h-3.5 w-3.5 text-teal-700" />
-          Xuất CSV
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/orders/new"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Tạo đơn cho khách
+          </Link>
+          <a
+            href="/api/admin/reports/export?days=90"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+          >
+            <Download className="h-3.5 w-3.5 text-teal-700" />
+            Xuất CSV
+          </a>
+        </div>
       </div>
 
       {/* 1-Click Triage Pill Tabs */}

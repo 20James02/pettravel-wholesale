@@ -41,7 +41,9 @@ export default async function AdminOrdersPage({
         totalAmount: o.totalAmount,
         depositAmount: o.depositAmount,
         createdAt: o.createdAt.toISOString(),
-        shopName: o.user.shopName,
+        shopName: o.user?.shopName || `${o.shippingName} (SĐT chưa có TK)`,
+        isUnlinkedPhone: !o.userId,
+        assignedPhone: o.assignedPhone || o.shippingPhone,
         itemCount: o._count.items,
       }))}
     />

@@ -43,6 +43,9 @@ export default async function AdminDashboardPage() {
         paymentStatus: true,
         createdAt: true,
         userId: true,
+        assignedPhone: true,
+        shippingPhone: true,
+        shippingName: true,
         user: { select: { shopName: true, phone: true } },
       },
     }),
@@ -119,15 +122,16 @@ export default async function AdminDashboardPage() {
     { shopName: string; phone: string; spent: number; orders: number }
   >();
   for (const o of orders30d) {
-    const existing = dealerMap.get(o.userId) || {
-      shopName: o.user.shopName,
-      phone: o.user.phone,
+    const key = o.userId || `phone:${o.assignedPhone || o.shippingPhone}`;
+    const existing = dealerMap.get(key) || {
+      shopName: o.user?.shopName || `${o.shippingName} (Chưa có TK)`,
+      phone: o.user?.phone || o.assignedPhone || o.shippingPhone,
       spent: 0,
       orders: 0,
     };
     existing.spent += o.totalAmount;
     existing.orders += 1;
-    dealerMap.set(o.userId, existing);
+    dealerMap.set(key, existing);
   }
   const topDealers = [...dealerMap.values()]
     .sort((a, b) => b.spent - a.spent)
@@ -398,7 +402,9 @@ export default async function AdminDashboardPage() {
                     {o.orderCode}
                   </Link>
                   <span className="mx-1.5 text-slate-300">·</span>
-                  <span className="font-semibold text-slate-800">{o.user.shopName}</span>
+                  <span className="font-semibold text-slate-800">
+                    {o.user?.shopName || `${o.shippingName} (Chưa có TK)`}
+                  </span>
                   <span className="ml-2 text-[11px] text-slate-400">
                     {formatDateTimeVN(o.createdAt)}
                   </span>

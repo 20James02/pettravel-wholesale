@@ -133,10 +133,15 @@ export function AdminCustomersClient({
       loyaltyTier: "AUTO",
       allowBelowMinOrder: false,
       lastLoginAt: null,
-      orderCount: 0,
+      orderCount: Number(data.linkedOrdersCount || 0),
       totalSpent: 0,
     };
     setCustomers((prev) => [added, ...prev]);
+    if (Number(data.linkedOrdersCount || 0) > 0) {
+      setMsg(
+        `Đã tạo tài khoản ${added.shopName} và tự động gắn ${data.linkedOrdersCount} đơn hàng cũ theo SĐT ${added.phone}!`
+      );
+    }
     setCreatedCreds({
       shopName: added.shopName,
       phone: added.phone,

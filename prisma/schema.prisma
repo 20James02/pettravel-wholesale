@@ -251,8 +251,9 @@ model ProductVariant {
 model Order {
   id               String      @id @default(cuid())
   orderCode        String      @unique
-  userId           String
-  user             User        @relation(fields: [userId], references: [id])
+  userId           String?
+  user             User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignedPhone    String      @default("") // Normalized phone (0xxxxxxxxx) for auto-linking when account is created later
   status           String      @default("PENDING") // PENDING | CONFIRMED | PACKING | SHIPPED | COMPLETED | CANCELLED
   paymentMethod    String      @default("DEPOSIT_300K") // DEPOSIT_300K | BANK_TRANSFER | COD
   paymentStatus    String      @default("UNPAID") // UNPAID | AWAITING_CONFIRMATION | DEPOSIT_PAID | PAID
@@ -303,6 +304,7 @@ model Order {
   updatedAt               DateTime    @updatedAt
 
   @@index([userId])
+  @@index([assignedPhone])
   @@index([createdAt])
   @@index([invoiceStatus])
 }

@@ -40,8 +40,13 @@ export default async function AdminInvoicesPage() {
       initialRows={orders.map((o) => ({
         id: o.id,
         orderCode: o.orderCode,
-        shopName: o.user.shopName,
-        customerPhone: o.zaloPhone || o.shippingPhone || o.user.zaloPhone || o.user.phone,
+        shopName: o.user?.shopName || `${o.shippingName} (Chưa có TK)`,
+        customerPhone:
+          o.zaloPhone ||
+          o.shippingPhone ||
+          o.user?.zaloPhone ||
+          o.user?.phone ||
+          o.assignedPhone,
         subtotal: o.subtotal,
         discountAmount: o.discountAmount,
         shippingFee: o.shippingFee,

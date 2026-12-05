@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
     [
       o.orderCode,
       o.createdAt.toISOString(),
-      o.user.shopName,
+      o.user?.shopName || `${o.shippingName} (Chưa có TK)`,
       o.shippingPhone,
       o.status,
       o.paymentStatus,
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
       o.codAmount,
       o.invoiceStatus,
       o.invoiceNumber,
-      o.invoiceTaxCode || o.user.taxCode || "",
+      o.invoiceTaxCode || o.user?.taxCode || "",
     ]
       .map(escapeCsvCell)
       .join(",")

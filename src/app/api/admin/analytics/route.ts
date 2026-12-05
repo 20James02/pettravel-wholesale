@@ -613,6 +613,7 @@ export async function GET(request: Request) {
     // 7. Abandoned Intent Radar (72h) — only exclude if user placed an order AFTER their latest intent event
     const lastOrder72hByUser = new Map<string, Date>();
     for (const o of recent72hOrders) {
+      if (!o.userId) continue;
       const prev = lastOrder72hByUser.get(o.userId);
       if (!prev || o.createdAt > prev) {
         lastOrder72hByUser.set(o.userId, o.createdAt);
@@ -682,7 +683,7 @@ export async function GET(request: Request) {
       { spend: number; count: number; lastOrderAt: Date; firstOrderAt: Date }
     >();
     for (const row of completedOrdersAll) {
-      if (!row._max.createdAt || !row._min.createdAt) continue;
+      if (!row.userId || !row._max.createdAt || !row._min.createdAt) continue;
       userCompletedMap.set(row.userId, {
         spend: row._sum.totalAmount || 0,
         count: row._count._all,
@@ -759,7 +760,7 @@ export async function GET(request: Request) {
     let newCustomerRevenue = 0;
     for (const ord of currentOrders) {
       if (ord.status === "CANCELLED") continue;
-      const stat = userCompletedMap.get(ord.userId);
+      const stat = ord.userId ? userCompletedMap.get(ord.userId) : undefined;
       if (stat && stat.firstOrderAt < start) {
         returningRevenue += ord.totalAmount;
       } else {

@@ -121,17 +121,19 @@ export async function POST(
       include: { items: true },
     });
 
-    await prisma.notification.create({
-      data: {
-        userId: order.userId,
-        title: `Kiểm tra Bản nháp HĐĐT đơn ${order.orderCode}`,
-        message:
-          draftNote ||
-          `Admin đã gửi bản nháp Hóa đơn điện tử cho đơn ${order.orderCode}. Vui lòng kiểm tra và xác nhận để tiến hành xuất hóa đơn chính thức.`,
-        type: "INVOICE",
-        linkUrl: `/orders/${order.id}`,
-      },
-    });
+    if (order.userId) {
+      await prisma.notification.create({
+        data: {
+          userId: order.userId,
+          title: `Kiểm tra Bản nháp HĐĐT đơn ${order.orderCode}`,
+          message:
+            draftNote ||
+            `Admin đã gửi bản nháp Hóa đơn điện tử cho đơn ${order.orderCode}. Vui lòng kiểm tra và xác nhận để tiến hành xuất hóa đơn chính thức.`,
+          type: "INVOICE",
+          linkUrl: `/orders/${order.id}`,
+        },
+      });
+    }
 
     await recordAuditLog({
       actorUserId: admin.id,
