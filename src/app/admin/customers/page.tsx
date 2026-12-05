@@ -38,6 +38,7 @@ export default async function AdminCustomersPage() {
         invoiceEmail: c.invoiceEmail,
         internalNote: c.internalNote,
         loyaltyTier: c.loyaltyTier || "AUTO",
+        allowBelowMinOrder: Boolean(c.allowBelowMinOrder),
         status: c.status,
         mustChangePassword: c.mustChangePassword,
         lastLoginAt: c.lastLoginAt?.toISOString() || null,

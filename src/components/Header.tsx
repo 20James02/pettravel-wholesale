@@ -123,6 +123,7 @@ export function Header({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    useCartStore.getState().clearCart();
     router.refresh();
     router.push("/");
   };

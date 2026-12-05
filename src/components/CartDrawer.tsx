@@ -21,7 +21,13 @@ import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
-export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
+export function CartDrawer({
+  isAuthenticated,
+  allowBelowMinOrder = false,
+}: {
+  isAuthenticated: boolean;
+  allowBelowMinOrder?: boolean;
+}) {
   const { dict } = useI18n();
   const settings = useSettings();
   const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
@@ -51,6 +57,17 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
 
   const baseSummary = computeCartSummary(items);
   const dynamicFreeship = Math.max(1, settings.freeshipThreshold || 5_000_000);
+  const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
+  const isBelowMinOrder =
+    isAuthenticated &&
+    !allowBelowMinOrder &&
+    minOrderAmount > 0 &&
+    baseSummary.subtotal < minOrderAmount;
+  const remainingForMinOrder = Math.max(0, minOrderAmount - baseSummary.subtotal);
+  const minOrderProgressPct =
+    minOrderAmount > 0
+      ? Math.min(100, Math.round((baseSummary.subtotal / minOrderAmount) * 100))
+      : 100;
   const summary = {
     ...baseSummary,
     freeshipThreshold: dynamicFreeship,
@@ -265,20 +282,28 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
                       </div>
 
                       <div className="text-right">
-                        <div className="text-xs font-bold tabular-nums text-slate-900">
-                          {formatVnd(lineTotal)}
-                        </div>
-                        <div className="text-[11px] tabular-nums text-slate-500">
-                          {isDiscounted ? (
-                            <span className="font-medium text-emerald-700">
-                              {formatVnd(effectivePrice)}/{item.packUnit} (bậc sỉ)
-                            </span>
-                          ) : (
-                            <span>
-                              {formatVnd(effectivePrice)}/{item.packUnit}
-                            </span>
-                          )}
-                        </div>
+                        {isAuthenticated ? (
+                          <>
+                            <div className="text-xs font-bold tabular-nums text-slate-900">
+                              {formatVnd(lineTotal)}
+                            </div>
+                            <div className="text-[11px] tabular-nums text-slate-500">
+                              {isDiscounted ? (
+                                <span className="font-medium text-emerald-700">
+                                  {formatVnd(effectivePrice)}/{item.packUnit} (bậc sỉ)
+                                </span>
+                              ) : (
+                                <span>
+                                  {formatVnd(effectivePrice)}/{item.packUnit}
+                                </span>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            Đăng nhập xem giá
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -314,7 +339,7 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
         {/* Footer */}
         {items.length > 0 && (
           <div className="border-t border-slate-200 bg-slate-50 p-5">
-            {summary.totalSavings > 0 && (
+            {isAuthenticated && summary.totalSavings > 0 && (
               <div className="mb-2 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
                 <span className="flex items-center gap-1 font-medium">
                   <Sparkles className="h-3.5 w-3.5" />
@@ -325,37 +350,71 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
                 </span>
               </div>
             )}
-            <div className="space-y-1 text-xs text-slate-600">
-              <div className="flex justify-between">
-                <span>{dict.cart.subtotal} ({summary.totalUnits})</span>
-                <span className="font-semibold tabular-nums text-slate-900">
-                  {formatVnd(summary.subtotal)}
-                </span>
+            {isAuthenticated ? (
+              <div className="space-y-1 text-xs text-slate-600">
+                <div className="flex justify-between">
+                  <span>{dict.cart.subtotal} ({summary.totalUnits})</span>
+                  <span className="font-semibold tabular-nums text-slate-900">
+                    {formatVnd(summary.subtotal)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{dict.cart.shipping}</span>
+                  <span className="font-medium text-teal-700">
+                    {dict.cart.shippingByZalo}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
+                  <span>{dict.cart.estimatedTotal}</span>
+                  <span className="tabular-nums text-teal-700">
+                    {formatVnd(summary.subtotal)}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span>{dict.cart.shipping}</span>
-                <span className="font-medium text-teal-700">
-                  {dict.cart.shippingByZalo}
-                </span>
+            ) : (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                Vui lòng đăng nhập tài khoản đại lý để xem giá sỉ và đặt đơn.
               </div>
-              <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                <span>{dict.cart.estimatedTotal}</span>
-                <span className="tabular-nums text-teal-700">
-                  {formatVnd(summary.subtotal)}
-                </span>
+            )}
+
+            {isBelowMinOrder && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <div className="flex items-center justify-between font-bold">
+                  <span>Đơn tối thiểu {formatVnd(minOrderAmount)}</span>
+                  <span className="tabular-nums">{minOrderProgressPct}%</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-amber-200/70">
+                  <div
+                    className="h-full rounded-full bg-amber-600 transition-all"
+                    style={{ width: `${minOrderProgressPct}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px]">
+                  Cần chọn thêm <strong>{formatVnd(remainingForMinOrder)}</strong> để bấm xác nhận đơn hàng.
+                </p>
               </div>
-            </div>
+            )}
 
             {isAuthenticated ? (
               <div className="mt-4 space-y-2">
-                <Link
-                  href="/checkout"
-                  onClick={closeCart}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
-                >
-                  {dict.cart.checkoutCta}
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                {isBelowMinOrder ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-300 px-4 py-3 text-xs font-bold text-slate-600"
+                  >
+                    Cần thêm {formatVnd(remainingForMinOrder)} (tối thiểu {formatVnd(minOrderAmount)})
+                  </button>
+                ) : (
+                  <Link
+                    href="/checkout"
+                    onClick={closeCart}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
+                  >
+                    {dict.cart.checkoutCta}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={handleCopyZaloQuote}

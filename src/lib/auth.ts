@@ -33,6 +33,7 @@ export interface SessionUser {
   role: UserRole;
   status: "ACTIVE" | "SUSPENDED";
   mustChangePassword: boolean;
+  allowBelowMinOrder: boolean;
 }
 
 /**
@@ -162,6 +163,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
           status: true,
           isActive: true,
           mustChangePassword: true,
+          allowBelowMinOrder: true,
         },
       },
     },
@@ -218,6 +220,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     role: normalizeRole(user.role),
     status: "ACTIVE",
     mustChangePassword: Boolean(user.mustChangePassword),
+    allowBelowMinOrder: Boolean(user.allowBelowMinOrder),
   };
 }
 

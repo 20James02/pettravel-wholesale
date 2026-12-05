@@ -34,6 +34,7 @@ export interface AdminDealerRow {
   invoiceEmail: string;
   internalNote: string;
   loyaltyTier: string;
+  allowBelowMinOrder: boolean;
   status: string;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
@@ -123,6 +124,7 @@ export function AdminCustomersClient({
       zaloPhone: data.customer.zaloPhone || data.customer.phone,
       internalNote: "",
       loyaltyTier: "AUTO",
+      allowBelowMinOrder: false,
       lastLoginAt: null,
       orderCount: 0,
       totalSpent: 0,
@@ -481,6 +483,11 @@ export function AdminCustomersClient({
                         Chưa đổi MK lần đầu
                       </span>
                     )}
+                    {c.allowBelowMinOrder && (
+                      <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                        Được đặt &lt; 2tr
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 text-slate-600">
                     {c.fullName} ·{" "}
@@ -515,6 +522,42 @@ export function AdminCustomersClient({
                     <MessageCircle className="h-3.5 w-3.5" />
                     Zalo
                   </a>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const nextVal = !c.allowBelowMinOrder;
+                      const res = await fetch(`/api/admin/customers/${c.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "UPDATE_INFO",
+                          allowBelowMinOrder: nextVal,
+                        }),
+                      });
+                      if (res.ok) {
+                        setCustomers((prev) =>
+                          prev.map((x) =>
+                            x.id === c.id
+                              ? { ...x, allowBelowMinOrder: nextVal }
+                              : x
+                          )
+                        );
+                        setMsg(
+                          nextVal
+                            ? `Đã cho phép ${c.shopName} lên đơn dưới 2 triệu.`
+                            : `Đã áp dụng lại mức đơn tối thiểu 2 triệu cho ${c.shopName}.`
+                        );
+                      }
+                    }}
+                    title="Tùy chọn dựa vào lịch sử đặt hàng: cho phép đại lý lên đơn dưới mức tối thiểu 2 triệu"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition ${
+                      c.allowBelowMinOrder
+                        ? "border-teal-600 bg-teal-700 text-white hover:bg-teal-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-teal-600 hover:text-teal-700"
+                    }`}
+                  >
+                    {c.allowBelowMinOrder ? "Đang mở < 2tr" : "Mở đặt < 2tr"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

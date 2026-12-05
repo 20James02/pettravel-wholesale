@@ -31,7 +31,11 @@ export async function GET(request: NextRequest) {
       locale
     );
 
-    return NextResponse.json(data);
+    return NextResponse.json(data, {
+      headers: {
+        "Cache-Control": "private, no-store, max-age=0",
+      },
+    });
   } catch (err) {
     console.error("GET /api/products error:", err);
     return NextResponse.json({ error: "Không thể tải danh sách sản phẩm" }, { status: 500 });

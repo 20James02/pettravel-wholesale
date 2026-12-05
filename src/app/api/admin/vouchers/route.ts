@@ -9,8 +9,8 @@ const createVoucherSchema = z.object({
   code: z.string().trim().min(3).max(40),
   title: z.string().trim().min(2).max(120),
   description: z.string().trim().max(300).optional().default(""),
-  discountType: z.enum(["FIXED", "PERCENT"]).default("FIXED"),
-  discountValue: z.number().int().positive(),
+  discountType: z.enum(["FIXED", "PERCENT", "FREESHIP"]).default("FIXED"),
+  discountValue: z.number().int().min(0).default(0),
   minOrderValue: z.number().int().min(0).optional().default(0),
   maxDiscount: z.number().int().positive().nullable().optional().default(null),
   targetScope: z.enum(["ALL", "TIER", "SPECIFIC_USERS"]).optional().default("ALL"),
@@ -97,6 +97,12 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
+  if (d.discountType !== "FREESHIP" && d.discountValue <= 0) {
+    return NextResponse.json(
+      { error: "Vui lòng nhập mức giảm lớn hơn 0" },
+      { status: 400 }
+    );
+  }
   if (d.discountType === "PERCENT" && d.discountValue > 100) {
     return NextResponse.json(
       { error: "Mức giảm phần trăm không được vượt quá 100%" },
@@ -148,9 +154,9 @@ export async function POST(request: Request) {
       title: d.title,
       description: d.description,
       discountType: d.discountType,
-      discountValue: d.discountValue,
+      discountValue: d.discountType === "FREESHIP" ? 0 : d.discountValue,
       minOrderValue: d.minOrderValue,
-      maxDiscount: d.maxDiscount,
+      maxDiscount: d.discountType === "PERCENT" ? d.maxDiscount : null,
       targetScope: d.targetScope,
       targetTiers: cleanTiers.join(","),
       targetUserIds: cleanUserIds.join(","),
@@ -168,9 +174,11 @@ export async function POST(request: Request) {
     );
     if (recipientIds.length > 0) {
       const discountLabel =
-        d.discountType === "PERCENT"
-          ? `giảm ${d.discountValue}%${d.maxDiscount ? ` (tối đa ${formatVnd(d.maxDiscount)})` : ""}`
-          : `giảm ${formatVnd(d.discountValue)}`;
+        d.discountType === "FREESHIP"
+          ? "miễn phí vận chuyển"
+          : d.discountType === "PERCENT"
+            ? `giảm ${d.discountValue}%${d.maxDiscount ? ` (tối đa ${formatVnd(d.maxDiscount)})` : ""}`
+            : `giảm ${formatVnd(d.discountValue)}`;
       const minOrderLabel =
         d.minOrderValue > 0 ? ` cho đơn từ ${formatVnd(d.minOrderValue)}` : "";
       const scopePrefix =

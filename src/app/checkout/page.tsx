@@ -66,6 +66,8 @@ function CheckoutContent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
+  const [allowBelowMinOrder, setAllowBelowMinOrder] = useState(false);
+  const [userRole, setUserRole] = useState<string>("CUSTOMER");
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -76,6 +78,8 @@ function CheckoutContent() {
           setShippingPhone(data.user.phone || "");
           setZaloPhone(data.user.zaloPhone || data.user.phone || "");
           setShippingAddress(data.user.address || "");
+          setAllowBelowMinOrder(Boolean(data.user.allowBelowMinOrder));
+          setUserRole(data.user.role || "CUSTOMER");
           if (data.user.defaultShippingMethod === "BUS_CARGO") {
             setShippingMethod("BUS_CARGO");
           }
@@ -116,12 +120,16 @@ function CheckoutContent() {
     (v) => v.code.toUpperCase() === voucherCode.trim().toUpperCase()
   );
   let voucherDiscount = 0;
+  let isFreeshipApplied = false;
   let voucherWarning = "";
   if (voucherCode.trim()) {
     if (!matchedVoucher) {
       voucherWarning = "Mã voucher không tồn tại hoặc đã hết hạn";
     } else if (summary.subtotal < matchedVoucher.minOrderValue) {
       voucherWarning = `Cần đơn tối thiểu ${formatVnd(matchedVoucher.minOrderValue)} để áp dụng mã ${matchedVoucher.code}`;
+    } else if (matchedVoucher.discountType === "FREESHIP") {
+      isFreeshipApplied = true;
+      voucherDiscount = 0;
     } else if (matchedVoucher.discountType === "PERCENT") {
       const pct = Math.round(
         (summary.subtotal * matchedVoucher.discountValue) / 100
@@ -137,6 +145,14 @@ function CheckoutContent() {
     }
   }
 
+  const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
+  const isBelowMinOrder =
+    userRole === "CUSTOMER" &&
+    !allowBelowMinOrder &&
+    minOrderAmount > 0 &&
+    summary.subtotal < minOrderAmount;
+  const remainingToMinOrder = Math.max(0, minOrderAmount - summary.subtotal);
+
   const totalAmount = Math.max(0, summary.subtotal - voucherDiscount);
   const { depositAmount, codAmount } = computeDepositAndCod(
     totalAmount,
@@ -147,7 +163,7 @@ function CheckoutContent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) return;
+    if (items.length === 0 || isBelowMinOrder) return;
 
     setSubmitting(true);
     setError("");
@@ -162,7 +178,10 @@ function CheckoutContent() {
           zaloPhone: (zaloPhone || shippingPhone).trim(),
           shippingAddress: shippingAddress.trim(),
           paymentMethod,
-          voucherCode: voucherDiscount > 0 ? voucherCode.trim().toUpperCase() : "",
+          voucherCode:
+            voucherDiscount > 0 || isFreeshipApplied
+              ? voucherCode.trim().toUpperCase()
+              : "",
           note: note.trim(),
           items: items.map((i) => ({
             variantId: i.variantId,
@@ -516,9 +535,15 @@ function CheckoutContent() {
               )}
               <div className="flex justify-between">
                 <span>Phí vận chuyển</span>
-                <span className="font-medium text-teal-700">
-                  Báo theo thực tế qua Zalo
-                </span>
+                {isFreeshipApplied ? (
+                  <span className="font-bold text-emerald-700">
+                    Miễn phí vận chuyển ({voucherCode})
+                  </span>
+                ) : (
+                  <span className="font-medium text-teal-700">
+                    Báo theo thực tế qua Zalo
+                  </span>
+                )}
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900">
                 <span>Tổng tạm tính</span>
@@ -528,9 +553,21 @@ function CheckoutContent() {
               </div>
             </div>
 
+            {isBelowMinOrder && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                <div className="font-bold">
+                  Chưa đạt giá trị đơn tối thiểu {formatVnd(minOrderAmount)}
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed">
+                  Vui lòng chọn thêm{" "}
+                  <strong>{formatVnd(remainingToMinOrder)}</strong> để có thể bấm xác nhận đơn hàng.
+                </p>
+              </div>
+            )}
+
             <p className="rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-[11px] leading-relaxed text-teal-900">
               {settings.zaloName} (Zalo <strong>{settings.zaloPhone}</strong>) sẽ
-              liên hệ trực tiếp qua Zalo của bạn để chốt đơn & thông báo chi tiết.
+              liên hệ trực tiếp qua Zalo của bạn để chốt đơn &amp; thông báo chi tiết.
             </p>
 
             {error && (
@@ -541,11 +578,15 @@ function CheckoutContent() {
 
             <button
               type="submit"
-              disabled={submitting}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+              disabled={submitting || isBelowMinOrder}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {submitting ? dict.cart.placingOrder : dict.cart.placeOrderBtn}
+              {submitting
+                ? dict.cart.placingOrder
+                : isBelowMinOrder
+                  ? `Cần thêm ${formatVnd(remainingToMinOrder)} (Đơn tối thiểu ${formatVnd(minOrderAmount)})`
+                  : dict.cart.placeOrderBtn}
             </button>
           </div>
         </aside>
@@ -565,11 +606,15 @@ function CheckoutContent() {
           <button
             type="submit"
             form="checkout-form"
-            disabled={submitting}
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+            disabled={submitting || isBelowMinOrder}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
           >
             <CheckCircle2 className="h-4 w-4" />
-            {submitting ? dict.cart.placingOrder : dict.cart.placeOrderBtn}
+            {submitting
+              ? dict.cart.placingOrder
+              : isBelowMinOrder
+                ? `Thiếu ${formatVnd(remainingToMinOrder)}`
+                : dict.cart.placeOrderBtn}
           </button>
         </div>
       </div>

@@ -968,9 +968,11 @@ export function AccountDashboard({
                             {v.code}
                           </span>
                           <span className="text-[11px] font-bold text-emerald-700">
-                            {v.discountType === "PERCENT"
-                              ? `Giảm ${v.discountValue}%`
-                              : `Giảm ${formatVnd(v.discountValue)}`}
+                            {v.discountType === "FREESHIP"
+                              ? "Miễn phí vận chuyển"
+                              : v.discountType === "PERCENT"
+                                ? `Giảm ${v.discountValue}%`
+                                : `Giảm ${formatVnd(v.discountValue)}`}
                           </span>
                         </div>
                         <h3 className="mt-2.5 text-sm font-bold text-slate-900">

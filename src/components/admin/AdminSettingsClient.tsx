@@ -336,7 +336,28 @@ export function AdminSettingsClient({
           <Shield className="h-4 w-4 text-teal-700" />
           Chính sách bán sỉ &amp; Hỗ trợ
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Đơn hàng tối thiểu (VND)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step={100000}
+              value={form.minOrderAmount ?? 2000000}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  minOrderAmount: Math.max(
+                    0,
+                    parseInt(e.target.value || "0", 10)
+                  ),
+                })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
+            />
+          </div>
           <div>
             <label className="mb-1 block font-semibold text-slate-700">
               Tiền cọc mặc định đơn đầu (VND)

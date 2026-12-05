@@ -181,9 +181,28 @@ export async function POST(request: Request) {
     }
 
     const subtotal = orderItemsData.reduce((sum, item) => sum + item.lineTotal, 0);
+    const settings = await getWholesaleSettings();
+    const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
+
+    // Enforce minimum order value (default 2,000,000 VND) unless customer is whitelisted by Admin
+    if (
+      user.role === "CUSTOMER" &&
+      !user.allowBelowMinOrder &&
+      minOrderAmount > 0 &&
+      subtotal < minOrderAmount
+    ) {
+      return NextResponse.json(
+        {
+          error: `Giá trị đơn hàng tối thiểu là ${formatVnd(minOrderAmount)} (hiện tại ${formatVnd(subtotal)}). Vui lòng thêm sản phẩm hoặc liên hệ Admin nếu bạn là khách quen.`,
+        },
+        { status: 400 }
+      );
+    }
 
     // Evaluate optional voucher server-side
     let discountAmount = 0;
+    let appliedVoucherCode = "";
+    let isFreeshipVoucher = false;
     const cleanVoucherCode = parsed.data.voucherCode.trim().toUpperCase();
     if (cleanVoucherCode) {
       const voucher = await prisma.voucher.findUnique({
@@ -197,7 +216,11 @@ export async function POST(request: Request) {
       ) {
         const userTierKey = await getResolvedUserTier(user.id);
         if (isVoucherEligibleForUser(voucher, user.id, userTierKey)) {
-          if (voucher.discountType === "PERCENT") {
+          appliedVoucherCode = voucher.code;
+          if (voucher.discountType === "FREESHIP") {
+            isFreeshipVoucher = true;
+            discountAmount = 0;
+          } else if (voucher.discountType === "PERCENT") {
             const safePct = Math.min(100, Math.max(0, voucher.discountValue));
             const pctDiscount = Math.round((subtotal * safePct) / 100);
             discountAmount = voucher.maxDiscount
@@ -209,8 +232,6 @@ export async function POST(request: Request) {
         }
       }
     }
-
-    const settings = await getWholesaleSettings();
 
     // Phí vận chuyển & thanh toán sẽ được Admin thông báo trực tiếp qua Zalo
     const shippingFee = 0;
@@ -231,7 +252,9 @@ export async function POST(request: Request) {
           : "Đại lý đã gửi đơn đặt hàng sỉ",
         at: now.toISOString(),
         actor: user.shopName || user.fullName,
-        note: `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`,
+        note: isFreeshipVoucher
+          ? `Áp dụng mã Miễn phí vận chuyển (${appliedVoucherCode}). Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`
+          : `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`,
       },
     ];
 
@@ -289,6 +312,7 @@ export async function POST(request: Request) {
           shippingAddress: parsed.data.shippingAddress,
           note: parsed.data.note,
           subtotal,
+          voucherCode: appliedVoucherCode,
           discountAmount,
           shippingFee,
           depositAmount,

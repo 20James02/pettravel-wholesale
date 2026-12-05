@@ -192,9 +192,11 @@ export function AdminMarketingClient({
 
   const handleCopyZaloVoucher = (v: AdminVoucherRow) => {
     const discountStr =
-      v.discountType === "PERCENT"
-        ? `giảm ${v.discountValue}%${v.maxDiscount ? ` (tối đa ${formatVnd(v.maxDiscount)})` : ""}`
-        : `giảm ${formatVnd(v.discountValue)}`;
+      v.discountType === "FREESHIP"
+        ? "Miễn phí vận chuyển"
+        : v.discountType === "PERCENT"
+          ? `giảm ${v.discountValue}%${v.maxDiscount ? ` (tối đa ${formatVnd(v.maxDiscount)})` : ""}`
+          : `giảm ${formatVnd(v.discountValue)}`;
     const minStr =
       v.minOrderValue > 0 ? ` cho đơn từ ${formatVnd(v.minOrderValue)}` : "";
     const text = [
@@ -336,37 +338,57 @@ export function AdminMarketingClient({
             <select
               value={vForm.discountType}
               onChange={(e) =>
-                setVForm({ ...vForm, discountType: e.target.value })
+                setVForm({
+                  ...vForm,
+                  discountType: e.target.value,
+                  discountValue:
+                    e.target.value === "FREESHIP"
+                      ? "0"
+                      : vForm.discountValue === "0"
+                        ? "100000"
+                        : vForm.discountValue,
+                })
               }
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
+              className={`rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold ${
+                vForm.discountType === "FREESHIP" ? "col-span-2" : ""
+              }`}
             >
               <option value="FIXED">Giảm tiền cố định (₫)</option>
               <option value="PERCENT">Giảm theo phần trăm (%)</option>
+              <option value="FREESHIP">Miễn phí vận chuyển (Freeship)</option>
             </select>
-            <input
-              type="number"
-              required
-              min={1}
-              max={vForm.discountType === "PERCENT" ? 100 : undefined}
-              placeholder={vForm.discountType === "PERCENT" ? "Số %" : "Số tiền giảm"}
-              value={vForm.discountValue}
-              onChange={(e) =>
-                setVForm({ ...vForm, discountValue: e.target.value })
-              }
-              className="rounded-xl border border-slate-200 px-3 py-2 font-bold tabular-nums"
-            />
+            {vForm.discountType !== "FREESHIP" && (
+              <input
+                type="number"
+                required
+                min={1}
+                max={vForm.discountType === "PERCENT" ? 100 : undefined}
+                placeholder={vForm.discountType === "PERCENT" ? "Số %" : "Số tiền giảm"}
+                value={vForm.discountValue}
+                onChange={(e) =>
+                  setVForm({ ...vForm, discountValue: e.target.value })
+                }
+                className="rounded-xl border border-slate-200 px-3 py-2 font-bold tabular-nums"
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <input
               type="number"
               min={0}
-              placeholder="Đơn tối thiểu (VND)"
+              placeholder={
+                vForm.discountType === "FREESHIP"
+                  ? "Giá trị đơn tối thiểu để Freeship (VND)"
+                  : "Đơn tối thiểu (VND)"
+              }
               value={vForm.minOrderValue}
               onChange={(e) =>
                 setVForm({ ...vForm, minOrderValue: e.target.value })
               }
-              className="rounded-xl border border-slate-200 px-3 py-2"
+              className={`rounded-xl border border-slate-200 px-3 py-2 ${
+                vForm.discountType !== "PERCENT" ? "col-span-2" : ""
+              }`}
             />
             {vForm.discountType === "PERCENT" && (
               <input
@@ -577,12 +599,20 @@ export function AdminMarketingClient({
                     {renderScopeBadge(v)}
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    Giảm{" "}
-                    <strong className="text-teal-700">
-                      {v.discountType === "PERCENT"
-                        ? `${v.discountValue}%${v.maxDiscount ? ` (tối đa ${formatVnd(v.maxDiscount)})` : ""}`
-                        : formatVnd(v.discountValue)}
-                    </strong>
+                    {v.discountType === "FREESHIP" ? (
+                      <strong className="text-emerald-700">
+                        Miễn phí vận chuyển
+                      </strong>
+                    ) : (
+                      <>
+                        Giảm{" "}
+                        <strong className="text-teal-700">
+                          {v.discountType === "PERCENT"
+                            ? `${v.discountValue}%${v.maxDiscount ? ` (tối đa ${formatVnd(v.maxDiscount)})` : ""}`
+                            : formatVnd(v.discountValue)}
+                        </strong>
+                      </>
+                    )}
                     {v.minOrderValue > 0
                       ? ` · Đơn từ ${formatVnd(v.minOrderValue)}`
                       : " · Không yêu cầu đơn tối thiểu"}{" "}

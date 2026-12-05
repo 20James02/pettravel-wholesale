@@ -28,6 +28,7 @@ model User {
   invoiceEmail          String         @default("")
   internalNote          String         @default("")
   loyaltyTier           String         @default("AUTO") // AUTO | STANDARD | SILVER | GOLD | DIAMOND | VIP
+  allowBelowMinOrder    Boolean        @default(false) // Admin override: allow orders below minimum order value
   // Role & Security
   role                  String         @default("CUSTOMER") // CUSTOMER | ADMIN | SALES_STAFF | ACCOUNTANT | WAREHOUSE_STAFF
   status                String         @default("ACTIVE") // ACTIVE | SUSPENDED
@@ -243,6 +244,7 @@ model Order {
   trackingNote     String      @default("")
   note             String      @default("")
   subtotal         Int
+  voucherCode      String      @default("")
   discountAmount   Int         @default(0)
   shippingFee      Int         @default(0)
   depositAmount    Int         @default(0)

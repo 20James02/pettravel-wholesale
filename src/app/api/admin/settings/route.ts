@@ -12,6 +12,7 @@ const settingsSchema = z.object({
   bankAccountNumber: z.string().trim().min(4).max(40),
   bankAccountName: z.string().trim().min(2).max(120),
   firstOrderDepositAmount: z.number().int().min(0),
+  minOrderAmount: z.number().int().min(0).optional(),
   freeshipThreshold: z.number().int().min(0),
   supportHotline: z.string().trim().min(8).max(25),
   ogTitle: z.string().trim().min(2).max(160).optional(),

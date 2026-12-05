@@ -53,6 +53,7 @@ export async function GET() {
       status: true,
       isActive: true,
       mustChangePassword: true,
+      allowBelowMinOrder: true,
       lastLoginAt: true,
       createdAt: true,
       _count: { select: { orders: true } },

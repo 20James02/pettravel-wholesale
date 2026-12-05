@@ -29,6 +29,7 @@ const patchCustomerSchema = z.object({
   loyaltyTier: z
     .enum(["AUTO", "STANDARD", "SILVER", "GOLD", "DIAMOND", "VIP"])
     .optional(),
+  allowBelowMinOrder: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -174,6 +175,9 @@ export async function PATCH(
         ...(parsed.data.loyaltyTier !== undefined
           ? { loyaltyTier: parsed.data.loyaltyTier }
           : {}),
+        ...(parsed.data.allowBelowMinOrder !== undefined
+          ? { allowBelowMinOrder: parsed.data.allowBelowMinOrder }
+          : {}),
       },
       select: {
         id: true,
@@ -188,6 +192,7 @@ export async function PATCH(
         invoiceEmail: true,
         internalNote: true,
         loyaltyTier: true,
+        allowBelowMinOrder: true,
         status: true,
         mustChangePassword: true,
       },

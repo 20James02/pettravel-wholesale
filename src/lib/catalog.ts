@@ -45,7 +45,7 @@ export async function queryCatalog(
         brand: true,
         variants: {
           where: { isActive: true },
-          orderBy: { wholesalePrice: "asc" },
+          orderBy: isAuthenticated ? { wholesalePrice: "asc" } : { sku: "asc" },
         },
       },
       orderBy: [{ category: { sortOrder: "asc" } }, { code: "asc" }],

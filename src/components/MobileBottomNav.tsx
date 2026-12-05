@@ -27,7 +27,9 @@ export function MobileBottomNav({
   const { dict } = useI18n();
   const { items, openCart } = useCartStore();
   const summary = computeCartSummary(items);
+  const canSeePrices = Boolean(user && user.status === "ACTIVE" && !user.mustChangePassword);
   const hideFloatingCart =
+    !canSeePrices ||
     pathname === "/checkout" ||
     pathname === "/login" ||
     pathname.startsWith("/admin") ||
