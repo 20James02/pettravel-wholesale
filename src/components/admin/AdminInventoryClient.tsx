@@ -72,7 +72,8 @@ export function AdminInventoryClient({
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [groupLimit, setGroupLimit] = useState(25);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+  // Start collapsed by default so 3,100+ variants never block initial render
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
     () => new Set()
   );
 
@@ -259,7 +260,7 @@ export function AdminInventoryClient({
   );
 
   const toggleGroupCollapse = (productId: string) => {
-    setCollapsedGroups((prev) => {
+    setExpandedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(productId)) next.delete(productId);
       else next.add(productId);
@@ -269,13 +270,13 @@ export function AdminInventoryClient({
 
   const allVisibleCollapsed =
     visibleGroups.length > 0 &&
-    visibleGroups.every((g) => collapsedGroups.has(g.productId));
+    visibleGroups.every((g) => !expandedGroups.has(g.productId));
 
   const toggleAllGroups = () => {
     if (allVisibleCollapsed) {
-      setCollapsedGroups(new Set());
+      setExpandedGroups(new Set(visibleGroups.map((g) => g.productId)));
     } else {
-      setCollapsedGroups(new Set(groupedProducts.map((g) => g.productId)));
+      setExpandedGroups(new Set());
     }
   };
 
@@ -562,7 +563,7 @@ export function AdminInventoryClient({
       ) : (
         <div className="space-y-3.5">
           {visibleGroups.map((group) => {
-            const isCollapsed = collapsedGroups.has(group.productId);
+            const isCollapsed = !expandedGroups.has(group.productId);
             return (
               <div
                 key={group.productId}
