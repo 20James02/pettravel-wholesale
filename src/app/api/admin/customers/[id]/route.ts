@@ -26,6 +26,7 @@ const patchCustomerSchema = z.object({
   taxAddress: z.string().trim().max(300).optional(),
   invoiceEmail: z.string().trim().max(120).optional(),
   internalNote: z.string().trim().max(1000).optional(),
+  assignedStaffId: z.string().trim().max(80).nullable().optional(),
   loyaltyTier: z
     .enum(["AUTO", "STANDARD", "SILVER", "GOLD", "DIAMOND", "VIP"])
     .optional(),
@@ -139,6 +140,23 @@ export async function PATCH(
       );
     }
 
+    if (parsed.data.assignedStaffId) {
+      const staff = await prisma.user.findFirst({
+        where: {
+          id: parsed.data.assignedStaffId,
+          role: { in: ["ADMIN", "SALES_STAFF"] },
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!staff) {
+        return NextResponse.json(
+          { error: "Nhân viên phụ trách không hợp lệ" },
+          { status: 400 }
+        );
+      }
+    }
+
     const updated = await prisma.user.update({
       where: { id },
       data: {
@@ -172,6 +190,9 @@ export async function PATCH(
         ...(parsed.data.internalNote !== undefined
           ? { internalNote: parsed.data.internalNote }
           : {}),
+        ...(parsed.data.assignedStaffId !== undefined
+          ? { assignedStaffId: parsed.data.assignedStaffId || null }
+          : {}),
         ...(parsed.data.loyaltyTier !== undefined
           ? { loyaltyTier: parsed.data.loyaltyTier }
           : {}),
@@ -191,6 +212,7 @@ export async function PATCH(
         taxAddress: true,
         invoiceEmail: true,
         internalNote: true,
+        assignedStaffId: true,
         loyaltyTier: true,
         allowBelowMinOrder: true,
         status: true,

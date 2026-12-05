@@ -8,6 +8,7 @@ import {
   getClientMeta,
   isPdfBuffer,
   sanitizeFileName,
+  sanitizeOrderForRole,
 } from "@/lib/security";
 import { deleteInvoicePdf, saveInvoicePdf } from "@/lib/invoice-storage";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
@@ -148,7 +149,7 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
-      order: updated,
+      order: sanitizeOrderForRole(updated, admin.role),
       message: "Đã gửi Bản nháp Hóa đơn điện tử tới khách hàng để xác nhận!",
     });
   } catch (err) {

@@ -60,12 +60,23 @@ export function AdminSecurityClient({
 }) {
   const [subTab, setSubTab] = useState<"audit" | "sessions" | "staff">("audit");
 
-  // Audit filter
+  // Audit filter & live search
   const [actionFilter, setActionFilter] = useState("");
+  const [auditSearch, setAuditSearch] = useState("");
   const filteredLogs = useMemo(() => {
-    if (!actionFilter) return initialAuditLogs;
-    return initialAuditLogs.filter((l) => l.action === actionFilter);
-  }, [initialAuditLogs, actionFilter]);
+    const q = auditSearch.trim().toLowerCase();
+    return initialAuditLogs.filter((l) => {
+      if (actionFilter && l.action !== actionFilter) return false;
+      if (!q) return true;
+      return (
+        l.action.toLowerCase().includes(q) ||
+        l.actorName.toLowerCase().includes(q) ||
+        l.targetName.toLowerCase().includes(q) ||
+        l.ipAddress.toLowerCase().includes(q) ||
+        l.metadataJson.toLowerCase().includes(q)
+      );
+    });
+  }, [initialAuditLogs, actionFilter, auditSearch]);
 
   // Sessions
   const [sessions, setSessions] = useState(initialSessions);
@@ -190,28 +201,47 @@ export function AdminSecurityClient({
       {/* Sub-tab 1: Audit Log */}
       {subTab === "audit" && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 text-xs">
             <span className="font-semibold text-slate-600">
-              Hiển thị {filteredLogs.length} sự kiện gần nhất
+              Hiển thị {filteredLogs.length} / {initialAuditLogs.length} sự kiện gần nhất
             </span>
-            <select
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
-            >
-              <option value="">Tất cả hành động</option>
-              <option value="LOGIN_SUCCESS">LOGIN_SUCCESS</option>
-              <option value="LOGIN_FAILED">LOGIN_FAILED</option>
-              <option value="LOGIN_LOCKED">LOGIN_LOCKED</option>
-              <option value="LOGOUT">LOGOUT</option>
-              <option value="FIRST_PASSWORD_CHANGED">FIRST_PASSWORD_CHANGED</option>
-              <option value="PASSWORD_CHANGED">PASSWORD_CHANGED</option>
-              <option value="ADMIN_CREATED_ACCOUNT">ADMIN_CREATED_ACCOUNT</option>
-              <option value="ADMIN_SUSPENDED_ACCOUNT">ADMIN_SUSPENDED_ACCOUNT</option>
-              <option value="ORDER_ADMIN_CONFIRMED">ORDER_ADMIN_CONFIRMED</option>
-              <option value="INVOICE_REQUESTED">INVOICE_REQUESTED</option>
-              <option value="INVOICE_UPLOADED">INVOICE_UPLOADED</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Tìm mã đơn, SKU, nhân viên, IP..."
+                className="w-52 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+              />
+              <select
+                value={actionFilter}
+                onChange={(e) => setActionFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
+              >
+                <option value="">Tất cả hành động</option>
+                <option value="LOGIN_SUCCESS">LOGIN_SUCCESS</option>
+                <option value="LOGIN_FAILED">LOGIN_FAILED</option>
+                <option value="LOGIN_LOCKED">LOGIN_LOCKED</option>
+                <option value="LOGOUT">LOGOUT</option>
+                <option value="FIRST_PASSWORD_CHANGED">FIRST_PASSWORD_CHANGED</option>
+                <option value="PASSWORD_CHANGED">PASSWORD_CHANGED</option>
+                <option value="ADMIN_CREATED_ACCOUNT">ADMIN_CREATED_ACCOUNT</option>
+                <option value="ADMIN_UPDATED_ACCOUNT">ADMIN_UPDATED_ACCOUNT</option>
+                <option value="ADMIN_SUSPENDED_ACCOUNT">ADMIN_SUSPENDED_ACCOUNT</option>
+                <option value="ORDER_ADMIN_CONFIRMED">ORDER_ADMIN_CONFIRMED</option>
+                <option value="ADMIN_UPDATED_ORDER">ADMIN_UPDATED_ORDER</option>
+                <option value="ADMIN_CANCELLED_ORDER">ADMIN_CANCELLED_ORDER</option>
+                <option value="ADMIN_BULK_ORDER_STATUS">ADMIN_BULK_ORDER_STATUS</option>
+                <option value="ADMIN_UPDATED_VARIANT">ADMIN_UPDATED_VARIANT</option>
+                <option value="ADMIN_BULK_INVENTORY_UPDATE">ADMIN_BULK_INVENTORY_UPDATE</option>
+                <option value="ADMIN_IMPORTED_INVENTORY">ADMIN_IMPORTED_INVENTORY</option>
+                <option value="ADMIN_EXPORTED_INVENTORY">ADMIN_EXPORTED_INVENTORY</option>
+                <option value="ADMIN_UPDATED_SETTINGS">ADMIN_UPDATED_SETTINGS</option>
+                <option value="ADMIN_TESTED_TELEGRAM">ADMIN_TESTED_TELEGRAM</option>
+                <option value="INVOICE_REQUESTED">INVOICE_REQUESTED</option>
+                <option value="INVOICE_UPLOADED">INVOICE_UPLOADED</option>
+              </select>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -222,7 +252,7 @@ export function AdminSecurityClient({
                     <th className="px-4 py-2.5">Thời gian</th>
                     <th className="px-3 py-2.5">Hành động</th>
                     <th className="px-3 py-2.5">Người thực hiện</th>
-                    <th className="px-3 py-2.5">Đối tượng</th>
+                    <th className="px-3 py-2.5">Đối tượng / Chi tiết</th>
                     <th className="px-3 py-2.5">IP</th>
                   </tr>
                 </thead>

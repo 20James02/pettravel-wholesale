@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
-import { isSafeMediaUrl } from "@/lib/security";
+import { isSafeMediaUrl, sanitizeProductForRole } from "@/lib/security";
 import { normalizeVietnamese } from "@/lib/text";
 
 const variantUpsertSchema = z.object({
@@ -77,7 +77,9 @@ export async function GET(
     return NextResponse.json({ error: "Không tìm thấy sản phẩm" }, { status: 404 });
   }
 
-  return NextResponse.json({ product });
+  return NextResponse.json({
+    product: sanitizeProductForRole(product, auth.user.role),
+  });
 }
 
 export async function PATCH(
@@ -272,7 +274,9 @@ export async function PATCH(
     });
 
     revalidatePath("/", "layout");
-    return NextResponse.json({ product: updated });
+    return NextResponse.json({
+      product: sanitizeProductForRole(updated, auth.user.role),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Không thể cập nhật sản phẩm";
     console.error("PATCH /api/admin/products/[id] error:", err);

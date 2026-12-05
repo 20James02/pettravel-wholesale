@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -136,6 +136,27 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const activeStock = searchParams.get("stock") || "";
   const activeTag = searchParams.get("tag") || "";
   const activeSort = searchParams.get("sort") || "relevance";
+
+  // Track search queries (debounced + deduplicated) for Search Intelligence analytics
+  const lastTrackedSearchRef = useRef<string>("");
+  useEffect(() => {
+    const q = activeQ.trim().toLowerCase();
+    // Skip facet-filtered searches so category/stock filters never pollute zeroResultSearches
+    if (q.length < 2 || activeCategory || activeStock || activeTag) return;
+    if (lastTrackedSearchRef.current === q) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      lastTrackedSearchRef.current = q;
+      trackAnalyticsEvent({
+        eventType: "SEARCH",
+        path: window.location.pathname,
+        searchQuery: q,
+        resultCount: initialData.products.length,
+      });
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [activeQ, activeCategory, activeStock, activeTag, initialData.products.length]);
 
   const activeFilterCount = [activeCategory, activeStock, activeTag].filter(
     Boolean

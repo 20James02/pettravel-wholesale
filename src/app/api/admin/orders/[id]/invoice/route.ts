@@ -8,6 +8,7 @@ import {
   getClientMeta,
   isPdfBuffer,
   sanitizeFileName,
+  sanitizeOrderForRole,
 } from "@/lib/security";
 import {
   deleteInvoicePdf,
@@ -158,7 +159,7 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
-      order: updated,
+      order: sanitizeOrderForRole(updated, admin.role),
       message: "Đã tải lên Hóa đơn điện tử PDF thành công",
     });
   } catch (err) {

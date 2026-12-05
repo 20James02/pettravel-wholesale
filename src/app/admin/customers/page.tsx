@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminCustomersPage() {
   await requireAdminPagePermission("customers:manage");
-  const [customers, spendAgg] = await Promise.all([
+  const [customers, spendAgg, staffList] = await Promise.all([
     prisma.user.findMany({
       where: { role: "CUSTOMER" },
       include: { _count: { select: { orders: true } } },
@@ -17,6 +17,11 @@ export default async function AdminCustomersPage() {
       where: { status: "COMPLETED" },
       _sum: { totalAmount: true },
     }),
+    prisma.user.findMany({
+      where: { role: { in: ["ADMIN", "SALES_STAFF"] }, isActive: true },
+      select: { id: true, fullName: true, role: true },
+      orderBy: { fullName: "asc" },
+    }),
   ]);
 
   const spendMap = new Map(
@@ -25,6 +30,7 @@ export default async function AdminCustomersPage() {
 
   return (
     <AdminCustomersClient
+      staffList={staffList}
       initialCustomers={customers.map((c) => ({
         id: c.id,
         email: c.email || "",
@@ -39,6 +45,7 @@ export default async function AdminCustomersPage() {
         taxAddress: c.taxAddress,
         invoiceEmail: c.invoiceEmail,
         internalNote: c.internalNote,
+        assignedStaffId: c.assignedStaffId || "",
         loyaltyTier: c.loyaltyTier || "AUTO",
         allowBelowMinOrder: Boolean(c.allowBelowMinOrder),
         status: c.status,

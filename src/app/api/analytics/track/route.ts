@@ -14,11 +14,17 @@ const trackSchema = z.object({
     "VIEW_PRODUCT",
     "ADD_TO_CART",
     "BEGIN_CHECKOUT",
+    "SEARCH",
   ]),
   path: z.string().trim().max(240).optional().default("/"),
   productId: z.string().trim().max(80).optional(),
   productCode: z.string().trim().max(40).optional(),
   sku: z.string().trim().max(80).optional(),
+  searchQuery: z.string().trim().max(120).optional().default(""),
+  resultCount: z.number().int().min(0).max(100_000).optional(),
+  referrer: z.string().trim().max(120).optional().default(""),
+  utmSource: z.string().trim().max(60).optional().default(""),
+  utmCampaign: z.string().trim().max(80).optional().default(""),
   value: z.number().int().min(0).max(2_000_000_000).optional().default(0),
   deviceType: z.enum(["MOBILE", "DESKTOP"]).optional().default("DESKTOP"),
 });
@@ -33,6 +39,10 @@ export async function POST(request: Request) {
 
     const raw = await request.text();
     if (!raw) return NextResponse.json({ ok: true });
+    if (raw.length > 4096) {
+      return NextResponse.json({ ok: false }, { status: 413 });
+    }
+
     let json: unknown;
     try {
       json = JSON.parse(raw);
@@ -48,6 +58,12 @@ export async function POST(request: Request) {
     const d = parsed.data;
     if (d.path.startsWith("/admin")) {
       return NextResponse.json({ ok: true, skipped: "admin_path" });
+    }
+
+    // Ignore empty search events
+    const normalizedSearch = d.searchQuery.trim().toLowerCase().slice(0, 120);
+    if (d.eventType === "SEARCH" && normalizedSearch.length < 2) {
+      return NextResponse.json({ ok: true, skipped: "short_search" });
     }
 
     const user = await getSessionUser();
@@ -67,6 +83,14 @@ export async function POST(request: Request) {
         productId: d.productId || null,
         productCode: d.productCode || null,
         sku: d.sku || null,
+        searchQuery: d.eventType === "SEARCH" ? normalizedSearch : "",
+        resultCount:
+          d.eventType === "SEARCH" && typeof d.resultCount === "number"
+            ? d.resultCount
+            : null,
+        referrer: d.referrer.toLowerCase().slice(0, 120),
+        utmSource: d.utmSource.toLowerCase().slice(0, 60),
+        utmCampaign: d.utmCampaign.slice(0, 80),
         value: d.value,
         deviceType: d.deviceType,
       },

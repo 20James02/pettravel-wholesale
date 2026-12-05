@@ -1,9 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
+import { sanitizeOrderForRole } from "@/lib/security";
+import { notifyOrderCancelledTelegram } from "@/lib/telegram";
 
 class OrderStateConflictError extends Error {
   constructor(message: string) {
@@ -72,14 +74,22 @@ export async function GET(
 
     const normalizedOrder = {
       ...order,
-      items: order.items.map((it) => ({
-        ...it,
-        imageUrl:
-          it.imageUrl ||
-          it.variant?.imageUrl ||
-          it.variant?.product?.imageUrl ||
-          "",
-      })),
+      items: order.items.map((it) => {
+        const base = {
+          ...it,
+          imageUrl:
+            it.imageUrl ||
+            it.variant?.imageUrl ||
+            it.variant?.product?.imageUrl ||
+            "",
+        };
+        if (user.role !== "ADMIN") {
+          const { unitCost: _omit, ...rest } = base;
+          void _omit;
+          return rest;
+        }
+        return base;
+      }),
     };
 
     return NextResponse.json({ order: normalizedOrder });
@@ -156,7 +166,9 @@ export async function PATCH(
         include: { items: true },
       });
 
-      return NextResponse.json({ order: updated });
+      return NextResponse.json({
+        order: sanitizeOrderForRole(updated, user.role),
+      });
     }
 
     // CANCEL order (only when PENDING) + atomic status transition BEFORE restoring stock
@@ -220,7 +232,19 @@ export async function PATCH(
       });
     });
 
-    return NextResponse.json({ order: updated });
+    const cancelReason = parsed.data.reason || undefined;
+    after(async () => {
+      await notifyOrderCancelledTelegram({
+        orderCode: order.orderCode,
+        cancelledBy: `${user.fullName} (Đại lý)`,
+        totalAmount: order.totalAmount,
+        reason: cancelReason,
+      });
+    });
+
+    return NextResponse.json({
+      order: sanitizeOrderForRole(updated, user.role),
+    });
   } catch (err) {
     if (err instanceof OrderStateConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 });

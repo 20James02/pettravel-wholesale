@@ -1,19 +1,13 @@
 import { NextResponse } from "next/server";
 import { getWholesaleSettings } from "@/lib/settings";
+import { sanitizePublicSettings } from "@/lib/settings-types";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     const full = await getWholesaleSettings();
-    // Strip internal payment/bank details from the public settings endpoint
-    const publicSettings = {
-      ...full,
-      bankName: "",
-      bankAccountNumber: "",
-      bankAccountName: "",
-      firstOrderDepositAmount: 0,
-    };
+    const publicSettings = sanitizePublicSettings(full);
     return NextResponse.json(
       { settings: publicSettings, updatedAt: Date.now() },
       {

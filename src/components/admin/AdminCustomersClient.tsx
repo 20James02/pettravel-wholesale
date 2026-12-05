@@ -33,6 +33,7 @@ export interface AdminDealerRow {
   taxAddress: string;
   invoiceEmail: string;
   internalNote: string;
+  assignedStaffId?: string;
   loyaltyTier: string;
   allowBelowMinOrder: boolean;
   status: string;
@@ -45,9 +46,15 @@ export interface AdminDealerRow {
 
 export function AdminCustomersClient({
   initialCustomers,
+  staffList = [],
 }: {
   initialCustomers: AdminDealerRow[];
+  staffList?: Array<{ id: string; fullName: string; role: string }>;
 }) {
+  const staffMap = useMemo(
+    () => new Map(staffList.map((s) => [s.id, s.fullName])),
+    [staffList]
+  );
   const [customers, setCustomers] = useState(initialCustomers);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -213,6 +220,7 @@ export function AdminCustomersClient({
           taxAddress: selected.taxAddress,
           invoiceEmail: selected.invoiceEmail,
           internalNote: selected.internalNote,
+          assignedStaffId: selected.assignedStaffId || null,
           loyaltyTier: selected.loyaltyTier || "AUTO",
         }),
       });
@@ -496,6 +504,11 @@ export function AdminCustomersClient({
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-400">
                     {c.address}
+                    {c.assignedStaffId && staffMap.get(c.assignedStaffId) && (
+                      <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                        Sale: {staffMap.get(c.assignedStaffId)}
+                      </span>
+                    )}
                     {c.internalNote && (
                       <span className="ml-2 italic text-amber-700">
                         · Ghi chú: {c.internalNote}
@@ -780,19 +793,45 @@ export function AdminCustomersClient({
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-3">
-                <label className="mb-1 block font-bold text-amber-800">
-                  Ghi chú CRM nội bộ (chỉ Admin thấy)
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="VD: Chành xe quen, uy tín thanh toán, khách nhập mạnh balo..."
-                  value={selected.internalNote}
-                  onChange={(e) =>
-                    setSelected({ ...selected, internalNote: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                />
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                {staffList.length > 0 && (
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Nhân viên Sale phụ trách
+                    </label>
+                    <select
+                      value={selected.assignedStaffId || ""}
+                      onChange={(e) =>
+                        setSelected({
+                          ...selected,
+                          assignedStaffId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-800"
+                    >
+                      <option value="">-- Chưa phân công --</option>
+                      {staffList.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="mb-1 block font-bold text-amber-800">
+                    Ghi chú CRM nội bộ (chỉ Admin thấy)
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="VD: Chành xe quen, uy tín thanh toán, khách nhập mạnh balo..."
+                    value={selected.internalNote}
+                    onChange={(e) =>
+                      setSelected({ ...selected, internalNote: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
               </div>
 
               {detailMsg && (

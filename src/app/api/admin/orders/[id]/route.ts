@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
-import { getClientMeta, isSafeMediaUrl } from "@/lib/security";
+import { getClientMeta, isSafeMediaUrl, sanitizeOrderForRole } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
+import { notifyOrderCancelledTelegram } from "@/lib/telegram";
 import {
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
@@ -366,7 +367,11 @@ export async function PATCH(
     await recordAuditLog({
       actorUserId: user.id,
       targetUserId: existing.userId,
-      action: "ORDER_ADMIN_CONFIRMED",
+      action: shouldRestoreAllStock
+        ? "ADMIN_CANCELLED_ORDER"
+        : hasCommercialEdit
+          ? "ORDER_ADMIN_CONFIRMED"
+          : "ADMIN_UPDATED_ORDER",
       ipAddress,
       userAgent,
       metadata: {
@@ -380,6 +385,17 @@ export async function PATCH(
       },
     });
 
+    if (shouldRestoreAllStock) {
+      after(async () => {
+        await notifyOrderCancelledTelegram({
+          orderCode: existing.orderCode,
+          cancelledBy: `${user.fullName} (Admin)`,
+          totalAmount: existing.totalAmount,
+          reason: parsed.data.note || undefined,
+        });
+      });
+    }
+
     if (eventsToAdd.length > 0) {
       await prisma.notification.create({
         data: {
@@ -392,7 +408,9 @@ export async function PATCH(
       });
     }
 
-    return NextResponse.json({ order: updated });
+    return NextResponse.json({
+      order: sanitizeOrderForRole(updated, user.role),
+    });
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("INSUFFICIENT_STOCK:")) {
       return NextResponse.json(

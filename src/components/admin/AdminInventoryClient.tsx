@@ -23,6 +23,7 @@ import {
   subscribeInventoryUpdates,
   type LiveStockMap,
 } from "@/lib/inventory-sync";
+import { InventoryBulkTools } from "@/components/admin/InventoryBulkTools";
 
 export interface InventoryRow {
   id: string;
@@ -60,9 +61,11 @@ interface ProductInventoryGroup {
 export function AdminInventoryClient({
   initialItems,
   categories,
+  isSuperAdmin = false,
 }: {
   initialItems: InventoryRow[];
   categories: Array<{ id: string; name: string }>;
+  isSuperAdmin?: boolean;
 }) {
   const [items, setItems] = useState(initialItems);
   const [search, setSearch] = useState("");
@@ -469,14 +472,22 @@ export function AdminInventoryClient({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={toggleAllGroups}
-          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-teal-600 hover:text-teal-700"
-        >
-          <Layers className="h-3.5 w-3.5" />
-          {allVisibleCollapsed ? "Mở rộng tất cả" : "Thu gọn tất cả"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <InventoryBulkTools
+            categories={categories}
+            selectedCategoryId={categoryFilter}
+            isSuperAdmin={isSuperAdmin}
+            onCompleted={() => pullLiveStock(true)}
+          />
+          <button
+            type="button"
+            onClick={toggleAllGroups}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-teal-600 hover:text-teal-700"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            {allVisibleCollapsed ? "Mở rộng tất cả" : "Thu gọn tất cả"}
+          </button>
+        </div>
       </div>
 
       {/* Search + Category Filter */}

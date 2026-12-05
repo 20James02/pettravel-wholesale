@@ -27,6 +27,7 @@ model User {
   taxAddress            String         @default("")
   invoiceEmail          String         @default("")
   internalNote          String         @default("")
+  assignedStaffId       String?
   loyaltyTier           String         @default("AUTO") // AUTO | STANDARD | SILVER | GOLD | DIAMOND | VIP
   allowBelowMinOrder    Boolean        @default(false) // Admin override: allow orders below minimum order value
   // Role & Security
@@ -45,6 +46,8 @@ model User {
   sessions              UserSession[]
   actorAuditLogs        AuditLog[]     @relation("AuditActor")
   targetAuditLogs       AuditLog[]     @relation("AuditTarget")
+
+  @@index([assignedStaffId])
 }
 
 model UserSession {
@@ -85,11 +88,16 @@ model AnalyticsEvent {
   visitorId   String
   userId      String?
   visitorType String   @default("GUEST") // GUEST | CUSTOMER
-  eventType   String   // PAGE_VIEW | VIEW_PRODUCT | ADD_TO_CART | BEGIN_CHECKOUT | PURCHASE
+  eventType   String   // PAGE_VIEW | VIEW_PRODUCT | ADD_TO_CART | BEGIN_CHECKOUT | PURCHASE | SEARCH
   path        String   @default("")
   productId   String?
   productCode String?
   sku         String?
+  searchQuery String   @default("")
+  resultCount Int?
+  referrer    String   @default("")
+  utmSource   String   @default("")
+  utmCampaign String   @default("")
   value       Int      @default(0)
   deviceType  String   @default("DESKTOP") // MOBILE | DESKTOP
   createdAt   DateTime @default(now())
@@ -98,6 +106,8 @@ model AnalyticsEvent {
   @@index([eventType, createdAt])
   @@index([visitorType, createdAt])
   @@index([visitorId, createdAt])
+  @@index([userId, createdAt])
+  @@index([productCode, eventType, createdAt])
 }
 
 model SystemSetting {
@@ -227,6 +237,7 @@ model ProductVariant {
   packSize       Int         @default(1)
   moq            Int         @default(1)
   wholesalePrice Int
+  costPrice      Int         @default(0) // Admin-only COGS; never exposed to customers/guests
   tierPricesJson String      @default("[]") // JSON: [{ minQty: number, price: number }]
   stockQty       Int         @default(0)
   stockStatus    String      @default("IN_STOCK") // IN_STOCK | LOW_STOCK | OUT_OF_STOCK | INCOMING
@@ -256,6 +267,8 @@ model Order {
   note             String      @default("")
   subtotal         Int
   voucherCode      String      @default("")
+  utmSource        String      @default("")
+  utmCampaign      String      @default("")
   discountAmount   Int         @default(0)
   shippingFee      Int         @default(0)
   depositAmount    Int         @default(0)
@@ -307,6 +320,7 @@ model OrderItem {
   packUnit    String
   quantity    Int
   unitPrice   Int
+  unitCost    Int             @default(0) // Snapshotted from ProductVariant.costPrice at order time
   lineTotal   Int
   note        String          @default("")
 

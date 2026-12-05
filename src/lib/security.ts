@@ -275,3 +275,37 @@ export function generateOrderCode(now: Date = new Date()): string {
   const randPart = crypto.randomBytes(3).toString("hex").toUpperCase();
   return `PTW-${datePart}-${randPart}`;
 }
+
+/**
+ * Strips `unitCost` from order items whenever caller is not Super Admin (`ADMIN`).
+ */
+export function sanitizeOrderForRole<
+  T extends { items?: Array<Record<string, unknown>> },
+>(order: T, role: string | undefined | null): T {
+  if (role === "ADMIN" || !Array.isArray(order.items)) return order;
+  return {
+    ...order,
+    items: order.items.map((item) => {
+      const { unitCost: _omit, ...rest } = item;
+      void _omit;
+      return rest;
+    }),
+  };
+}
+
+/**
+ * Strips `costPrice` from product variants whenever caller is not Super Admin (`ADMIN`).
+ */
+export function sanitizeProductForRole<
+  T extends { variants?: Array<Record<string, unknown>> },
+>(product: T, role: string | undefined | null): T {
+  if (role === "ADMIN" || !Array.isArray(product.variants)) return product;
+  return {
+    ...product,
+    variants: product.variants.map((v) => {
+      const { costPrice: _omit, ...rest } = v;
+      void _omit;
+      return rest;
+    }),
+  };
+}

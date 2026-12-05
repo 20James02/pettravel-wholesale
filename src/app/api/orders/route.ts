@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
@@ -21,6 +21,10 @@ import {
   type PaymentMethod,
   type TimelineEvent,
 } from "@/lib/order-workflow";
+import {
+  notifyLowStockTelegram,
+  notifyNewOrderTelegram,
+} from "@/lib/telegram";
 
 class OutOfStockError extends Error {
   constructor(message: string) {
@@ -37,6 +41,8 @@ const createOrderSchema = z.object({
   shippingAddress: z.string().min(5),
   paymentMethod: z.enum(["DEPOSIT_300K", "BANK_TRANSFER", "COD"]).default("DEPOSIT_300K"),
   voucherCode: z.string().max(40).optional().default(""),
+  utmSource: z.string().trim().max(60).optional().default(""),
+  utmCampaign: z.string().trim().max(80).optional().default(""),
   note: z.string().max(500).optional().default(""),
   items: z
     .array(
@@ -62,7 +68,23 @@ export async function GET() {
         user: {
           select: { id: true, fullName: true, shopName: true, phone: true, email: true },
         },
-        items: true,
+        items: {
+          select: {
+            id: true,
+            orderId: true,
+            variantId: true,
+            sku: true,
+            productName: true,
+            variantName: true,
+            imageUrl: true,
+            packUnit: true,
+            quantity: true,
+            unitPrice: true,
+            lineTotal: true,
+            note: true,
+            ...(user.role === "ADMIN" ? { unitCost: true } : {}),
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 50,
@@ -139,6 +161,7 @@ export async function POST(request: Request) {
       packUnit: string;
       quantity: number;
       unitPrice: number;
+      unitCost: number;
       lineTotal: number;
       note: string;
     }> = [];
@@ -175,6 +198,7 @@ export async function POST(request: Request) {
         packUnit: v.packUnit,
         quantity: qty,
         unitPrice,
+        unitCost: v.costPrice || 0,
         lineTotal,
         note: reqItem.notes.join("; ").slice(0, 200),
       });
@@ -299,7 +323,7 @@ export async function POST(request: Request) {
       },
     ];
 
-    const createdOrder = await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       // Atomically claim voucher usage inside transaction to prevent concurrent reuse bypass
       if (appliedVoucherId) {
         if (appliedVoucherPerUserLimit > 0) {
@@ -338,6 +362,13 @@ export async function POST(request: Request) {
         }
       }
 
+      const lowStockTriggered: Array<{
+        sku: string;
+        productName: string;
+        stockQty: number;
+      }> = [];
+      const lowThreshold = Math.max(1, settings.lowStockThreshold || 10);
+
       // Atomic conditional stock decrement prevents TOCTOU race conditions & negative stock
       for (const item of orderItemsData) {
         const decremented = await tx.productVariant.updateMany({
@@ -361,10 +392,17 @@ export async function POST(request: Request) {
           select: { stockQty: true },
         });
         if (current) {
+          if (current.stockQty <= lowThreshold) {
+            lowStockTriggered.push({
+              sku: item.sku,
+              productName: item.productName,
+              stockQty: current.stockQty,
+            });
+          }
           const nextStatus =
             current.stockQty <= 0
               ? "OUT_OF_STOCK"
-              : current.stockQty < 10
+              : current.stockQty <= 10
                 ? "LOW_STOCK"
                 : undefined;
           if (nextStatus) {
@@ -376,7 +414,7 @@ export async function POST(request: Request) {
         }
       }
 
-      return tx.order.create({
+      const order = await tx.order.create({
         data: {
           orderCode,
           userId: user.id,
@@ -392,6 +430,8 @@ export async function POST(request: Request) {
           note: parsed.data.note,
           subtotal,
           voucherCode: appliedVoucherCode,
+          utmSource: parsed.data.utmSource.toLowerCase().slice(0, 60),
+          utmCampaign: parsed.data.utmCampaign.slice(0, 80),
           discountAmount,
           shippingFee,
           depositAmount,
@@ -402,40 +442,76 @@ export async function POST(request: Request) {
             create: orderItemsData,
           },
         },
-        include: { items: true },
+        include: {
+          items: {
+            select: {
+              id: true,
+              orderId: true,
+              variantId: true,
+              sku: true,
+              productName: true,
+              variantName: true,
+              imageUrl: true,
+              packUnit: true,
+              quantity: true,
+              unitPrice: true,
+              lineTotal: true,
+              note: true,
+            },
+          },
+        },
       });
-    });
+      return { order, lowStockTriggered };
+    }, { timeout: 15000 });
 
-    // Notify customer about newly created order & record server-side PURCHASE analytics event
+    const createdOrder = txResult.order;
+
+    // Create in-app customer notification synchronously; defer non-critical analytics & Telegram alerts with after()
     const reqUa = request.headers.get("user-agent") || "";
     const purchaseDeviceType = /Mobile|Android|iPhone|iPad|iPod/i.test(reqUa)
       ? "MOBILE"
       : "DESKTOP";
-    await Promise.all([
-      prisma.notification.create({
-        data: {
-          userId: user.id,
-          title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
-          message: `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
-          type: "ORDER",
-          linkUrl: `/orders/${createdOrder.id}`,
-        },
-      }),
-      prisma.analyticsEvent
-        .create({
-          data: {
-            visitorId: `user:${user.id}`,
-            userId: user.id,
-            visitorType: "CUSTOMER",
-            eventType: "PURCHASE",
-            path: "/checkout",
-            productCode: createdOrder.orderCode,
-            value: totalAmount,
-            deviceType: purchaseDeviceType,
-          },
-        })
-        .catch(() => {}),
-    ]);
+    await prisma.notification.create({
+      data: {
+        userId: user.id,
+        title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
+        message: `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
+        type: "ORDER",
+        linkUrl: `/orders/${createdOrder.id}`,
+      },
+    });
+
+    const totalItemQty = orderItemsData.reduce((s, i) => s + i.quantity, 0);
+    after(async () => {
+      await Promise.all([
+        prisma.analyticsEvent
+          .create({
+            data: {
+              visitorId: `user:${user.id}`,
+              userId: user.id,
+              visitorType: "CUSTOMER",
+              eventType: "PURCHASE",
+              path: "/checkout",
+              productCode: createdOrder.orderCode,
+              utmSource: parsed.data.utmSource.toLowerCase().slice(0, 60),
+              utmCampaign: parsed.data.utmCampaign.slice(0, 80),
+              value: totalAmount,
+              deviceType: purchaseDeviceType,
+            },
+          })
+          .catch(() => {}),
+        notifyNewOrderTelegram({
+          orderCode: createdOrder.orderCode,
+          customerName: user.fullName,
+          shopName: user.shopName,
+          phone: parsed.data.shippingPhone,
+          itemCount: totalItemQty,
+          totalAmount,
+          voucherCode: appliedVoucherCode || undefined,
+        }),
+        notifyLowStockTelegram(txResult.lowStockTriggered),
+      ]);
+    });
 
     return NextResponse.json({ order: createdOrder }, { status: 201 });
   } catch (err) {

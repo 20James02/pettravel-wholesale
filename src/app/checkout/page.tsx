@@ -28,6 +28,7 @@ import {
 } from "@/lib/order-workflow";
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
+import { getAttributionParams } from "@/lib/analytics-client";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
 interface VoucherDTO {
@@ -168,6 +169,7 @@ function CheckoutContent() {
     setSubmitting(true);
     setError("");
     try {
+      const attr = getAttributionParams();
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -182,6 +184,8 @@ function CheckoutContent() {
             voucherDiscount > 0 || isFreeshipApplied
               ? voucherCode.trim().toUpperCase()
               : "",
+          utmSource: attr.utmSource || attr.referrer || "",
+          utmCampaign: attr.utmCampaign || "",
           note: note.trim(),
           items: items.map((i) => ({
             variantId: i.variantId,

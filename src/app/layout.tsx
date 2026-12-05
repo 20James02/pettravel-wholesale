@@ -16,6 +16,7 @@ import {
   DEFAULT_WHOLESALE_SETTINGS,
   getWholesaleSettings,
 } from "@/lib/settings";
+import { sanitizePublicSettings } from "@/lib/settings-types";
 import {
   DEFAULT_LOCALE,
   LOCALE_COOKIE,
@@ -97,13 +98,7 @@ export default async function RootLayout({
     cookies(),
     getWholesaleSettings(),
   ]);
-  const initialSettings = {
-    ...rawSettings,
-    bankName: "",
-    bankAccountNumber: "",
-    bankAccountName: "",
-    firstOrderDepositAmount: 0,
-  };
+  const initialSettings = sanitizePublicSettings(rawSettings);
   const rawLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const initialLocale: Locale = isValidLocale(rawLocale)
     ? rawLocale

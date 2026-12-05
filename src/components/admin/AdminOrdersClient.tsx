@@ -80,6 +80,49 @@ export function AdminOrdersClient({
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmState | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(() => new Set());
+  const [bulkStatus, setBulkStatus] = useState<"CONFIRMED" | "PACKING" | "SHIPPED" | "COMPLETED">("CONFIRMED");
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [bulkFeedback, setBulkFeedback] = useState("");
+
+  const toggleSelectOrder = (id: string) => {
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkOrderUpdate = async () => {
+    if (selectedOrderIds.size === 0) return;
+    setBulkUpdating(true);
+    setBulkFeedback("");
+    try {
+      const ids = Array.from(selectedOrderIds);
+      const res = await fetch("/api/admin/orders/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderIds: ids, status: bulkStatus }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setBulkFeedback(json.error || "Cập nhật hàng loạt thất bại");
+        return;
+      }
+      setOrders((prev) =>
+        prev.map((o) =>
+          selectedOrderIds.has(o.id) && o.status !== "CANCELLED"
+            ? { ...o, status: bulkStatus }
+            : o
+        )
+      );
+      setSelectedOrderIds(new Set());
+      setBulkFeedback(`Đã chuyển ${json.updatedCount} đơn sang trạng thái mới!`);
+    } finally {
+      setBulkUpdating(false);
+    }
+  };
 
   const triageCounts = useMemo(() => {
     let pending = 0;
@@ -307,6 +350,48 @@ export function AdminOrdersClient({
         </select>
       </div>
 
+      {/* Bulk Order Action Bar */}
+      {(selectedOrderIds.size > 0 || bulkFeedback) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs">
+          <div className="font-bold text-teal-900">
+            {selectedOrderIds.size > 0
+              ? `Đang chọn ${selectedOrderIds.size} đơn hàng`
+              : bulkFeedback}
+          </div>
+          {selectedOrderIds.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={bulkStatus}
+                onChange={(e) =>
+                  setBulkStatus(e.target.value as typeof bulkStatus)
+                }
+                className="rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+              >
+                <option value="CONFIRMED">Chuyển: Đã xác nhận</option>
+                <option value="PACKING">Chuyển: Đang đóng gói</option>
+                <option value="SHIPPED">Chuyển: Đang giao hàng</option>
+                <option value="COMPLETED">Chuyển: Hoàn thành</option>
+              </select>
+              <button
+                type="button"
+                disabled={bulkUpdating}
+                onClick={handleBulkOrderUpdate}
+                className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {bulkUpdating ? "Đang xử lý..." : "Áp dụng hàng loạt"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderIds(new Set())}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600"
+              >
+                Bỏ chọn
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Orders List */}
       <div className="space-y-3">
         {filtered.length === 0 ? (
@@ -333,6 +418,15 @@ export function AdminOrdersClient({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {o.status !== "CANCELLED" && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn đơn ${o.orderCode}`}
+                          checked={selectedOrderIds.has(o.id)}
+                          onChange={() => toggleSelectOrder(o.id)}
+                          className="h-4 w-4 rounded accent-teal-700"
+                        />
+                      )}
                       <Link
                         href={`/admin/orders/${o.id}`}
                         className="inline-flex items-center gap-1 font-mono text-sm font-bold text-teal-800 hover:underline"

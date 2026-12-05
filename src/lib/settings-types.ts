@@ -15,6 +15,13 @@ export interface WholesaleSettings {
   ogTitle: string;
   ogDescription: string;
   ogImageUrl: string;
+  // Admin-only Telegram alert settings (NEVER exposed to public /api/settings)
+  telegramBotToken: string;
+  telegramChatId: string;
+  telegramAlertOnOrder: boolean;
+  telegramAlertOnCancel: boolean;
+  telegramAlertOnLowStock: boolean;
+  lowStockThreshold: number;
 }
 
 export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
@@ -33,4 +40,37 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   ogDescription:
     "LyePet WholeSale - Tổng kho Phụ Kiện Thú Cưng. Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
   ogImageUrl: "/brand-logo.png",
+  telegramBotToken: "",
+  telegramChatId: "",
+  telegramAlertOnOrder: true,
+  telegramAlertOnCancel: true,
+  telegramAlertOnLowStock: true,
+  lowStockThreshold: 10,
 };
+
+/**
+ * Strips sensitive/internal settings before sending to unauthenticated or public contexts.
+ */
+export function sanitizePublicSettings(
+  full: WholesaleSettings
+): WholesaleSettings {
+  return {
+    ...full,
+    bankName: "",
+    bankAccountNumber: "",
+    bankAccountName: "",
+    firstOrderDepositAmount: 0,
+    telegramBotToken: "",
+    telegramChatId: "",
+    telegramAlertOnOrder: false,
+    telegramAlertOnCancel: false,
+    telegramAlertOnLowStock: false,
+  };
+}
+
+export function maskSecretToken(token: string): string {
+  const t = token.trim();
+  if (!t) return "";
+  if (t.length <= 10) return "••••••••";
+  return `${t.slice(0, 6)}••••••${t.slice(-4)}`;
+}

@@ -5,7 +5,8 @@ import { AdminInventoryClient } from "@/components/admin/AdminInventoryClient";
 export const dynamic = "force-dynamic";
 
 export default async function AdminInventoryPage() {
-  await requireAdminPagePermission("products:manage");
+  const user = await requireAdminPagePermission("products:manage");
+  const isSuperAdmin = user.role === "ADMIN";
   const [variants, categories] = await Promise.all([
     prisma.productVariant.findMany({
       where: { isActive: true, product: { isActive: true } },
@@ -37,6 +38,7 @@ export default async function AdminInventoryPage() {
   return (
     <AdminInventoryClient
       categories={categories}
+      isSuperAdmin={isSuperAdmin}
       initialItems={variants.map((v) => ({
         id: v.id,
         productId: v.productId,

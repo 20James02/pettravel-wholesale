@@ -3,10 +3,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
-import { isSafeMediaUrl } from "@/lib/security";
+import { getClientMeta, isSafeMediaUrl } from "@/lib/security";
+import { recordAuditLog } from "@/lib/audit";
 
 const updateVariantSchema = z.object({
   wholesalePrice: z.number().int().positive().optional(),
+  costPrice: z.number().int().min(0).max(500_000_000).optional(),
   stockQty: z.number().int().min(0).optional(),
   moq: z.number().int().positive().optional(),
   packSize: z.number().int().positive().optional(),
@@ -54,6 +56,13 @@ export async function PATCH(
       );
     }
 
+    if (parsed.data.costPrice !== undefined && auth.user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Chỉ Quản trị viên (Chủ kho) mới được sửa giá vốn" },
+        { status: 403 }
+      );
+    }
+
     const { tierPrices, ...rest } = parsed.data;
     const data: Record<string, unknown> = { ...rest };
 
@@ -76,8 +85,26 @@ export async function PATCH(
       data,
     });
 
+    const { ipAddress, userAgent } = getClientMeta(request);
+    await recordAuditLog({
+      actorUserId: auth.user.id,
+      action: "ADMIN_UPDATED_VARIANT",
+      ipAddress,
+      userAgent,
+      metadata: {
+        sku: updated.sku,
+        wholesalePrice: rest.wholesalePrice,
+        stockQty: rest.stockQty,
+        costUpdated: rest.costPrice !== undefined,
+      },
+    });
+
     revalidatePath("/", "layout");
-    return NextResponse.json({ variant: updated });
+    const safeVariant =
+      auth.user.role === "ADMIN"
+        ? updated
+        : { ...updated, costPrice: 0 };
+    return NextResponse.json({ variant: safeVariant });
   } catch (err) {
     console.error("PATCH /api/admin/variants/[id] error:", err);
     return NextResponse.json(

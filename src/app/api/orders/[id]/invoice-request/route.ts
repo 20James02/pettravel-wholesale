@@ -7,6 +7,7 @@ import {
   getClientMeta,
   hasCompleteInvoiceProfile,
   isValidTaxCode,
+  sanitizeOrderForRole,
 } from "@/lib/security";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
 import { recordAuditLog } from "@/lib/audit";
@@ -195,7 +196,7 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
-      order: updatedOrder,
+      order: sanitizeOrderForRole(updatedOrder, user.role),
       message:
         "Đã gửi yêu cầu xuất Hóa đơn điện tử thành công! Admin sẽ xử lý và tải bản PDF lên đơn hàng.",
     });

@@ -3,6 +3,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdminPermission } from "@/lib/auth";
 import { getWholesaleSettings, saveWholesaleSettings } from "@/lib/settings";
+import { maskSecretToken } from "@/lib/settings-types";
+import { recordAuditLog } from "@/lib/audit";
+import { getClientMeta, isSafeMediaUrl } from "@/lib/security";
 
 const settingsSchema = z.object({
   zaloPhone: z.string().trim().min(8).max(25),
@@ -22,21 +25,44 @@ const settingsSchema = z.object({
     .trim()
     .max(500)
     .refine(
-      (val) =>
-        val === "" ||
-        val.startsWith("/") ||
-        val.startsWith("https://") ||
-        val.startsWith("http://"),
+      (val) => isSafeMediaUrl(val),
       "URL ảnh thumbnail không hợp lệ"
     )
     .optional(),
+  // Telegram alert settings (optional on PUT; empty telegramBotToken keeps existing secret)
+  telegramBotToken: z.string().trim().max(160).optional(),
+  clearTelegramToken: z.boolean().optional(),
+  telegramChatId: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || /^-?\d+$/.test(v), "Chat ID Telegram phải là số nguyên")
+    .optional(),
+  telegramAlertOnOrder: z.boolean().optional(),
+  telegramAlertOnCancel: z.boolean().optional(),
+  telegramAlertOnLowStock: z.boolean().optional(),
+  lowStockThreshold: z.number().int().min(1).max(500).optional(),
 });
+
+function formatAdminSettingsResponse(
+  full: Awaited<ReturnType<typeof getWholesaleSettings>>
+) {
+  return {
+    ...full,
+    telegramBotToken: "", // Never echo raw secret token back to browser
+    telegramBotTokenMasked: maskSecretToken(full.telegramBotToken),
+    hasTelegramBotToken: Boolean(full.telegramBotToken.trim()),
+  };
+}
 
 export async function GET() {
   const auth = await requireAdminPermission("settings:manage");
   if (auth.response) return auth.response;
   const settings = await getWholesaleSettings();
-  return NextResponse.json({ settings });
+  return NextResponse.json(
+    { settings: formatAdminSettingsResponse(settings) },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 export async function PUT(request: Request) {
@@ -46,11 +72,52 @@ export async function PUT(request: Request) {
   const parsed = settingsSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Dữ liệu cấu hình chưa hợp lệ" },
+      {
+        error:
+          parsed.error.issues[0]?.message || "Dữ liệu cấu hình chưa hợp lệ",
+      },
       { status: 400 }
     );
   }
-  const saved = await saveWholesaleSettings(parsed.data);
+
+  const current = await getWholesaleSettings();
+  const { clearTelegramToken, telegramBotToken, ...rest } = parsed.data;
+
+  let nextToken = current.telegramBotToken;
+  if (clearTelegramToken) {
+    nextToken = "";
+  } else if (telegramBotToken && telegramBotToken.trim().length > 0) {
+    if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(telegramBotToken.trim())) {
+      return NextResponse.json(
+        { error: "Định dạng Telegram Bot Token không hợp lệ" },
+        { status: 400 }
+      );
+    }
+    nextToken = telegramBotToken.trim();
+  }
+
+  const saved = await saveWholesaleSettings({
+    ...rest,
+    telegramBotToken: nextToken,
+  });
+
+  const { ipAddress, userAgent } = getClientMeta(request);
+  await recordAuditLog({
+    actorUserId: auth.user.id,
+    action: "ADMIN_UPDATED_SETTINGS",
+    ipAddress,
+    userAgent,
+    metadata: {
+      minOrderAmount: saved.minOrderAmount,
+      freeshipThreshold: saved.freeshipThreshold,
+      lowStockThreshold: saved.lowStockThreshold,
+      telegramConfigured: Boolean(saved.telegramBotToken && saved.telegramChatId),
+    },
+  });
+
   revalidatePath("/", "layout");
-  return NextResponse.json({ settings: saved, ok: true });
+  return NextResponse.json({
+    settings: formatAdminSettingsResponse(saved),
+    ok: true,
+  });
 }

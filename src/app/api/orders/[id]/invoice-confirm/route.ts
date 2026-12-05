@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
-import { getClientMeta } from "@/lib/security";
+import { getClientMeta, sanitizeOrderForRole } from "@/lib/security";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
 import { recordAuditLog } from "@/lib/audit";
 
@@ -136,7 +136,7 @@ export async function POST(
 
       return NextResponse.json({
         ok: true,
-        order: updated,
+        order: sanitizeOrderForRole(updated, user.role),
         message:
           "Đã xác nhận bản nháp chính xác! Admin đã nhận thông báo và sẽ tiến hành phát hành hóa đơn chính thức.",
       });
@@ -186,7 +186,7 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
-      order: updated,
+      order: sanitizeOrderForRole(updated, user.role),
       message:
         "Đã gửi ghi chú từ chối tới Admin. Admin sẽ kiểm tra, chỉnh sửa và gửi lại bản nháp mới cho bạn.",
     });

@@ -11,16 +11,29 @@ import {
   Upload,
   RotateCcw,
   Image as ImageIcon,
+  Bell,
+  Send,
 } from "lucide-react";
 import type { WholesaleSettings } from "@/lib/settings";
 import { broadcastSettingsUpdate } from "@/components/SettingsProvider";
 
 export function AdminSettingsClient({
   initialSettings,
+  initialTelegramMasked = "",
+  initialHasTelegramToken = false,
 }: {
   initialSettings: WholesaleSettings;
+  initialTelegramMasked?: string;
+  initialHasTelegramToken?: boolean;
 }) {
   const [form, setForm] = useState(initialSettings);
+  const [telegramMasked, setTelegramMasked] = useState(initialTelegramMasked);
+  const [hasTelegramToken, setHasTelegramToken] = useState(
+    initialHasTelegramToken
+  );
+  const [clearTelegramToken, setClearTelegramToken] = useState(false);
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [telegramMsg, setTelegramMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingOg, setUploadingOg] = useState(false);
   const [msg, setMsg] = useState("");
@@ -69,15 +82,24 @@ export function AdminSettingsClient({
       const res = await fetch("/api/admin/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          clearTelegramToken,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Không thể lưu cấu hình");
         return;
       }
-      const savedSettings = (data.settings as WholesaleSettings) || form;
-      setForm(savedSettings);
+      const savedSettings = (data.settings as WholesaleSettings & {
+        telegramBotTokenMasked?: string;
+        hasTelegramBotToken?: boolean;
+      }) || form;
+      setForm({ ...savedSettings, telegramBotToken: "" });
+      setTelegramMasked(savedSettings.telegramBotTokenMasked || "");
+      setHasTelegramToken(Boolean(savedSettings.hasTelegramBotToken));
+      setClearTelegramToken(false);
       broadcastSettingsUpdate(savedSettings);
       setMsg("Đã lưu cấu hình & đồng bộ thời gian thực tới toàn bộ khách hàng!");
     } catch {
@@ -415,6 +437,182 @@ export function AdminSettingsClient({
             />
           </div>
         </div>
+      </div>
+
+      {/* Telegram Real-Time Admin Alerts */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Bell className="h-4 w-4 text-teal-700" />
+            Cảnh báo tức thì qua Telegram Bot (Dành riêng cho Chủ kho)
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+              hasTelegramToken && form.telegramChatId
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-slate-100 text-slate-500"
+            }`}
+          >
+            {hasTelegramToken && form.telegramChatId
+              ? "Đã cấu hình"
+              : "Chưa kết nối"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Telegram Bot Token{" "}
+              {hasTelegramToken && !clearTelegramToken && (
+                <span className="font-mono text-[10px] text-emerald-700">
+                  ({telegramMasked})
+                </span>
+              )}
+            </label>
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder={
+                hasTelegramToken
+                  ? "Để trống để giữ nguyên token hiện tại"
+                  : "123456789:AAH..."
+              }
+              value={form.telegramBotToken}
+              onChange={(e) => {
+                setClearTelegramToken(false);
+                setForm({ ...form, telegramBotToken: e.target.value });
+              }}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+            {hasTelegramToken && (
+              <button
+                type="button"
+                onClick={() => {
+                  setClearTelegramToken(true);
+                  setForm({ ...form, telegramBotToken: "" });
+                }}
+                className="mt-1 text-[10px] font-semibold text-rose-600 hover:underline"
+              >
+                {clearTelegramToken
+                  ? "Sẽ xóa token khi bấm Lưu"
+                  : "Xóa Bot Token đã lưu"}
+              </button>
+            )}
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Chat ID / Group ID nhận tin
+            </label>
+            <input
+              type="text"
+              placeholder="-1001234567890"
+              value={form.telegramChatId || ""}
+              onChange={(e) =>
+                setForm({ ...form, telegramChatId: e.target.value })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Ngưỡng cảnh báo tồn kho thấp
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={500}
+              value={form.lowStockThreshold ?? 10}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  lowStockThreshold: Math.max(
+                    1,
+                    parseInt(e.target.value || "10", 10)
+                  ),
+                })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.telegramAlertOnOrder ?? true}
+                onChange={(e) =>
+                  setForm({ ...form, telegramAlertOnOrder: e.target.checked })
+                }
+                className="h-4 w-4 rounded accent-teal-700"
+              />
+              Báo đơn sỉ mới
+            </label>
+            <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.telegramAlertOnCancel ?? true}
+                onChange={(e) =>
+                  setForm({ ...form, telegramAlertOnCancel: e.target.checked })
+                }
+                className="h-4 w-4 rounded accent-teal-700"
+              />
+              Báo hủy đơn
+            </label>
+            <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.telegramAlertOnLowStock ?? true}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    telegramAlertOnLowStock: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded accent-teal-700"
+              />
+              Báo SKU chạm ngưỡng tồn thấp
+            </label>
+          </div>
+
+          <button
+            type="button"
+            disabled={testingTelegram}
+            onClick={async () => {
+              setTestingTelegram(true);
+              setTelegramMsg("");
+              try {
+                const res = await fetch("/api/admin/settings/test-telegram", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    telegramBotToken: form.telegramBotToken,
+                    telegramChatId: form.telegramChatId,
+                  }),
+                });
+                const json = await res.json();
+                setTelegramMsg(
+                  res.ok
+                    ? "Đã gửi tin nhắn thử tới Telegram thành công!"
+                    : json.error || "Không gửi được tin nhắn thử"
+                );
+              } finally {
+                setTestingTelegram(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+          >
+            <Send className="h-3.5 w-3.5" />
+            {testingTelegram ? "Đang gửi..." : "Gửi tin nhắn thử"}
+          </button>
+        </div>
+
+        {telegramMsg && (
+          <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+            {telegramMsg}
+          </div>
+        )}
       </div>
 
       {error && (
