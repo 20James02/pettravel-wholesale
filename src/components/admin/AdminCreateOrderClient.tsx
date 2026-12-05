@@ -14,6 +14,10 @@ import {
   CheckCircle2,
   ShoppingBag,
   AlertTriangle,
+  Layers,
+  X,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { formatVnd, normalizeVietnamese } from "@/lib/text";
 
@@ -28,7 +32,27 @@ export interface VariantPickerItem {
   packUnit: string;
   wholesalePrice: number;
   stockQty: number;
+  stockStatus: string;
   imageUrl: string;
+}
+
+export interface PickerProductItem {
+  id: string;
+  code: string;
+  name: string;
+  imageUrl: string;
+  categoryId: string;
+  categoryName: string;
+  totalStock: number;
+  minPrice: number;
+  variants: VariantPickerItem[];
+}
+
+export interface PickerCategoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  count: number;
 }
 
 interface DraftLineItem {
@@ -54,10 +78,14 @@ interface PhoneLookupResult {
   unlinkedOrdersCount: number;
 }
 
+const PAGE_SIZE = 20;
+
 export function AdminCreateOrderClient({
-  variants,
+  categories,
+  products,
 }: {
-  variants: VariantPickerItem[];
+  categories: PickerCategoryItem[];
+  products: PickerProductItem[];
 }) {
   const router = useRouter();
 
@@ -85,8 +113,21 @@ export function AdminCreateOrderClient({
   const [discountAmount, setDiscountAmount] = useState(0);
   const [note, setNote] = useState("");
 
-  // Variant picker & cart lines
+  // Homepage-style Product Picker Filters
   const [skuSearch, setSkuSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [stockFilter, setStockFilter] = useState<"ALL" | "IN_STOCK" | "LOW_STOCK">("IN_STOCK");
+  const [sortBy, setSortBy] = useState<"code" | "price_asc" | "price_desc" | "stock_desc">("code");
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+
+  // Per-product active Color/Size selection & inline qty & multi-variant drawer
+  const [selectedChoice, setSelectedChoice] = useState<
+    Record<string, { color: string; size: string }>
+  >({});
+  const [inlineQty, setInlineQty] = useState<Record<string, number>>({});
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
+
+  // Draft Order Lines
   const [lines, setLines] = useState<DraftLineItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -111,10 +152,14 @@ export function AdminCreateOrderClient({
           setLookup(json);
           if (json.customer) {
             setShippingName((prev) =>
-              prev.trim() ? prev : json.customer!.shopName || json.customer!.fullName
+              prev.trim()
+                ? prev
+                : json.customer!.shopName || json.customer!.fullName
             );
             setZaloPhone((prev) =>
-              prev.trim() ? prev : json.customer!.zaloPhone || json.customer!.phone
+              prev.trim()
+                ? prev
+                : json.customer!.zaloPhone || json.customer!.phone
             );
             setShippingAddress((prev) =>
               prev.trim() ? prev : json.customer!.address
@@ -139,32 +184,73 @@ export function AdminCreateOrderClient({
     };
   }, [phone]);
 
-  // Fast client-side SKU search (capped at 25 results for 0ms lag across 3,100+ variants)
-  const searchResults = useMemo(() => {
+  // Filtered & sorted products (homepage-style)
+  const filteredProducts = useMemo(() => {
     const q = normalizeVietnamese(skuSearch.trim());
-    if (!q) return variants.filter((v) => v.stockQty > 0).slice(0, 15);
-    const matches: VariantPickerItem[] = [];
-    for (const v of variants) {
-      const hay = normalizeVietnamese(
-        `${v.productCode} ${v.sku} ${v.productName} ${v.color} ${v.size}`
-      );
-      if (hay.includes(q)) {
-        matches.push(v);
-        if (matches.length >= 25) break;
+    const list = products.filter((p) => {
+      if (categoryFilter && p.categoryId !== categoryFilter) return false;
+      if (stockFilter === "IN_STOCK" && p.totalStock <= 0) return false;
+      if (
+        stockFilter === "LOW_STOCK" &&
+        !p.variants.some((v) => v.stockQty > 0 && v.stockQty <= 10)
+      ) {
+        return false;
       }
-    }
-    return matches;
-  }, [variants, skuSearch]);
+      if (!q) return true;
+      const prodHay = normalizeVietnamese(
+        `${p.code} ${p.name} ${p.categoryName}`
+      );
+      if (prodHay.includes(q)) return true;
+      return p.variants.some((v) =>
+        normalizeVietnamese(`${v.sku} ${v.color} ${v.size}`).includes(q)
+      );
+    });
 
-  const addVariantLine = (v: VariantPickerItem) => {
-    if (v.stockQty <= 0) return;
+    if (sortBy === "price_asc") {
+      return [...list].sort((a, b) => a.minPrice - b.minPrice);
+    }
+    if (sortBy === "price_desc") {
+      return [...list].sort((a, b) => b.minPrice - a.minPrice);
+    }
+    if (sortBy === "stock_desc") {
+      return [...list].sort((a, b) => b.totalStock - a.totalStock);
+    }
+    return list;
+  }, [products, skuSearch, categoryFilter, stockFilter, sortBy]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleLimit),
+    [filteredProducts, visibleLimit]
+  );
+
+  const lineQtyByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of lines) map.set(l.variant.id, l.quantity);
+    return map;
+  }, [lines]);
+
+  const getActiveVariant = (p: PickerProductItem): VariantPickerItem => {
+    const choice = selectedChoice[p.id];
+    if (choice) {
+      const exact = p.variants.find(
+        (v) => v.color === choice.color && v.size === choice.size
+      );
+      if (exact) return exact;
+      const byColor = p.variants.find((v) => v.color === choice.color);
+      if (byColor) return byColor;
+    }
+    return p.variants.find((v) => v.stockQty > 0) || p.variants[0];
+  };
+
+  const addVariantLine = (v: VariantPickerItem, qtyToAdd = 1) => {
+    if (v.stockQty <= 0 || qtyToAdd <= 0) return;
     setLines((prev) => {
       const idx = prev.findIndex((l) => l.variant.id === v.id);
       if (idx >= 0) {
         const copy = [...prev];
         copy[idx] = {
           ...copy[idx],
-          quantity: Math.min(v.stockQty, copy[idx].quantity + 1),
+          quantity: Math.min(v.stockQty, copy[idx].quantity + qtyToAdd),
         };
         return copy;
       }
@@ -172,7 +258,7 @@ export function AdminCreateOrderClient({
         ...prev,
         {
           variant: v,
-          quantity: 1,
+          quantity: Math.min(v.stockQty, qtyToAdd),
           unitPrice: v.wholesalePrice,
           note: "",
         },
@@ -188,6 +274,10 @@ export function AdminCreateOrderClient({
   const totalUnits = useMemo(
     () => lines.reduce((s, l) => s + l.quantity, 0),
     [lines]
+  );
+
+  const hasActiveFilter = Boolean(
+    skuSearch.trim() || categoryFilter || stockFilter !== "IN_STOCK" || sortBy !== "code"
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -261,10 +351,10 @@ export function AdminCreateOrderClient({
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* LEFT COLUMN: Customer Phone + Product Picker */}
+        {/* LEFT COLUMN: Customer Phone + Homepage-style Product Picker */}
         <div className="space-y-5 lg:col-span-8">
           {/* 1. Customer Phone Lookup */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-xs">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Phone className="h-4 w-4 text-teal-700" />
               1. Thông tin khách hàng &amp; Số điện thoại gán đơn
@@ -341,7 +431,6 @@ export function AdminCreateOrderClient({
               </div>
             </div>
 
-            {/* Live Phone Lookup Status Banner */}
             {lookingUp && (
               <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
                 Đang kiểm tra số điện thoại trong hệ thống đại lý...
@@ -361,7 +450,10 @@ export function AdminCreateOrderClient({
                 <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                 <div>
                   <div>
-                    SĐT <span className="font-mono font-bold">{lookup.normalizedPhone}</span>{" "}
+                    SĐT{" "}
+                    <span className="font-mono font-bold">
+                      {lookup.normalizedPhone}
+                    </span>{" "}
                     chưa có tài khoản — Đơn sẽ được lưu theo SĐT này và{" "}
                     <b>tự động gắn vào khách hàng</b> ngay khi Admin tạo tài khoản cho SĐT này sau này!
                   </div>
@@ -375,78 +467,364 @@ export function AdminCreateOrderClient({
             )}
           </div>
 
-          {/* 2. Fast SKU Search & Picker */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs">
-            <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <ShoppingBag className="h-4 w-4 text-teal-700" />
-              2. Tìm &amp; Thêm sản phẩm vào đơn ({variants.length} phân loại)
-            </h2>
-
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={skuSearch}
-                onChange={(e) => setSkuSearch(e.target.value)}
-                placeholder="Gõ mã SP (S01, C001), SKU, tên mẫu, màu, size để chọn nhanh..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-              />
+          {/* 2. Homepage-Style Product Picker */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                <ShoppingBag className="h-4 w-4 text-teal-700" />
+                2. Chọn sản phẩm lên đơn ({filteredProducts.length}/{products.length} mẫu)
+              </h2>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkuSearch("");
+                    setCategoryFilter("");
+                    setStockFilter("IN_STOCK");
+                    setSortBy("code");
+                    setVisibleLimit(PAGE_SIZE);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200"
+                >
+                  <X className="h-3 w-3" /> Xóa bộ lọc
+                </button>
+              )}
             </div>
 
-            <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-              {searchResults.length === 0 ? (
-                <div className="p-4 text-center text-slate-400">
-                  Không tìm thấy phân loại nào khớp &ldquo;{skuSearch}&rdquo;
+            {/* Category Pills (like Homepage) */}
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter("");
+                  setVisibleLimit(PAGE_SIZE);
+                }}
+                className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
+                  categoryFilter === ""
+                    ? "bg-teal-700 text-white"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600"
+                }`}
+              >
+                Tất cả ({products.length})
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter(cat.id);
+                    setVisibleLimit(PAGE_SIZE);
+                  }}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
+                    categoryFilter === cat.id
+                      ? "bg-teal-700 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600"
+                  }`}
+                >
+                  {cat.name} ({cat.count})
+                </button>
+              ))}
+            </div>
+
+            {/* Search + Stock Filter + Sort */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <div className="relative sm:col-span-6">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={skuSearch}
+                  onChange={(e) => {
+                    setSkuSearch(e.target.value);
+                    setVisibleLimit(PAGE_SIZE);
+                  }}
+                  placeholder="Tìm mã SP (S01, C001), SKU, tên mẫu, màu, size..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+              <select
+                aria-label="Lọc tình trạng kho"
+                value={stockFilter}
+                onChange={(e) => {
+                  setStockFilter(e.target.value as typeof stockFilter);
+                  setVisibleLimit(PAGE_SIZE);
+                }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 sm:col-span-3"
+              >
+                <option value="IN_STOCK">Chỉ hàng còn kho</option>
+                <option value="ALL">Tất cả (gồm hết hàng)</option>
+                <option value="LOW_STOCK">Sắp hết (≤ 10)</option>
+              </select>
+              <select
+                aria-label="Sắp xếp sản phẩm"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 sm:col-span-3"
+              >
+                <option value="code">Mã SP (A → Z)</option>
+                <option value="price_asc">Giá sỉ tăng dần</option>
+                <option value="price_desc">Giá sỉ giảm dần</option>
+                <option value="stock_desc">Tồn kho nhiều nhất</option>
+              </select>
+            </div>
+
+            {/* Grouped Product Picker List */}
+            <div className="max-h-[460px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+              {visibleProducts.length === 0 ? (
+                <div className="p-6 text-center text-slate-400">
+                  Không có sản phẩm nào khớp bộ lọc hiện tại.
                 </div>
               ) : (
-                searchResults.map((v) => {
-                  const outOfStock = v.stockQty <= 0;
+                visibleProducts.map((product) => {
+                  const activeVar = getActiveVariant(product);
+                  const colors = Array.from(
+                    new Set(product.variants.map((v) => v.color))
+                  );
+                  const sizesForColor = product.variants.filter(
+                    (v) => v.color === activeVar.color
+                  );
+                  const sizes = Array.from(
+                    new Set(sizesForColor.map((v) => v.size))
+                  );
+                  const qtyInput = inlineQty[activeVar.id] ?? 1;
+                  const isExpanded = expandedProductId === product.id;
+                  const addedCount = product.variants.reduce(
+                    (s, v) => s + (lineQtyByVariant.get(v.id) || 0),
+                    0
+                  );
+
                   return (
-                    <div
-                      key={v.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <img
-                          src={v.imageUrl || "/brand-logo.png"}
-                          alt={v.sku}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-slate-200 object-cover"
-                        />
-                        <div className="min-w-0">
-                          <div className="truncate font-bold text-slate-900">
-                            <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px]">
-                              {v.sku}
-                            </span>
-                            {v.productName}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {v.variantName} · Kho:{" "}
-                            <b className={outOfStock ? "text-rose-600" : "text-emerald-700"}>
-                              {v.stockQty}
-                            </b>{" "}
-                            · Giá sỉ: <b className="text-teal-700">{formatVnd(v.wholesalePrice)}</b>
+                    <div key={product.id} className="bg-white">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 hover:bg-slate-50/70">
+                        {/* Product info */}
+                        <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
+                          <img
+                            src={activeVar.imageUrl || product.imageUrl || "/brand-logo.png"}
+                            alt={product.code}
+                            loading="lazy"
+                            className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800">
+                                {product.code}
+                              </span>
+                              <span className="text-[10px] font-semibold text-teal-700">
+                                {product.categoryName}
+                              </span>
+                              {addedCount > 0 && (
+                                <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                  Đã chọn {addedCount}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate font-bold text-slate-900">
+                              {product.name}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              SKU: <span className="font-mono">{activeVar.sku}</span> ·{" "}
+                              <b className="text-teal-700">
+                                {formatVnd(activeVar.wholesalePrice)}
+                              </b>{" "}
+                              · Kho:{" "}
+                              <b
+                                className={
+                                  activeVar.stockQty <= 0
+                                    ? "text-rose-600"
+                                    : "text-emerald-700"
+                                }
+                              >
+                                {activeVar.stockQty}
+                              </b>
+                            </div>
                           </div>
                         </div>
+
+                        {/* Inline Color + Size + Qty + Add */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {colors.length > 1 && (
+                            <select
+                              aria-label={`Chọn màu ${product.code}`}
+                              value={activeVar.color}
+                              onChange={(e) => {
+                                const nextColor = e.target.value;
+                                const match =
+                                  product.variants.find(
+                                    (v) =>
+                                      v.color === nextColor &&
+                                      v.size === activeVar.size
+                                  ) ||
+                                  product.variants.find(
+                                    (v) => v.color === nextColor
+                                  );
+                                setSelectedChoice((prev) => ({
+                                  ...prev,
+                                  [product.id]: {
+                                    color: nextColor,
+                                    size: match?.size || activeVar.size,
+                                  },
+                                }));
+                              }}
+                              className="h-7 w-[118px] truncate rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-800"
+                            >
+                              {colors.map((cl) => (
+                                <option key={cl} value={cl}>
+                                  {cl}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          {sizes.length > 1 ? (
+                            <select
+                              aria-label={`Chọn size ${product.code}`}
+                              value={activeVar.size}
+                              onChange={(e) =>
+                                setSelectedChoice((prev) => ({
+                                  ...prev,
+                                  [product.id]: {
+                                    color: activeVar.color,
+                                    size: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="h-7 w-[80px] truncate rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-800"
+                            >
+                              {sizes.map((sz) => (
+                                <option key={sz} value={sz}>
+                                  {sz}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="inline-flex h-7 items-center rounded-md bg-slate-100 px-2 text-[10px] font-semibold text-slate-600">
+                              {activeVar.size}
+                            </span>
+                          )}
+
+                          <input
+                            type="number"
+                            min={1}
+                            max={Math.max(1, activeVar.stockQty)}
+                            disabled={activeVar.stockQty <= 0}
+                            value={qtyInput}
+                            onChange={(e) =>
+                              setInlineQty((prev) => ({
+                                ...prev,
+                                [activeVar.id]: Math.max(
+                                  1,
+                                  parseInt(e.target.value || "1", 10)
+                                ),
+                              }))
+                            }
+                            className="h-7 w-14 rounded-lg border border-slate-200 px-1.5 text-right font-mono text-xs font-bold"
+                          />
+
+                          <button
+                            type="button"
+                            disabled={activeVar.stockQty <= 0}
+                            onClick={() => addVariantLine(activeVar, qtyInput)}
+                            className="inline-flex h-7 items-center gap-1 rounded-lg bg-teal-700 px-2.5 text-[11px] font-bold text-white hover:bg-teal-800 disabled:bg-slate-200 disabled:text-slate-400"
+                          >
+                            <Plus className="h-3.5 w-3.5" /> Thêm
+                          </button>
+
+                          {product.variants.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedProductId(
+                                  isExpanded ? null : product.id
+                                )
+                              }
+                              className="inline-flex h-7 items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 text-[10px] font-bold text-teal-800 hover:bg-teal-100"
+                              title="Mở bảng chọn nhanh tất cả màu & size"
+                            >
+                              <Layers className="h-3 w-3" />
+                              {product.variants.length} loại
+                              {isExpanded ? (
+                                <ChevronUp className="h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="h-3 w-3" />
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={outOfStock}
-                        onClick={() => addVariantLine(v)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800 disabled:bg-slate-200 disabled:text-slate-400"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Thêm
-                      </button>
+
+                      {/* Expandable Multi-Variant Quick Picker */}
+                      {isExpanded && (
+                        <div className="border-t border-slate-100 bg-slate-50/80 px-3 py-2">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {product.variants.map((v) => {
+                              const inOrder = lineQtyByVariant.get(v.id) || 0;
+                              return (
+                                <div
+                                  key={v.id}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="truncate font-bold text-slate-800">
+                                      {v.color} · {v.size}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">
+                                      {formatVnd(v.wholesalePrice)} · Kho:{" "}
+                                      <b>{v.stockQty}</b>
+                                      {inOrder > 0 && (
+                                        <span className="ml-1 font-bold text-emerald-700">
+                                          (đã chọn {inOrder})
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={v.stockQty <= 0}
+                                    onClick={() => addVariantLine(v, 1)}
+                                    className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-teal-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-teal-800 disabled:bg-slate-200 disabled:text-slate-400"
+                                  >
+                                    <Plus className="h-3 w-3" /> 1
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })
               )}
             </div>
 
+            {filteredProducts.length > visibleLimit && (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-1.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                >
+                  Xem thêm ({filteredProducts.length - visibleLimit} mẫu còn lại)
+                </button>
+              </div>
+            )}
+
             {/* Selected Items Table */}
             {lines.length > 0 && (
-              <div className="mt-3 overflow-x-auto rounded-xl border border-teal-200">
+              <div className="mt-4 overflow-x-auto rounded-xl border border-teal-200">
+                <div className="flex items-center justify-between bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900">
+                  <span>
+                    Danh sách sản phẩm trong đơn ({lines.length} SKU · {totalUnits} SP)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLines([])}
+                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                  >
+                    Xóa hết
+                  </button>
+                </div>
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-teal-50/70 text-[10px] font-bold uppercase text-teal-900">
+                  <thead className="border-b border-teal-100 bg-teal-50/40 text-[10px] font-bold uppercase text-teal-900">
                     <tr>
                       <th className="px-3 py-2">Sản phẩm / SKU</th>
                       <th className="px-2 py-2 text-right">Đơn giá (VND)</th>
@@ -463,7 +841,8 @@ export function AdminCreateOrderClient({
                             {line.variant.sku}
                           </div>
                           <div className="max-w-[220px] truncate text-[11px] text-slate-600">
-                            {line.variant.productName} ({line.variant.variantName})
+                            {line.variant.productName} ({line.variant.color} ·{" "}
+                            {line.variant.size})
                           </div>
                         </td>
                         <td className="px-2 py-2 text-right">
@@ -513,7 +892,9 @@ export function AdminCreateOrderClient({
                           <button
                             type="button"
                             onClick={() =>
-                              setLines((prev) => prev.filter((_, i) => i !== idx))
+                              setLines((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
                             }
                             className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                           >
@@ -531,7 +912,7 @@ export function AdminCreateOrderClient({
 
         {/* RIGHT COLUMN: Order Summary & Submit */}
         <aside className="lg:col-span-4">
-          <div className="sticky top-[76px] space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs">
+          <div className="sticky top-[76px] space-y-4 rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-xs">
             <h2 className="text-sm font-bold text-slate-900">
               3. Trạng thái &amp; Thanh toán
             </h2>
@@ -600,7 +981,9 @@ export function AdminCreateOrderClient({
                     step={5000}
                     value={shippingFee}
                     onChange={(e) =>
-                      setShippingFee(Math.max(0, parseInt(e.target.value || "0", 10)))
+                      setShippingFee(
+                        Math.max(0, parseInt(e.target.value || "0", 10))
+                      )
                     }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
                   />
@@ -640,8 +1023,12 @@ export function AdminCreateOrderClient({
 
             <div className="space-y-1.5 border-t border-slate-100 pt-3">
               <div className="flex justify-between text-slate-600">
-                <span>Tạm tính ({totalUnits} SP / {lines.length} SKU):</span>
-                <span className="font-bold tabular-nums">{formatVnd(subtotal)}</span>
+                <span>
+                  Tạm tính ({totalUnits} SP / {lines.length} SKU):
+                </span>
+                <span className="font-bold tabular-nums">
+                  {formatVnd(subtotal)}
+                </span>
               </div>
               {discountAmount > 0 && (
                 <div className="flex justify-between text-rose-600">
