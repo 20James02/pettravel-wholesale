@@ -407,6 +407,10 @@ export async function POST(request: Request) {
     });
 
     // Notify customer about newly created order & record server-side PURCHASE analytics event
+    const reqUa = request.headers.get("user-agent") || "";
+    const purchaseDeviceType = /Mobile|Android|iPhone|iPad|iPod/i.test(reqUa)
+      ? "MOBILE"
+      : "DESKTOP";
     await Promise.all([
       prisma.notification.create({
         data: {
@@ -427,7 +431,7 @@ export async function POST(request: Request) {
             path: "/checkout",
             productCode: createdOrder.orderCode,
             value: totalAmount,
-            deviceType: "DESKTOP",
+            deviceType: purchaseDeviceType,
           },
         })
         .catch(() => {}),

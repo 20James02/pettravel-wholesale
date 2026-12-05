@@ -92,6 +92,21 @@ export async function PATCH(
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
+    // CANCELLED is a terminal state: prevent reviving or editing items without re-deducting stock
+    if (
+      existing.status === "CANCELLED" &&
+      ((parsed.data.status && parsed.data.status !== "CANCELLED") ||
+        parsed.data.items !== undefined)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Đơn hàng đã hủy không thể khôi phục hoặc chỉnh sửa sản phẩm; vui lòng tạo đơn mới",
+        },
+        { status: 400 }
+      );
+    }
+
     const timeline = parseTimeline(existing.timelineJson);
     const eventsToAdd: TimelineEvent[] = [];
     const nowIso = new Date().toISOString();
@@ -170,6 +185,17 @@ export async function PATCH(
 
     const updated = await prisma.$transaction(async (tx) => {
       if (shouldRestoreAllStock) {
+        // Atomically claim non-CANCELLED -> CANCELLED to prevent double stock/voucher restoration
+        const claimed = await tx.order.updateMany({
+          where: { id, status: { not: "CANCELLED" } },
+          data: { status: "CANCELLED" },
+        });
+        if (claimed.count !== 1) {
+          throw new Error(
+            "ORDER_ALREADY_CANCELLED:Đơn hàng này đã được hủy trước đó"
+          );
+        }
+
         for (const item of existing.items) {
           if (!item.variantId) continue;
           const v = await tx.productVariant.update({
@@ -372,6 +398,12 @@ export async function PATCH(
       return NextResponse.json(
         { error: err.message.replace("INSUFFICIENT_STOCK:", "") },
         { status: 400 }
+      );
+    }
+    if (err instanceof Error && err.message.startsWith("ORDER_ALREADY_CANCELLED:")) {
+      return NextResponse.json(
+        { error: err.message.replace("ORDER_ALREADY_CANCELLED:", "") },
+        { status: 409 }
       );
     }
     console.error("PATCH /api/admin/orders/[id] error:", err);
