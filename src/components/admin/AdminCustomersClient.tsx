@@ -230,7 +230,7 @@ export function AdminCustomersClient({
 
   const copyZaloCreds = () => {
     if (!createdCreds) return;
-    const text = `Chào ${createdCreds.shopName}, PT.PET đã tạo tài khoản sỉ cho bạn:\n- SĐT đăng nhập: ${createdCreds.phone}\n- Mật khẩu tạm: ${createdCreds.tempPassword}\n(Vui lòng đăng nhập và đổi mật khẩu mới ở lần đầu tiên để xem giá sỉ và đặt hàng)`;
+    const text = `Chào ${createdCreds.shopName}, LyePet WholeSale đã tạo tài khoản sỉ cho bạn:\n- SĐT đăng nhập: ${createdCreds.phone}\n- Mật khẩu tạm: ${createdCreds.tempPassword}\n(Vui lòng đăng nhập và đổi mật khẩu mới ở lần đầu tiên để xem giá sỉ và đặt hàng)`;
     navigator.clipboard?.writeText(text);
     setCopiedCreds(true);
     setTimeout(() => setCopiedCreds(false), 1800);

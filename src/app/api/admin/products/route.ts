@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     let brand = await prisma.brand.findFirst();
     if (!brand) {
       brand = await prisma.brand.create({
-        data: { name: "PT.PET", slug: "pt-pet" },
+        data: { name: "LyePet WholeSale", slug: "pt-pet" },
       });
     }
 

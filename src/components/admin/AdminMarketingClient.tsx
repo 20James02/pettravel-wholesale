@@ -198,11 +198,11 @@ export function AdminMarketingClient({
     const minStr =
       v.minOrderValue > 0 ? ` cho đơn từ ${formatVnd(v.minOrderValue)}` : "";
     const text = [
-      `🎁 PT.PET GỬI TẶNG ƯU ĐÃI RIÊNG`,
+      `🎁 LYEPET WHOLESALE GỬI TẶNG ƯU ĐÃI RIÊNG`,
       `Mã Voucher: ${v.code}`,
       `Ưu đãi: ${v.title} (${discountStr}${minStr})`,
       `Hạn sử dụng: ${new Date(v.expiresAt).toLocaleDateString("vi-VN")}`,
-      `Shop nhập mã ${v.code} khi lên đơn trên web PT.PET nhé!`,
+      `Shop nhập mã ${v.code} khi lên đơn trên web LyePet WholeSale nhé!`,
     ].join("\n");
     navigator.clipboard?.writeText(text);
     setCopiedId(v.id);

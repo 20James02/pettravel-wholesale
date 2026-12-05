@@ -179,7 +179,7 @@ export function getBillPaymentInfo(order: BillOrderData) {
 }
 
 /**
- * Renders the compact PDF-style PT Pet WholeSale Reconciliation Bill onto a
+ * Renders the compact PDF-style LyePet WholeSale Reconciliation Bill onto a
  * high-DPI Canvas and triggers a reliable Blob PNG download (zero external deps).
  */
 export async function exportOrderBillPng(
@@ -286,7 +286,7 @@ export async function exportOrderBillPng(
     ctx.font = `900 13px ${fontSans}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("PT.P", PAD + logoSize / 2, y + logoSize / 2 + 1);
+    ctx.fillText("LP", PAD + logoSize / 2, y + logoSize / 2 + 1);
   }
 
   // Brand text
@@ -294,7 +294,7 @@ export async function exportOrderBillPng(
   ctx.textBaseline = "top";
   ctx.fillStyle = "#0f172a";
   ctx.font = `800 16px ${fontSans}`;
-  ctx.fillText("PT Pet WholeSale", PAD + 52, y);
+  ctx.fillText("LyePet WholeSale", PAD + 52, y);
 
   ctx.fillStyle = "#475569";
   ctx.font = `500 11px ${fontSans}`;
@@ -652,14 +652,14 @@ export async function exportOrderBillPng(
   ctx.fillStyle = "#0f172a";
   ctx.font = `700 11px ${fontSans}`;
   ctx.fillText(
-    "Cảm ơn Quý Đại Lý đã tin tưởng nhập hàng tại PT Pet WholeSale!",
+    "Cảm ơn Quý Đại Lý đã tin tưởng nhập hàng tại LyePet WholeSale!",
     PAD,
     y + 20
   );
   ctx.fillStyle = "#64748b";
   ctx.font = `500 10px ${fontSans}`;
   ctx.fillText(
-    "Chứng từ được xuất tự động từ hệ thống Kho Sỉ PT Pet WholeSale.",
+    "Chứng từ được xuất tự động từ hệ thống Kho Sỉ LyePet WholeSale.",
     PAD,
     y + 36
   );

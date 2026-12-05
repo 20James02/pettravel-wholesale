@@ -66,7 +66,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: "website",
       locale: "vi_VN",
       url: "/",
-      siteName: "PT Pet WholeSale",
+      siteName: "LyePet WholeSale",
       title,
       description,
       images: [

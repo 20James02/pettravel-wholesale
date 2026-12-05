@@ -122,7 +122,7 @@ export const BANK_INFO = {
   bankCode: "MB",
   bankName: "MB Bank (Ngân hàng Quân Đội)",
   accountNo: "0901888999",
-  accountName: "CONG TY PT PET WHOLESALE",
+  accountName: "CONG TY LYEPET WHOLESALE",
   zaloSupport: "0901.888.999",
 };
 

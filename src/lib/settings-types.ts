@@ -20,15 +20,15 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   zaloPhone: ADMIN_ZALO_PHONE,
   zaloName: ADMIN_ZALO_NAME,
   zaloSampleMessage:
-    "Chào Admin PT.PET, tôi muốn đăng ký tài khoản đại lý sỉ.\n- Tên cửa hàng / Hộ kinh doanh: \n- Số điện thoại đăng nhập: \n- Địa chỉ giao hàng: ",
+    "Chào Admin LyePet WholeSale, tôi muốn đăng ký tài khoản đại lý sỉ.\n- Tên cửa hàng / Hộ kinh doanh: \n- Số điện thoại đăng nhập: \n- Địa chỉ giao hàng: ",
   bankName: BANK_INFO.bankName,
   bankAccountNumber: BANK_INFO.accountNo,
   bankAccountName: BANK_INFO.accountName,
   firstOrderDepositAmount: 300000,
   freeshipThreshold: 5000000,
   supportHotline: ADMIN_ZALO_PHONE,
-  ogTitle: "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng",
+  ogTitle: "LyePet WholeSale - Tổng kho Phụ Kiện Thú Cưng",
   ogDescription:
-    "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng. Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
+    "LyePet WholeSale - Tổng kho Phụ Kiện Thú Cưng. Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.",
   ogImageUrl: "/brand-logo.png",
 };

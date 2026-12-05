@@ -165,12 +165,12 @@ export function Header({
         <Link href="/" className="flex shrink-0 items-center gap-2">
           <img
             src="/brand-logo.png"
-            alt="PT Pet WholeSale"
+            alt="LyePet WholeSale"
             className="h-9 w-9 shrink-0 rounded-lg bg-white object-cover shadow-sm ring-1 ring-white/25"
           />
           <div className="hidden sm:block">
             <div className="text-sm font-bold leading-tight text-white">
-              PT Pet WholeSale
+              LyePet WholeSale
             </div>
             <div className="text-[9px] font-bold tracking-wide text-teal-300">
               Tổng kho Phụ Kiện Thú Cưng

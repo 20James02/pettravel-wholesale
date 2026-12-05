@@ -2,7 +2,7 @@ export const ADMIN_ZALO_PHONE =
   process.env.NEXT_PUBLIC_ADMIN_ZALO_PHONE || "0901888999";
 
 export const ADMIN_ZALO_NAME =
-  process.env.NEXT_PUBLIC_ADMIN_ZALO_NAME || "PT.PET Kho Sỉ Tổng";
+  process.env.NEXT_PUBLIC_ADMIN_ZALO_NAME || "LyePet WholeSale Kho Sỉ Tổng";
 
 export function getAdminZaloUrl(): string {
   const digits = ADMIN_ZALO_PHONE.replace(/\D/g, "");

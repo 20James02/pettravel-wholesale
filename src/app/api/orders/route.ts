@@ -231,7 +231,7 @@ export async function POST(request: Request) {
           : "Đại lý đã gửi đơn đặt hàng sỉ",
         at: now.toISOString(),
         actor: user.shopName || user.fullName,
-        note: `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`,
+        note: `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`,
       },
     ];
 
@@ -309,7 +309,7 @@ export async function POST(request: Request) {
         data: {
           userId: user.id,
           title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
-          message: `Admin PT.PET sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
+          message: `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
           type: "ORDER",
           linkUrl: `/orders/${createdOrder.id}`,
         },

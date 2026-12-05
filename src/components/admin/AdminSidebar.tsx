@@ -167,7 +167,7 @@ export function AdminSidebar({
       <div className="mb-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 lg:hidden print:hidden">
         <div>
           <div className="text-xs font-bold text-slate-900">
-            Trung tâm Quản trị PT.PET
+            Trung tâm Quản trị LyePet WholeSale
           </div>
           <div className="text-[11px] text-slate-500">
             {userName} · {ROLE_LABELS[userRole]}
@@ -191,7 +191,7 @@ export function AdminSidebar({
               <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <div className="text-sm font-bold text-teal-800">
-                    PT.PET Admin
+                    LyePet WholeSale Admin
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {ROLE_LABELS[userRole]}

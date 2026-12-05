@@ -67,7 +67,7 @@ export function CartDrawer({ isAuthenticated }: { isAuthenticated: boolean }) {
       return `${idx + 1}. [${it.sku}] ${it.productName} (${it.variantName}) x ${it.quantity} ${it.packUnit} = ${formatVnd(unit * it.quantity)}`;
     });
     const text = [
-      `BÁO GIÁ ĐƠN SỈ PT.PET (${summary.skuCount} SKU · ${summary.totalUnits} SP):`,
+      `BÁO GIÁ ĐƠN SỈ LYEPET WHOLESALE (${summary.skuCount} SKU · ${summary.totalUnits} SP):`,
       ...lines,
       `Tạm tính: ${formatVnd(summary.subtotal)}`,
       `(Phí ship xác nhận theo thực tế qua Zalo)`,

@@ -142,7 +142,7 @@ export async function PATCH(
           actor: user.shopName || user.fullName,
           note: parsed.data.paymentReference
             ? `Mã GD / Ghi chú: ${parsed.data.paymentReference}`
-            : "Đang chờ kế toán Pet Travel xác nhận tiền về",
+            : "Đang chờ kế toán LyePet WholeSale xác nhận tiền về",
         },
       ];
 

@@ -89,7 +89,7 @@ export function AdminSettingsClient({
 
   const previewImg = form.ogImageUrl?.trim() || "/brand-logo.png";
   const previewTitle =
-    form.ogTitle?.trim() || "PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng";
+    form.ogTitle?.trim() || "LyePet WholeSale - Tổng kho Phụ Kiện Thú Cưng";
   const previewDesc =
     form.ogDescription?.trim() ||
     "Bảng giá sỉ phụ kiện thú cưng cập nhật thời gian thực, tìm kiếm SKU tức thì và đặt hàng siêu tốc.";
@@ -175,7 +175,7 @@ export function AdminSettingsClient({
                 maxLength={160}
                 value={form.ogTitle || ""}
                 onChange={(e) => setForm({ ...form, ogTitle: e.target.value })}
-                placeholder="PT Pet WholeSale - Tổng kho Phụ Kiện Thú Cưng"
+                placeholder="LyePet WholeSale - Tổng kho Phụ Kiện Thú Cưng"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2"
               />
             </div>

@@ -307,7 +307,7 @@ export function AdminDashboard({
 
   const copyCredentialsForZalo = () => {
     if (!createdCredentials) return;
-    const text = `Chào ${createdCredentials.shopName}, PT.PET đã tạo tài khoản sỉ cho bạn:\n- SĐT đăng nhập: ${createdCredentials.phone}\n- Mật khẩu tạm: ${createdCredentials.tempPassword}\n(Vui lòng đăng nhập và đổi mật khẩu mới ở lần đầu tiên để xem giá sỉ và đặt hàng)`;
+    const text = `Chào ${createdCredentials.shopName}, LyePet WholeSale đã tạo tài khoản sỉ cho bạn:\n- SĐT đăng nhập: ${createdCredentials.phone}\n- Mật khẩu tạm: ${createdCredentials.tempPassword}\n(Vui lòng đăng nhập và đổi mật khẩu mới ở lần đầu tiên để xem giá sỉ và đặt hàng)`;
     navigator.clipboard?.writeText(text);
     setCopiedCreds(true);
     setTimeout(() => setCopiedCreds(false), 1800);
@@ -325,7 +325,7 @@ export function AdminDashboard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Quản trị Kho Sỉ Pet Travel
+            Quản trị Kho Sỉ LyePet WholeSale
           </h1>
           <p className="text-xs text-slate-500">
             Cập nhật nhanh giá sỉ/tồn kho, xử lý đơn hàng và cấp tài khoản đại

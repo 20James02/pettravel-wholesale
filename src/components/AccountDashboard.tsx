@@ -604,7 +604,7 @@ export function AccountDashboard({
                     type="tel"
                     value={zaloPhone}
                     onChange={(e) => setZaloPhone(e.target.value)}
-                    placeholder="Số Zalo Admin PT.PET nhắn chốt đơn"
+                    placeholder="Số Zalo Admin LyePet WholeSale nhắn chốt đơn"
                     className="min-h-[42px] w-full rounded-xl border border-teal-200 bg-teal-50/20 px-3.5 py-2 text-base text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none sm:text-sm"
                   />
                 </div>

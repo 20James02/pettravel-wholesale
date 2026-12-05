@@ -199,7 +199,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
 
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
             <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
-            <span>Bảo mật bảng giá sỉ độc quyền cho đại lý PT.PET</span>
+            <span>Bảo mật bảng giá sỉ độc quyền cho đại lý LyePet WholeSale</span>
             <KeyRound className="h-3 w-3 text-slate-300" />
           </div>
         </div>

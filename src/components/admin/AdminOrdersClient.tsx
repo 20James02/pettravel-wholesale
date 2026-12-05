@@ -117,7 +117,7 @@ export function AdminOrdersClient({
           ? `Cọc giữ hàng: ${formatVnd(o.depositAmount)} (Còn lại COD: ${formatVnd(Math.max(0, o.totalAmount - o.depositAmount))})`
           : `Thanh toán COD: ${formatVnd(o.totalAmount)}`;
     const text = [
-      `PT.PET XÁC NHẬN ĐƠN HÀNG ${o.orderCode}`,
+      `LYEPET WHOLESALE XÁC NHẬN ĐƠN HÀNG ${o.orderCode}`,
       `Đại lý: ${o.shopName} (${o.shippingPhone})`,
       `Số lượng: ${o.itemCount} SKU · Tổng tiền: ${formatVnd(o.totalAmount)}`,
       payLine,

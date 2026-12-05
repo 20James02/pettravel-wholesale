@@ -117,7 +117,7 @@ export default function AdminOrderPrintPage({
         <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
           <div>
             <div className="text-lg font-extrabold tracking-tight">
-              PT.PET WHOLESALE — KHO SỈ THÚ CƯNG
+              LYEPET WHOLESALE — KHO SỈ THÚ CƯNG
             </div>
             <div className="text-xs text-slate-600">
               {mode === "PICKING"

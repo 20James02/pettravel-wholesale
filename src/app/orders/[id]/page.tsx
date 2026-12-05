@@ -400,7 +400,7 @@ export default function OrderDetailPage({
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
           <div className="text-xs leading-relaxed">
             <div className="text-sm font-bold">
-              Gửi đơn hàng thành công! Admin PT.PET sẽ sớm liên hệ qua Zalo{" "}
+              Gửi đơn hàng thành công! Admin LyePet WholeSale sẽ sớm liên hệ qua Zalo{" "}
               <span className="font-mono underline">
                 {order.zaloPhone || order.shippingPhone}
               </span>{" "}
@@ -484,7 +484,7 @@ export default function OrderDetailPage({
                 badge: "Hoàn thành",
                 badgeClass: "bg-emerald-700 text-white",
                 title: "Đơn hàng đã hoàn thành!",
-                desc: "Cảm ơn đại lý đã nhập hàng tại PT.PET. Bạn có thể yêu cầu xuất Hóa đơn điện tử hoặc bấm Đặt lại 1-Click bất cứ lúc nào.",
+                desc: "Cảm ơn đại lý đã nhập hàng tại LyePet WholeSale. Bạn có thể yêu cầu xuất Hóa đơn điện tử hoặc bấm Đặt lại 1-Click bất cứ lúc nào.",
               };
 
         return (
@@ -507,7 +507,7 @@ export default function OrderDetailPage({
             <button
               type="button"
               onClick={() => {
-                const msg = `Xin chào PT.PET, shop cần hỗ trợ/xác nhận đơn hàng ${order.orderCode} (Tổng ${formatVnd(order.totalAmount)}).`;
+                const msg = `Xin chào LyePet WholeSale, shop cần hỗ trợ/xác nhận đơn hàng ${order.orderCode} (Tổng ${formatVnd(order.totalAmount)}).`;
                 navigator.clipboard.writeText(msg).catch(() => {});
                 setZaloCopied(true);
                 setTimeout(() => setZaloCopied(false), 2500);

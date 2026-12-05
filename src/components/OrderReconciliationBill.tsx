@@ -159,12 +159,12 @@ export function OrderReconciliationBill({
               <div className="flex items-center gap-2.5">
                 <img
                   src="/brand-logo.png"
-                  alt="PT Pet WholeSale"
+                  alt="LyePet WholeSale"
                   className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
                 />
                 <div>
                   <div className="text-base font-extrabold leading-tight tracking-tight text-slate-900">
-                    PT Pet WholeSale
+                    LyePet WholeSale
                   </div>
                   <div className="text-[11px] text-slate-600">
                     Tổng kho Phụ Kiện Thú Cưng
@@ -379,10 +379,10 @@ export function OrderReconciliationBill({
             <div className="bill-keep-together mt-3.5 flex items-end justify-between border-t border-slate-200 pt-2.5 text-[10.5px] text-slate-500">
               <div>
                 <div className="font-bold text-slate-900">
-                  Cảm ơn Quý Đại Lý đã tin tưởng nhập hàng tại PT Pet WholeSale!
+                  Cảm ơn Quý Đại Lý đã tin tưởng nhập hàng tại LyePet WholeSale!
                 </div>
                 <div>
-                  Chứng từ được xuất tự động từ hệ thống Kho Sỉ PT Pet WholeSale.
+                  Chứng từ được xuất tự động từ hệ thống Kho Sỉ LyePet WholeSale.
                 </div>
               </div>
               <div className="min-w-[170px] text-center">
