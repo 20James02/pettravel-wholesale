@@ -181,6 +181,12 @@ export async function PATCH(
             data: { stockStatus: v.stockQty < 10 ? "LOW_STOCK" : "IN_STOCK" },
           });
         }
+        if (existing.voucherCode) {
+          await tx.voucher.updateMany({
+            where: { code: existing.voucherCode, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
       }
 
       let subtotal = existing.subtotal;
@@ -211,22 +217,52 @@ export async function PATCH(
         const allVariantIds = new Set([...oldQtyMap.keys(), ...newQtyMap.keys()]);
         for (const vid of allVariantIds) {
           const delta = (newQtyMap.get(vid) ?? 0) - (oldQtyMap.get(vid) ?? 0);
-          if (delta !== 0) {
-            const v = await tx.productVariant.update({
-              where: { id: vid },
+          if (delta > 0) {
+            // Atomic conditional stock decrement prevents negative stock & cancellation over-restock drift
+            const dec = await tx.productVariant.updateMany({
+              where: { id: vid, stockQty: { gte: delta } },
               data: { stockQty: { decrement: delta } },
             });
-            const clampedQty = Math.max(0, v.stockQty);
+            if (dec.count === 0) {
+              const info = await tx.productVariant.findUnique({
+                where: { id: vid },
+                select: { sku: true, stockQty: true },
+              });
+              throw new Error(
+                `INSUFFICIENT_STOCK:SKU ${info?.sku || vid} chỉ còn ${info?.stockQty ?? 0} trong kho, không đủ để tăng thêm ${delta}`
+              );
+            }
+            const after = await tx.productVariant.findUnique({
+              where: { id: vid },
+              select: { stockQty: true },
+            });
+            if (after) {
+              await tx.productVariant.update({
+                where: { id: vid },
+                data: {
+                  stockStatus:
+                    after.stockQty <= 0
+                      ? "OUT_OF_STOCK"
+                      : after.stockQty < 10
+                        ? "LOW_STOCK"
+                        : "IN_STOCK",
+                },
+              });
+            }
+          } else if (delta < 0) {
+            const v = await tx.productVariant.update({
+              where: { id: vid },
+              data: { stockQty: { increment: Math.abs(delta) } },
+            });
             await tx.productVariant.update({
               where: { id: vid },
               data: {
-                stockQty: clampedQty,
                 stockStatus:
-                  clampedQty <= 0
+                  v.stockQty <= 0
                     ? "OUT_OF_STOCK"
-                    : clampedQty < 10
-                    ? "LOW_STOCK"
-                    : "IN_STOCK",
+                    : v.stockQty < 10
+                      ? "LOW_STOCK"
+                      : "IN_STOCK",
               },
             });
           }
@@ -332,6 +368,12 @@ export async function PATCH(
 
     return NextResponse.json({ order: updated });
   } catch (err) {
+    if (err instanceof Error && err.message.startsWith("INSUFFICIENT_STOCK:")) {
+      return NextResponse.json(
+        { error: err.message.replace("INSUFFICIENT_STOCK:", "") },
+        { status: 400 }
+      );
+    }
     console.error("PATCH /api/admin/orders/[id] error:", err);
     return NextResponse.json({ error: "Không thể cập nhật đơn hàng" }, { status: 500 });
   }

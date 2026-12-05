@@ -12,7 +12,7 @@ export default async function AdminCustomersPage() {
     }),
     prisma.order.groupBy({
       by: ["userId"],
-      where: { status: { not: "CANCELLED" } },
+      where: { status: "COMPLETED" },
       _sum: { totalAmount: true },
     }),
   ]);

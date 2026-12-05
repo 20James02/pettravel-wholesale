@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { generateOrderCode } from "@/lib/security";
 import { getWholesaleSettings } from "@/lib/settings";
 import {
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
     if (auth.response) return auth.response;
     const user = auth.user;
 
-    const rl = checkRateLimit(`create-order:${user.id}`, 10, 5 * 60 * 1000);
+    const rl = await checkRateLimitPersistent(`create-order:${user.id}`, 10, 5 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Bạn đang đặt đơn quá nhanh, vui lòng thử lại sau vài phút" },
@@ -199,37 +199,78 @@ export async function POST(request: Request) {
       );
     }
 
-    // Evaluate optional voucher server-side
+    // Evaluate optional voucher server-side (with total & per-user usage limits)
     let discountAmount = 0;
+    let appliedVoucherId = "";
     let appliedVoucherCode = "";
+    let appliedVoucherUsageLimit: number | null = null;
+    let appliedVoucherPerUserLimit = 0;
     let isFreeshipVoucher = false;
     const cleanVoucherCode = parsed.data.voucherCode.trim().toUpperCase();
     if (cleanVoucherCode) {
       const voucher = await prisma.voucher.findUnique({
         where: { code: cleanVoucherCode },
       });
-      if (
-        voucher &&
-        voucher.isActive &&
-        voucher.expiresAt > new Date() &&
-        subtotal >= voucher.minOrderValue
-      ) {
-        const userTierKey = await getResolvedUserTier(user.id);
-        if (isVoucherEligibleForUser(voucher, user.id, userTierKey)) {
-          appliedVoucherCode = voucher.code;
-          if (voucher.discountType === "FREESHIP") {
-            isFreeshipVoucher = true;
-            discountAmount = 0;
-          } else if (voucher.discountType === "PERCENT") {
-            const safePct = Math.min(100, Math.max(0, voucher.discountValue));
-            const pctDiscount = Math.round((subtotal * safePct) / 100);
-            discountAmount = voucher.maxDiscount
-              ? Math.min(pctDiscount, voucher.maxDiscount)
-              : pctDiscount;
-          } else {
-            discountAmount = Math.min(subtotal, Math.max(0, voucher.discountValue));
-          }
+      if (!voucher || !voucher.isActive || voucher.expiresAt <= new Date()) {
+        return NextResponse.json(
+          { error: `Mã voucher ${cleanVoucherCode} không tồn tại hoặc đã hết hạn` },
+          { status: 400 }
+        );
+      }
+      if (subtotal < voucher.minOrderValue) {
+        return NextResponse.json(
+          {
+            error: `Mã ${voucher.code} yêu cầu đơn hàng tối thiểu ${formatVnd(voucher.minOrderValue)}`,
+          },
+          { status: 400 }
+        );
+      }
+      const userTierKey = await getResolvedUserTier(user.id);
+      if (!isVoucherEligibleForUser(voucher, user.id, userTierKey)) {
+        return NextResponse.json(
+          { error: `Mã voucher ${voucher.code} không áp dụng cho tài khoản của bạn` },
+          { status: 400 }
+        );
+      }
+      if (voucher.usageLimit !== null && voucher.usedCount >= voucher.usageLimit) {
+        return NextResponse.json(
+          { error: `Mã voucher ${voucher.code} đã hết lượt sử dụng` },
+          { status: 400 }
+        );
+      }
+      if (voucher.perUserLimit > 0) {
+        const myUses = await prisma.order.count({
+          where: {
+            userId: user.id,
+            voucherCode: voucher.code,
+            status: { not: "CANCELLED" },
+          },
+        });
+        if (myUses >= voucher.perUserLimit) {
+          return NextResponse.json(
+            {
+              error: `Bạn đã dùng hết ${voucher.perUserLimit} lượt áp dụng mã ${voucher.code}`,
+            },
+            { status: 400 }
+          );
         }
+      }
+
+      appliedVoucherId = voucher.id;
+      appliedVoucherCode = voucher.code;
+      appliedVoucherUsageLimit = voucher.usageLimit;
+      appliedVoucherPerUserLimit = voucher.perUserLimit;
+      if (voucher.discountType === "FREESHIP") {
+        isFreeshipVoucher = true;
+        discountAmount = 0;
+      } else if (voucher.discountType === "PERCENT") {
+        const safePct = Math.min(100, Math.max(0, voucher.discountValue));
+        const pctDiscount = Math.round((subtotal * safePct) / 100);
+        discountAmount = voucher.maxDiscount
+          ? Math.min(pctDiscount, voucher.maxDiscount)
+          : pctDiscount;
+      } else {
+        discountAmount = Math.min(subtotal, Math.max(0, voucher.discountValue));
       }
     }
 
@@ -259,6 +300,44 @@ export async function POST(request: Request) {
     ];
 
     const createdOrder = await prisma.$transaction(async (tx) => {
+      // Atomically claim voucher usage inside transaction to prevent concurrent reuse bypass
+      if (appliedVoucherId) {
+        if (appliedVoucherPerUserLimit > 0) {
+          const myUsesTx = await tx.order.count({
+            where: {
+              userId: user.id,
+              voucherCode: appliedVoucherCode,
+              status: { not: "CANCELLED" },
+            },
+          });
+          if (myUsesTx >= appliedVoucherPerUserLimit) {
+            throw new OutOfStockError(
+              `Bạn đã dùng hết ${appliedVoucherPerUserLimit} lượt áp dụng mã ${appliedVoucherCode}`
+            );
+          }
+        }
+        if (appliedVoucherUsageLimit !== null) {
+          const claimed = await tx.voucher.updateMany({
+            where: {
+              id: appliedVoucherId,
+              isActive: true,
+              usedCount: { lt: appliedVoucherUsageLimit },
+            },
+            data: { usedCount: { increment: 1 } },
+          });
+          if (claimed.count === 0) {
+            throw new OutOfStockError(
+              `Mã voucher ${appliedVoucherCode} vừa hết lượt sử dụng`
+            );
+          }
+        } else {
+          await tx.voucher.update({
+            where: { id: appliedVoucherId },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+      }
+
       // Atomic conditional stock decrement prevents TOCTOU race conditions & negative stock
       for (const item of orderItemsData) {
         const decremented = await tx.productVariant.updateMany({

@@ -20,7 +20,7 @@ export default async function AdminMarketingPage() {
     }),
     prisma.order.groupBy({
       by: ["userId"],
-      where: { status: { not: "CANCELLED" } },
+      where: { status: "COMPLETED" },
       _sum: { totalAmount: true },
     }),
   ]);
@@ -55,6 +55,9 @@ export default async function AdminMarketingPage() {
         discountValue: v.discountValue,
         minOrderValue: v.minOrderValue,
         maxDiscount: v.maxDiscount,
+        usageLimit: v.usageLimit ?? null,
+        perUserLimit: v.perUserLimit ?? 1,
+        usedCount: v.usedCount ?? 0,
         targetScope: v.targetScope || "ALL",
         targetTiers: v.targetTiers || "",
         targetUserIds: v.targetUserIds || "",

@@ -35,7 +35,7 @@ export default async function AccountPage() {
       orderBy: { minOrderValue: "asc" },
     }),
     prisma.order.aggregate({
-      where: { userId: user.id, status: { not: "CANCELLED" } },
+      where: { userId: user.id, status: "COMPLETED" },
       _count: { id: true },
       _sum: { totalAmount: true },
     }),

@@ -41,7 +41,7 @@ export async function getResolvedUserTier(userId: string): Promise<LoyaltyTierKe
       select: { loyaltyTier: true },
     }),
     prisma.order.aggregate({
-      where: { userId, status: { not: "CANCELLED" } },
+      where: { userId, status: "COMPLETED" },
       _sum: { totalAmount: true },
     }),
   ]);

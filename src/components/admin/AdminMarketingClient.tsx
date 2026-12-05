@@ -27,6 +27,9 @@ export interface AdminVoucherRow {
   discountValue: number;
   minOrderValue: number;
   maxDiscount: number | null;
+  usageLimit: number | null;
+  perUserLimit: number;
+  usedCount: number;
   targetScope: string;
   targetTiers: string;
   targetUserIds: string;
@@ -66,6 +69,8 @@ export function AdminMarketingClient({
     discountValue: "100000",
     minOrderValue: "3000000",
     maxDiscount: "",
+    usageLimit: "",
+    perUserLimit: "1",
     expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10),
     targetScope: "ALL" as TargetScope,
     targetTiers: [] as string[],
@@ -133,6 +138,10 @@ export function AdminMarketingClient({
           maxDiscount: vForm.maxDiscount
             ? parseInt(vForm.maxDiscount, 10)
             : null,
+          usageLimit: vForm.usageLimit
+            ? parseInt(vForm.usageLimit, 10)
+            : null,
+          perUserLimit: Math.max(0, parseInt(vForm.perUserLimit || "0", 10)),
           expiresAt: vForm.expiresAt,
           targetScope: vForm.targetScope,
           targetTiers: vForm.targetTiers,
@@ -404,6 +413,29 @@ export function AdminMarketingClient({
             )}
           </div>
 
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="number"
+              min={1}
+              placeholder="Tổng lượt dùng (trống = ∞)"
+              value={vForm.usageLimit}
+              onChange={(e) =>
+                setVForm({ ...vForm, usageLimit: e.target.value })
+              }
+              className="rounded-xl border border-slate-200 px-3 py-2"
+            />
+            <input
+              type="number"
+              min={0}
+              placeholder="Lượt/khách (1 = 1 lần, 0 = ∞)"
+              value={vForm.perUserLimit}
+              onChange={(e) =>
+                setVForm({ ...vForm, perUserLimit: e.target.value })
+              }
+              className="rounded-xl border border-slate-200 px-3 py-2"
+            />
+          </div>
+
           {/* Target Audience Selector */}
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <div className="font-bold text-slate-800">
@@ -616,7 +648,13 @@ export function AdminMarketingClient({
                     {v.minOrderValue > 0
                       ? ` · Đơn từ ${formatVnd(v.minOrderValue)}`
                       : " · Không yêu cầu đơn tối thiểu"}{" "}
-                    · HSD: {new Date(v.expiresAt).toLocaleDateString("vi-VN")}
+                    · Đã dùng{" "}
+                    <strong className="text-slate-800">
+                      {v.usedCount}
+                      {v.usageLimit ? `/${v.usageLimit}` : ""}
+                    </strong>
+                    {v.perUserLimit > 0 ? ` (${v.perUserLimit} lượt/KH)` : " (∞ lượt/KH)"}
+                    {" · "}HSD: {new Date(v.expiresAt).toLocaleDateString("vi-VN")}
                   </div>
                 </div>
 

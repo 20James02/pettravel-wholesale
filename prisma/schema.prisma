@@ -125,16 +125,27 @@ model Voucher {
   code          String   @unique
   title         String
   description   String
-  discountType  String   @default("FIXED") // FIXED | PERCENT
+  discountType  String   @default("FIXED") // FIXED | PERCENT | FREESHIP
   discountValue Int
   minOrderValue Int      @default(0)
   maxDiscount   Int?
+  usageLimit    Int?     // null = unlimited total uses
+  perUserLimit  Int      @default(1) // 0 = unlimited per user, default 1 use per customer
+  usedCount     Int      @default(0)
   targetScope   String   @default("ALL") // ALL | TIER | SPECIFIC_USERS
   targetTiers   String   @default("")    // comma-separated LoyaltyTierKey
   targetUserIds String   @default("")    // comma-separated User IDs
   expiresAt     DateTime
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
+}
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int      @default(1)
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 model TranslationCache {

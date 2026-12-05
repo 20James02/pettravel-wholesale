@@ -1,3 +1,5 @@
+import { prisma } from "@/lib/prisma";
+
 interface RateBucket {
   timestamps: number[];
   expiresAt: number;
@@ -16,7 +18,6 @@ function pruneIfNeeded(now: number) {
       buckets.delete(key);
     }
   }
-  // Hard cap fallback: evict oldest entries if map still exceeds MAX_BUCKETS
   if (buckets.size >= MAX_BUCKETS) {
     const excess = buckets.size - Math.floor(MAX_BUCKETS * 0.8);
     let removed = 0;
@@ -34,7 +35,7 @@ export interface RateLimitResult {
 }
 
 /**
- * Sliding-window rate limiter keyed by scope + identifier (e.g. `login:1.2.3.4`).
+ * In-memory sliding-window rate limiter (fast fallback / local guard).
  */
 export function checkRateLimit(
   key: string,
@@ -70,4 +71,66 @@ export function checkRateLimit(
     remaining: Math.max(0, maxRequests - bucket.timestamps.length),
     retryAfterSeconds: 0,
   };
+}
+
+let lastDbCleanup = 0;
+
+/**
+ * Serverless-safe persistent rate limiter backed by PostgreSQL ("RateLimitBucket").
+ * Shared across all Vercel Lambda instances using a single atomic UPSERT statement.
+ * Falls back gracefully to in-memory checkRateLimit if DB is momentarily unavailable.
+ */
+export async function checkRateLimitPersistent(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<RateLimitResult> {
+  const now = new Date();
+  const nextReset = new Date(now.getTime() + windowMs);
+
+  try {
+    const rows = await prisma.$queryRaw<Array<{ count: number; resetAt: Date }>>`
+      INSERT INTO "RateLimitBucket" ("key", "count", "resetAt")
+      VALUES (${key}, 1, ${nextReset})
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= ${now} THEN 1
+          ELSE "RateLimitBucket"."count" + 1
+        END,
+        "resetAt" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= ${now} THEN ${nextReset}
+          ELSE "RateLimitBucket"."resetAt"
+        END
+      RETURNING "count", "resetAt"
+    `;
+
+    // Best-effort occasional cleanup of expired buckets (at most once per 10 min per instance)
+    if (now.getTime() - lastDbCleanup > 10 * 60_000) {
+      lastDbCleanup = now.getTime();
+      prisma.rateLimitBucket
+        .deleteMany({ where: { resetAt: { lt: now } } })
+        .catch(() => {});
+    }
+
+    const row = rows[0];
+    if (!row) return checkRateLimit(key, maxRequests, windowMs);
+
+    const count = Number(row.count);
+    const resetAtMs = new Date(row.resetAt).getTime();
+    if (count > maxRequests) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - now.getTime()) / 1000)),
+      };
+    }
+
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - count),
+      retryAfterSeconds: 0,
+    };
+  } catch {
+    return checkRateLimit(key, maxRequests, windowMs);
+  }
 }

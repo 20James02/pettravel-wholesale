@@ -202,8 +202,15 @@ export async function PATCH(
         await tx.productVariant.update({
           where: { id: item.variantId },
           data: {
-            stockStatus: v.stockQty < 20 ? "LOW_STOCK" : "IN_STOCK",
+            stockStatus: v.stockQty < 10 ? "LOW_STOCK" : "IN_STOCK",
           },
+        });
+      }
+
+      if (order.voucherCode) {
+        await tx.voucher.updateMany({
+          where: { code: order.voucherCode, usedCount: { gt: 0 } },
+          data: { usedCount: { decrement: 1 } },
         });
       }
 

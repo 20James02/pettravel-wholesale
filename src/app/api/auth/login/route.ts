@@ -10,7 +10,7 @@ import {
   normalizePhone,
   verifyPassword,
 } from "@/lib/security";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { recordAuditLog } from "@/lib/audit";
 
 const loginSchema = z
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
   try {
     // 1. Per-IP rate limit: 10 attempts per 15 minutes
-    const rl = checkRateLimit(`login:${ipAddress}`, 10, 15 * 60 * 1000);
+    const rl = await checkRateLimitPersistent(`login:${ipAddress}`, 10, 15 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         {

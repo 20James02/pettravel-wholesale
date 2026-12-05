@@ -13,6 +13,8 @@ const createVoucherSchema = z.object({
   discountValue: z.number().int().min(0).default(0),
   minOrderValue: z.number().int().min(0).optional().default(0),
   maxDiscount: z.number().int().positive().nullable().optional().default(null),
+  usageLimit: z.number().int().positive().nullable().optional().default(null),
+  perUserLimit: z.number().int().min(0).optional().default(1),
   targetScope: z.enum(["ALL", "TIER", "SPECIFIC_USERS"]).optional().default("ALL"),
   targetTiers: z.array(z.string()).optional().default([]),
   targetUserIds: z.array(z.string()).optional().default([]),
@@ -59,7 +61,7 @@ async function resolveTargetCustomerIds(
 
   const spendAgg = await prisma.order.groupBy({
     by: ["userId"],
-    where: { status: { not: "CANCELLED" } },
+    where: { status: "COMPLETED" },
     _sum: { totalAmount: true },
   });
   const spendMap = new Map(spendAgg.map((a) => [a.userId, a._sum.totalAmount || 0]));
@@ -157,6 +159,9 @@ export async function POST(request: Request) {
       discountValue: d.discountType === "FREESHIP" ? 0 : d.discountValue,
       minOrderValue: d.minOrderValue,
       maxDiscount: d.discountType === "PERCENT" ? d.maxDiscount : null,
+      usageLimit: d.usageLimit,
+      perUserLimit: d.perUserLimit,
+      usedCount: 0,
       targetScope: d.targetScope,
       targetTiers: cleanTiers.join(","),
       targetUserIds: cleanUserIds.join(","),

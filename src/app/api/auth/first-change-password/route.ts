@@ -8,7 +8,7 @@ import {
   strongPasswordSchema,
   verifyPassword,
 } from "@/lib/security";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { recordAuditLog } from "@/lib/audit";
 
 const firstChangeSchema = z
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const rl = checkRateLimit(
+    const rl = await checkRateLimitPersistent(
       `first-pw:${sessionUser.id}:${ipAddress}`,
       5,
       15 * 60 * 1000
