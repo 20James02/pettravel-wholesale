@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { requireAdminPagePermission } from "@/lib/auth";
 import { AdminOrdersClient } from "@/components/admin/AdminOrdersClient";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<{ status?: string; payment?: string }>;
 }) {
+  await requireAdminPagePermission("orders:view");
   const sp = await searchParams;
   const orders = await prisma.order.findMany({
     include: {

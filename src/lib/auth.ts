@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateSessionToken, hashToken } from "@/lib/security";
@@ -281,4 +282,21 @@ export async function requireAdminPermission(
     };
   }
   return { user };
+}
+
+/**
+ * Server Component guard for Admin SSR pages — redirects to /admin if the
+ * current staff role lacks the required granular RBAC permission.
+ */
+export async function requireAdminPagePermission(
+  permission: AdminPermission
+): Promise<SessionUser> {
+  const user = await getSessionUser();
+  if (!user || user.mustChangePassword) {
+    redirect("/login?next=/admin");
+  }
+  if (!hasPermission(user.role, permission)) {
+    redirect("/admin");
+  }
+  return user;
 }

@@ -3,7 +3,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isAdminPortalRole } from "@/lib/rbac";
+import { getClientMeta } from "@/lib/security";
+import { checkRateLimit } from "@/lib/rate-limit";
 
+// Note: PURCHASE events are recorded strictly server-side in POST /api/orders
 const trackSchema = z.object({
   visitorId: z.string().trim().min(4).max(80),
   eventType: z.enum([
@@ -11,7 +14,6 @@ const trackSchema = z.object({
     "VIEW_PRODUCT",
     "ADD_TO_CART",
     "BEGIN_CHECKOUT",
-    "PURCHASE",
   ]),
   path: z.string().trim().max(240).optional().default("/"),
   productId: z.string().trim().max(80).optional(),
@@ -23,6 +25,12 @@ const trackSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const { ipAddress } = getClientMeta(request);
+    const rl = checkRateLimit(`analytics:${ipAddress}`, 120, 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json({ ok: false }, { status: 429 });
+    }
+
     const raw = await request.text();
     if (!raw) return NextResponse.json({ ok: true });
     let json: unknown;

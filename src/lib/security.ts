@@ -261,10 +261,17 @@ export function escapeCsvCell(val: unknown): string {
  * Cryptographically strong order code: PTW-YYYYMMDD-XXXXXX
  */
 export function generateOrderCode(now: Date = new Date()): string {
-  const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
-    2,
-    "0"
-  )}${String(now.getDate()).padStart(2, "0")}`;
+  // Lock date prefix to Vietnam timezone (UTC+7) so 00:00-06:59 VN orders match the VN calendar day
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const y = parts.find((p) => p.type === "year")?.value || String(now.getFullYear());
+  const m = parts.find((p) => p.type === "month")?.value || String(now.getMonth() + 1).padStart(2, "0");
+  const d = parts.find((p) => p.type === "day")?.value || String(now.getDate()).padStart(2, "0");
+  const datePart = `${y}${m}${d}`;
   const randPart = crypto.randomBytes(3).toString("hex").toUpperCase();
   return `PTW-${datePart}-${randPart}`;
 }

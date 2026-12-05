@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
+import { requireAdminPagePermission } from "@/lib/auth";
 import { AdminInvoicesClient } from "@/components/admin/AdminInvoicesClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminInvoicesPage() {
+  await requireAdminPagePermission("invoices:manage");
   const orders = await prisma.order.findMany({
     where: {
       invoiceStatus: {

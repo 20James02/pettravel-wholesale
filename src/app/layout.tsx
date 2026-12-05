@@ -92,11 +92,18 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [user, cookieStore, initialSettings] = await Promise.all([
+  const [user, cookieStore, rawSettings] = await Promise.all([
     getSessionUser(),
     cookies(),
     getWholesaleSettings(),
   ]);
+  const initialSettings = {
+    ...rawSettings,
+    bankName: "",
+    bankAccountNumber: "",
+    bankAccountName: "",
+    firstOrderDepositAmount: 0,
+  };
   const rawLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const initialLocale: Locale = isValidLocale(rawLocale)
     ? rawLocale

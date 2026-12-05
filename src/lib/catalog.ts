@@ -69,8 +69,12 @@ export async function queryCatalog(
     const cleanDesc = (raw: string | null | undefined) =>
       (raw || "").replace(/(Kích thước|KT)\s*:\s*:\s*/gi, "$1: ").trim();
 
-    const images = parseImagesJson(p.imagesJson, p.imageUrl);
-    const defaultImg = images[0] || p.imageUrl;
+    // Hide price-stamped clothing photos from unauthenticated guests at the server/API layer
+    const hideStampedPhoto = !isAuthenticated && p.category.slug === "ao";
+    const images = hideStampedPhoto
+      ? ["/brand-logo.png"]
+      : parseImagesJson(p.imagesJson, p.imageUrl);
+    const defaultImg = images[0] || (hideStampedPhoto ? "/brand-logo.png" : p.imageUrl);
     const variants = p.variants.map((v) => ({
       id: v.id,
       sku: v.sku,
@@ -79,7 +83,7 @@ export async function queryCatalog(
       color: v.color,
       size: v.size,
       dimensions: cleanDim(v.dimensions),
-      imageUrl: v.imageUrl || defaultImg,
+      imageUrl: hideStampedPhoto ? "/brand-logo.png" : (v.imageUrl || defaultImg),
       packUnit: v.packUnit,
       packSize: v.packSize,
       moq: v.moq,

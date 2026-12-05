@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { requireAdminPagePermission } from "@/lib/auth";
 import { AdminProductsClient } from "@/components/admin/AdminProductsClient";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,7 @@ export default async function AdminProductsPage({
 }: {
   searchParams: Promise<{ stock?: string }>;
 }) {
+  await requireAdminPagePermission("products:manage");
   const sp = await searchParams;
   const [variants, products, categories, tags] = await Promise.all([
     prisma.productVariant.findMany({

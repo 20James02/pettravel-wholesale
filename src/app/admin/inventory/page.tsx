@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
+import { requireAdminPagePermission } from "@/lib/auth";
 import { AdminInventoryClient } from "@/components/admin/AdminInventoryClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminInventoryPage() {
+  await requireAdminPagePermission("products:manage");
   const [variants, categories] = await Promise.all([
     prisma.productVariant.findMany({
       where: { isActive: true, product: { isActive: true } },

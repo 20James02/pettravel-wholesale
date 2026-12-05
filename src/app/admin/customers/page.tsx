@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
+import { requireAdminPagePermission } from "@/lib/auth";
 import { AdminCustomersClient } from "@/components/admin/AdminCustomersClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminCustomersPage() {
+  await requireAdminPagePermission("customers:manage");
   const [customers, spendAgg] = await Promise.all([
     prisma.user.findMany({
       where: { role: "CUSTOMER" },

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { requireAdminPagePermission } from "@/lib/auth";
 import { parseTierPrices } from "@/lib/text";
 import {
   ProductEditorForm,
@@ -24,6 +25,7 @@ export default async function AdminEditProductPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireAdminPagePermission("products:manage");
   const { id } = await params;
   const [product, categories, dbTags] = await Promise.all([
     prisma.product.findUnique({

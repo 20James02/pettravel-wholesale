@@ -39,7 +39,7 @@ export async function GET() {
         stockQty: v.stockQty,
         stockStatus: v.stockStatus,
         ...(showPrices ? { wholesalePrice: v.wholesalePrice } : {}),
-        ...(v.imageUrl ? { imageUrl: v.imageUrl } : {}),
+        ...(showPrices && v.imageUrl ? { imageUrl: v.imageUrl } : {}),
       };
     }
 

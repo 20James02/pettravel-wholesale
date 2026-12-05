@@ -5,6 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { AccountDashboard } from "@/components/AccountDashboard";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { translateTexts } from "@/lib/i18n/translator";
+import {
+  getResolvedUserTier,
+  isVoucherEligibleForUser,
+} from "@/lib/voucher-eligibility";
 import type { OrderStatus, PaymentStatus } from "@/lib/order-workflow";
 
 export const dynamic = "force-dynamic";
@@ -18,28 +22,50 @@ export default async function AccountPage() {
     redirect("/login");
   }
 
-  const [orders, notifications, vouchers, orderAgg] = await Promise.all([
-    prisma.order.findMany({
-      where: { userId: user.id },
-      include: { _count: { select: { items: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-    }),
-    prisma.notification.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-      take: 40,
-    }),
-    prisma.voucher.findMany({
-      where: { isActive: true, expiresAt: { gt: new Date() } },
-      orderBy: { minOrderValue: "asc" },
-    }),
-    prisma.order.aggregate({
-      where: { userId: user.id, status: "COMPLETED" },
-      _count: { id: true },
-      _sum: { totalAmount: true },
-    }),
-  ]);
+  const [orders, notifications, rawVouchers, orderAgg, userTierKey, userUsedVouchers] =
+    await Promise.all([
+      prisma.order.findMany({
+        where: { userId: user.id },
+        include: { _count: { select: { items: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+      prisma.notification.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+      }),
+      prisma.voucher.findMany({
+        where: { isActive: true, expiresAt: { gt: new Date() } },
+        orderBy: { minOrderValue: "asc" },
+      }),
+      prisma.order.aggregate({
+        where: { userId: user.id, status: "COMPLETED" },
+        _count: { id: true },
+        _sum: { totalAmount: true },
+      }),
+      getResolvedUserTier(user.id),
+      prisma.order.groupBy({
+        by: ["voucherCode"],
+        where: {
+          userId: user.id,
+          status: { not: "CANCELLED" },
+          voucherCode: { not: "" },
+        },
+        _count: { id: true },
+      }),
+    ]);
+
+  const usedByMe = new Map(
+    userUsedVouchers.map((o) => [o.voucherCode.toUpperCase(), o._count.id])
+  );
+  const vouchers = rawVouchers.filter((v) => {
+    if (!isVoucherEligibleForUser(v, user.id, userTierKey)) return false;
+    if (v.usageLimit !== null && v.usedCount >= v.usageLimit) return false;
+    const myUses = usedByMe.get(v.code.toUpperCase()) || 0;
+    if (v.perUserLimit > 0 && myUses >= v.perUserLimit) return false;
+    return true;
+  });
 
   let tMap = new Map<string, string>();
   if (locale !== "vi") {

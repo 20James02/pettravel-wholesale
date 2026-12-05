@@ -5,9 +5,17 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const settings = await getWholesaleSettings();
+    const full = await getWholesaleSettings();
+    // Strip internal payment/bank details from the public settings endpoint
+    const publicSettings = {
+      ...full,
+      bankName: "",
+      bankAccountNumber: "",
+      bankAccountName: "",
+      firstOrderDepositAmount: 0,
+    };
     return NextResponse.json(
-      { settings, updatedAt: Date.now() },
+      { settings: publicSettings, updatedAt: Date.now() },
       {
         headers: {
           "Cache-Control": "no-store, max-age=0",
