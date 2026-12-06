@@ -209,7 +209,7 @@ export default async function GuideDetailPage({
               {guide.tag}
             </span>
             <span className="inline-flex items-center gap-1 text-slate-400">
-              <Clock className="h-3 w-3" /> {guide.readMinutes} phút đọc
+              <Clock className="h-3 w-3" /> {guide.readMinutes} {ui.minRead}
             </span>
           </div>
           <h1 className="text-xl font-bold leading-snug text-slate-900 sm:text-2xl">
@@ -246,7 +246,7 @@ export default async function GuideDetailPage({
         {guide.faqs.length > 0 && (
           <div className="border-t border-slate-100 pt-5">
             <h2 className="text-sm font-bold text-slate-900">
-              Giải đáp nhanh cho chủ Pet Shop
+              {ui.faqTitle}
             </h2>
             <div className="mt-3 divide-y divide-slate-100">
               {guide.faqs.map((f, i) => (

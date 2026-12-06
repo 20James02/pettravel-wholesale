@@ -248,6 +248,24 @@ const GLOSSARY: Record<string, Partial<Record<Locale, string>>> = {
     km: "លេចធ្លោ",
     lo: "ໂດດເດັ່ນ",
   },
+  "xanh": {
+    vi: "Xanh",
+    en: "Blue",
+    th: "สีฟ้า",
+    id: "Biru",
+    ms: "Biru",
+    km: "ខៀវ",
+    lo: "ສີຟ້າ",
+  },
+  "kinh nghiem nhap si ao": {
+    vi: "Kinh nghiệm nhập sỉ Áo",
+    en: "Pet Apparel Wholesale Guide",
+    th: "คู่มือนำเข้าเสื้อผ้าสัตว์เลี้ยง",
+    id: "Panduan Grosir Pakaian Hewan",
+    ms: "Panduan Borong Pakaian Haiwan",
+    km: "មគ្គុទ្ទេសក៍លក់ដុំសម្លៀកបំពាក់សត្វ",
+    lo: "ຄູ່ມືຂາຍສົ່ງເຄື່ອງນຸ່ງສັດລ້ຽງ",
+  },
 };
 
 const memCache = new Map<string, string>();

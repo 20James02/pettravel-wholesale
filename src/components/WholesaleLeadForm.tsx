@@ -7,19 +7,19 @@ import { getAttributionParams } from "@/lib/analytics-client";
 import { firePixelEvent } from "@/components/MarketingPixels";
 
 const SHOP_TYPES = [
-  { key: "PET_SHOP", label: "Pet Shop bán lẻ" },
-  { key: "GROOMING_SPA", label: "Spa & Grooming thú cưng" },
-  { key: "ONLINE_SHOP", label: "Shop Online / Shopee / TikTok" },
-  { key: "VET_CLINIC", label: "Phòng khám Thú y" },
-  { key: "NEW_SHOP", label: "Chuẩn bị mở Pet Shop" },
+  { key: "PET_SHOP", label: "Pet Shop bán lẻ", enLabel: "Retail Pet Shop" },
+  { key: "GROOMING_SPA", label: "Spa & Grooming thú cưng", enLabel: "Pet Grooming & Spa" },
+  { key: "ONLINE_SHOP", label: "Shop Online / Shopee / TikTok", enLabel: "Online Store (Shopee / TikTok / FB)" },
+  { key: "VET_CLINIC", label: "Phòng khám Thú y", enLabel: "Veterinary Clinic" },
+  { key: "NEW_SHOP", label: "Chuẩn bị mở Pet Shop", enLabel: "Opening a New Pet Shop" },
 ] as const;
 
 const INTEREST_OPTIONS = [
-  "Quần áo thú cưng (đủ dây XS–2XL)",
-  "Balo & Túi vận chuyển",
-  "Dây dắt & Vòng cổ",
-  "Ổ nệm & Nhà thú cưng",
-  "Bát ăn & Phụ kiện chăm sóc",
+  { vi: "Quần áo thú cưng (đủ dây XS–2XL)", en: "Pet Apparel (XS–2XL Full Runs)" },
+  { vi: "Balo & Túi vận chuyển", en: "Pet Carrier Backpacks & Bags" },
+  { vi: "Dây dắt & Vòng cổ", en: "Leashes, Collars & Harnesses" },
+  { vi: "Ổ nệm & Nhà thú cưng", en: "Pet Beds, Cushions & Houses" },
+  { vi: "Bát ăn & Phụ kiện chăm sóc", en: "Bowls & Grooming Accessories" },
 ];
 
 export function WholesaleLeadForm() {
@@ -227,7 +227,7 @@ export function WholesaleLeadForm() {
 
         <div>
           <label className="mb-1 block font-bold text-slate-700">
-            Mô hình kinh doanh
+            {contact.isWhatsApp ? "Business Type" : "Mô hình kinh doanh"}
           </label>
           <select
             value={shopType}
@@ -236,7 +236,7 @@ export function WholesaleLeadForm() {
           >
             {SHOP_TYPES.map((st) => (
               <option key={st.key} value={st.key}>
-                {st.label}
+                {contact.isWhatsApp ? st.enLabel : st.label}
               </option>
             ))}
           </select>
@@ -244,11 +244,17 @@ export function WholesaleLeadForm() {
 
         <div className="sm:col-span-2">
           <label className="mb-1 block font-bold text-slate-700">
-            Khu vực / Địa chỉ cửa hàng
+            {contact.isWhatsApp
+              ? "Country / City / Store Address"
+              : "Khu vực / Địa chỉ cửa hàng"}
           </label>
           <input
             type="text"
-            placeholder="VD: TP.HCM, Hà Nội, Đà Nẵng, Cần Thơ..."
+            placeholder={
+              contact.isWhatsApp
+                ? "e.g. Singapore, Bangkok, Kuala Lumpur..."
+                : "VD: TP.HCM, Hà Nội, Đà Nẵng, Cần Thơ..."
+            }
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 focus:border-teal-600 focus:outline-none"
@@ -258,16 +264,19 @@ export function WholesaleLeadForm() {
 
       <div>
         <label className="mb-1.5 block font-bold text-slate-700">
-          Nhóm hàng đang cần nhập sỉ (chọn nhiều):
+          {contact.isWhatsApp
+            ? "Wholesale Product Categories of Interest (multi-select):"
+            : "Nhóm hàng đang cần nhập sỉ (chọn nhiều):"}
         </label>
         <div className="flex flex-wrap gap-1.5">
           {INTEREST_OPTIONS.map((opt) => {
-            const active = interestedCats.includes(opt);
+            const val = contact.isWhatsApp ? opt.en : opt.vi;
+            const active = interestedCats.includes(val);
             return (
               <button
-                key={opt}
+                key={opt.vi}
                 type="button"
-                onClick={() => toggleCat(opt)}
+                onClick={() => toggleCat(val)}
                 className={`rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
                   active
                     ? "border-teal-700 bg-teal-700 text-white"
@@ -275,7 +284,7 @@ export function WholesaleLeadForm() {
                 }`}
               >
                 {active ? "✓ " : "+ "}
-                {opt}
+                {val}
               </button>
             );
           })}
@@ -284,11 +293,17 @@ export function WholesaleLeadForm() {
 
       <div>
         <label className="mb-1 block font-bold text-slate-700">
-          Nhu cầu thêm / Chành xe quen (tùy chọn)
+          {contact.isWhatsApp
+            ? "Additional Notes / Preferred Forwarder (optional)"
+            : "Nhu cầu thêm / Chành xe quen (tùy chọn)"}
         </label>
         <textarea
           rows={2}
-          placeholder="VD: Cần nhập mẫu áo thu đông cho chó nhỏ, gửi chành Phương Trang..."
+          placeholder={
+            contact.isWhatsApp
+              ? "e.g. Looking for 300+ pcs pet apparel, sea/air freight forwarder..."
+              : "VD: Cần tư vấn combo khai trương, gửi chành xe Phương Trang..."
+          }
           value={note}
           onChange={(e) => setNote(e.target.value)}
           className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-teal-600 focus:outline-none"
