@@ -1,0 +1,311 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ChevronRight } from "lucide-react";
+import { prisma } from "@/lib/prisma";
+import { canAccessWholesale, getSessionUser } from "@/lib/auth";
+import { parseTierPrices } from "@/lib/text";
+import { ProductDetailClient } from "@/components/ProductDetailClient";
+import {
+  buildBreadcrumbJsonLd,
+  getPublicSafeImageUrl,
+  getSiteUrl,
+  isPriceStampedCategory,
+  safeJsonLd,
+  toAbsoluteUrl,
+} from "@/lib/seo";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const product = await prisma.product.findUnique({
+    where: { slug },
+    select: {
+      code: true,
+      name: true,
+      slug: true,
+      description: true,
+      imageUrl: true,
+      dimensions: true,
+      isActive: true,
+      category: { select: { name: true, slug: true } },
+    },
+  });
+
+  if (!product || !product.isActive) {
+    return { title: "Không tìm thấy sản phẩm | LyePet WholeSale" };
+  }
+
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/san-pham/${product.slug}`;
+  const title = `[${product.code}] ${product.name} — Sỉ ${product.category.name} | LyePet WholeSale`;
+  const description =
+    product.description?.trim().slice(0, 155) ||
+    `Nguồn sỉ ${product.name} (${product.code}) thuộc nhóm ${product.category.name} tại Tổng kho LyePet WholeSale. Sẵn kho số lượng lớn cho Pet Shop & Spa thú cưng.`;
+
+  // Strictly mask price-stamped category photos from OG scrapers & search engines
+  const safeImg = toAbsoluteUrl(
+    getPublicSafeImageUrl(product.imageUrl, product.category.slug)
+  );
+
+  return {
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      type: "website",
+      locale: "vi_VN",
+      url: canonical,
+      siteName: "LyePet WholeSale",
+      title,
+      description,
+      images: [{ url: safeImg, width: 1200, height: 630, alt: product.name }],
+    },
+  };
+}
+
+export default async function ProductDetailPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const [user, product] = await Promise.all([
+    getSessionUser(),
+    prisma.product.findUnique({
+      where: { slug },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        slug: true,
+        description: true,
+        imageUrl: true,
+        imagesJson: true,
+        dimensions: true,
+        isActive: true,
+        categoryId: true,
+        category: { select: { name: true, slug: true } },
+        brand: { select: { name: true } },
+        variants: {
+          where: { isActive: true },
+          select: {
+            id: true,
+            sku: true,
+            variantName: true,
+            color: true,
+            size: true,
+            dimensions: true,
+            imageUrl: true,
+            packUnit: true,
+            packSize: true,
+            moq: true,
+            wholesalePrice: true,
+            tierPricesJson: true,
+            stockQty: true,
+            stockStatus: true,
+          },
+          orderBy: [{ color: "asc" }, { size: "asc" }, { sku: "asc" }],
+        },
+      },
+    }),
+  ]);
+
+  if (!product || !product.isActive || product.variants.length === 0) {
+    notFound();
+  }
+
+  const isAuthenticated = canAccessWholesale(user);
+  const hideStampedPhoto =
+    !isAuthenticated && isPriceStampedCategory(product.category.slug);
+
+  let parsedImages: string[] = [];
+  if (!hideStampedPhoto) {
+    try {
+      const raw = JSON.parse(product.imagesJson || "[]");
+      if (Array.isArray(raw)) {
+        parsedImages = raw.filter(
+          (u): u is string => typeof u === "string" && u.trim().length > 0
+        );
+      }
+    } catch {
+      parsedImages = [];
+    }
+    if (parsedImages.length === 0 && product.imageUrl) {
+      parsedImages = [product.imageUrl];
+    }
+  } else {
+    parsedImages = ["/brand-logo.png"];
+  }
+
+  const totalStock = product.variants.reduce((s, v) => s + v.stockQty, 0);
+
+  // Related products in same category (for internal SEO linking & browsing)
+  const related = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      categoryId: product.categoryId,
+      id: { not: product.id },
+    },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      slug: true,
+      imageUrl: true,
+      category: { select: { slug: true } },
+    },
+    take: 6,
+    orderBy: { code: "asc" },
+  });
+
+  const breadcrumbLd = buildBreadcrumbJsonLd([
+    { name: "Trang chủ", path: "/" },
+    {
+      name: product.category.name,
+      path: `/danh-muc/${product.category.slug}`,
+    },
+    { name: `${product.code} - ${product.name}`, path: `/san-pham/${product.slug}` },
+  ]);
+
+  // Price-free Product JSON-LD (NEVER expose wholesale prices to Googlebot!)
+  const productLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    sku: product.code,
+    category: product.category.name,
+    brand: {
+      "@type": "Brand",
+      name: product.brand.name || "LyePet WholeSale",
+    },
+    image: toAbsoluteUrl(
+      getPublicSafeImageUrl(product.imageUrl, product.category.slug)
+    ),
+    description:
+      product.description?.trim() ||
+      `${product.name} (${product.code}) — Nguồn sỉ ${product.category.name} tại LyePet WholeSale.`,
+  };
+
+  return (
+    <div className="space-y-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(productLd) }}
+      />
+
+      {/* Breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="flex flex-wrap items-center gap-1 text-xs text-slate-500"
+      >
+        <Link href="/" className="font-semibold hover:text-teal-700">
+          Trang chủ
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+        <Link
+          href={`/danh-muc/${product.category.slug}`}
+          className="font-semibold hover:text-teal-700"
+        >
+          {product.category.name}
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+        <span className="font-bold text-slate-900">{product.code}</span>
+      </nav>
+
+      {/* Main Product Detail */}
+      <ProductDetailClient
+        product={{
+          id: product.id,
+          code: product.code,
+          name: product.name,
+          slug: product.slug,
+          description: product.description,
+          imageUrl: hideStampedPhoto ? "/brand-logo.png" : product.imageUrl,
+          images: parsedImages,
+          dimensions: product.dimensions,
+          categoryName: product.category.name,
+          categorySlug: product.category.slug,
+          brandName: product.brand.name,
+          totalStock,
+          hideStampedPhoto,
+          isAuthenticated,
+          variants: product.variants.map((v) => ({
+            id: v.id,
+            sku: v.sku,
+            variantName: v.variantName,
+            color: v.color || "Mặc định",
+            size: v.size || v.variantName || "Tiêu chuẩn",
+            dimensions: v.dimensions,
+            imageUrl: hideStampedPhoto
+              ? "/brand-logo.png"
+              : v.imageUrl || parsedImages[0] || product.imageUrl,
+            packUnit: v.packUnit,
+            packSize: v.packSize,
+            moq: v.moq,
+            wholesalePrice: isAuthenticated ? v.wholesalePrice : null,
+            tierPrices: isAuthenticated ? parseTierPrices(v.tierPricesJson) : [],
+            stockQty: v.stockQty,
+            stockStatus: v.stockStatus,
+          })),
+        }}
+      />
+
+      {/* Related Products (Internal SEO Linking) */}
+      {related.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">
+              Mẫu cùng danh mục {product.category.name}
+            </h2>
+            <Link
+              href={`/danh-muc/${product.category.slug}`}
+              className="text-xs font-bold text-teal-700 hover:underline"
+            >
+              Xem tất cả →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {related.map((r) => {
+              const rImg =
+                !isAuthenticated && isPriceStampedCategory(r.category.slug)
+                  ? "/brand-logo.png"
+                  : r.imageUrl || "/brand-logo.png";
+              return (
+                <Link
+                  key={r.id}
+                  href={`/san-pham/${r.slug}`}
+                  className="group overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 transition-all hover:border-teal-500 hover:shadow-xs"
+                >
+                  <div className="aspect-square overflow-hidden rounded-lg bg-slate-50">
+                    <img
+                      src={rImg}
+                      alt={r.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="mt-2 font-mono text-[10px] font-bold text-teal-700">
+                    {r.code}
+                  </div>
+                  <div className="mt-0.5 line-clamp-2 text-xs font-bold text-slate-900 group-hover:text-teal-700">
+                    {r.name}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -17,6 +17,7 @@ import {
   getWholesaleSettings,
 } from "@/lib/settings";
 import { sanitizePublicSettings } from "@/lib/settings-types";
+import { buildOrganizationJsonLd, safeJsonLd } from "@/lib/seo";
 import {
   DEFAULT_LOCALE,
   LOCALE_COOKIE,
@@ -113,6 +114,12 @@ export default async function RootLayout({
   return (
     <html lang={initialLocale} className={beVietnamPro.variable}>
       <body className="min-h-screen bg-slate-50 font-sans text-slate-900 antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: safeJsonLd(buildOrganizationJsonLd(initialSettings.zaloPhone)),
+          }}
+        />
         <MotionProvider>
           <SettingsProvider initialSettings={initialSettings}>
             <I18nProvider initialLocale={initialLocale}>

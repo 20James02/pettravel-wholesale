@@ -208,6 +208,13 @@ export function QuickViewDrawer({
               <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                 {dict.catalog.totalStock}: {product.totalStock}
               </span>
+              <Link
+                href={`/san-pham/${product.slug}`}
+                onClick={onClose}
+                className="rounded bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+              >
+                Trang chi tiết →
+              </Link>
               {product.stockNote && (
                 <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
                   {product.stockNote}
