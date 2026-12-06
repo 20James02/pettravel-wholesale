@@ -29,6 +29,12 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
 
   if (!open) return null;
 
+  const handleClose = () => {
+    setSubmitted(false);
+    setError("");
+    onClose();
+  };
+
   const directChatHref = contact.buildChatUrl(
     contact.isWhatsApp
       ? `Hello LyePet WholeSale, I just submitted a wholesale request for ${shopName || "my shop"} (${phone}).`
@@ -69,7 +75,11 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
       });
       setSubmitted(true);
     } catch {
-      setError("Lỗi kết nối máy chủ. Vui lòng nhắn trực tiếp Zalo.");
+      setError(
+        contact.isWhatsApp
+          ? "Connection error. Please chat with us directly on WhatsApp."
+          : "Lỗi kết nối máy chủ. Vui lòng nhắn trực tiếp Zalo."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -92,8 +102,8 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
           </div>
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Đóng"
+            onClick={handleClose}
+            aria-label={contact.isWhatsApp ? "Close" : "Đóng"}
             className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -144,17 +154,27 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="h-9 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 hover:bg-slate-100"
               >
-                Tiếp tục xem mẫu sản phẩm
+                {contact.isWhatsApp
+                  ? "Continue browsing catalog"
+                  : "Tiếp tục xem mẫu sản phẩm"}
               </button>
             </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5 p-5 text-xs">
             <p className="leading-relaxed text-slate-600">
-              Để lại Tên Shop &amp; SĐT Zalo — kho <b>LyePet WholeSale</b> mở tài khoản xem giá sỉ tận xưởng &amp; tồn kho live 315+ mẫu miễn phí.
+              {contact.isWhatsApp ? (
+                <>
+                  Enter your Shop Name &amp; WhatsApp number — <b>LyePet WholeSale</b> will open your free wholesale account with factory pricing &amp; live stock for 315+ models.
+                </>
+              ) : (
+                <>
+                  Để lại Tên Shop &amp; SĐT Zalo — kho <b>LyePet WholeSale</b> mở tài khoản xem giá sỉ tận xưởng &amp; tồn kho live 315+ mẫu miễn phí.
+                </>
+              )}
             </p>
 
             <div>

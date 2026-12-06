@@ -65,10 +65,16 @@ export async function POST(
       );
     }
 
-    const canManageInvoices = hasPermission(user.role, "invoices:manage");
-    if (!canManageInvoices && order.userId !== user.id) {
+    if (order.status === "CANCELLED") {
       return NextResponse.json(
-        { error: "Bạn không có quyền xác nhận hóa đơn cho đơn hàng này" },
+        { error: "Không thể xác nhận hóa đơn cho đơn hàng đã hủy" },
+        { status: 400 }
+      );
+    }
+
+    if (order.userId !== user.id) {
+      return NextResponse.json(
+        { error: "Chỉ chủ đơn hàng mới có quyền xác nhận hoặc yêu cầu sửa bản nháp hóa đơn" },
         { status: 403 }
       );
     }

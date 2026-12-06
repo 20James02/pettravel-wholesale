@@ -286,7 +286,7 @@ export function AdminOrdersClient({
           {
             key: "ALL",
             label: `Tất cả (${orders.length})`,
-            active: !statusFilter && !paymentFilter && !shippingFilter && !invoiceFilter,
+            active: !statusFilter && !paymentFilter && !shippingFilter && !invoiceFilter && !countryFilter,
             badgeClass: "bg-slate-900 text-white",
           },
           {

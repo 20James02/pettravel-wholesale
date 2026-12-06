@@ -66,13 +66,16 @@ export async function PATCH(
     const { tierPrices, ...rest } = parsed.data;
     const data: Record<string, unknown> = { ...rest };
 
-    if (rest.stockQty !== undefined && !rest.stockStatus) {
-      data.stockStatus =
-        rest.stockQty === 0
-          ? "OUT_OF_STOCK"
-          : rest.stockQty < 10
-            ? "LOW_STOCK"
-            : "IN_STOCK";
+    if (rest.stockQty !== undefined) {
+      if (rest.stockStatus === "INCOMING") {
+        data.stockStatus = "INCOMING";
+      } else if (rest.stockQty <= 0) {
+        data.stockStatus = "OUT_OF_STOCK";
+      } else if (rest.stockQty <= 10) {
+        data.stockStatus = "LOW_STOCK";
+      } else if (!rest.stockStatus || rest.stockStatus === "OUT_OF_STOCK" || rest.stockStatus === "LOW_STOCK") {
+        data.stockStatus = "IN_STOCK";
+      }
     }
 
     if (tierPrices !== undefined) {

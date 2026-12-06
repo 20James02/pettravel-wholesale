@@ -10,7 +10,15 @@ export async function GET() {
 
   const sessions = await prisma.userSession.findMany({
     where: { revokedAt: null, expiresAt: { gt: new Date() } },
-    include: {
+    select: {
+      id: true,
+      userId: true,
+      ipAddress: true,
+      userAgent: true,
+      deviceLabel: true,
+      createdAt: true,
+      lastActiveAt: true,
+      expiresAt: true,
       user: { select: { fullName: true, shopName: true, phone: true, role: true } },
     },
     orderBy: { lastActiveAt: "desc" },

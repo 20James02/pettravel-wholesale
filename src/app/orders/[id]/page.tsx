@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { InvoiceRequestModal } from "@/components/InvoiceRequestModal";
 import { useSettings } from "@/components/SettingsProvider";
+import { useI18n } from "@/components/I18nProvider";
 import { useContactChannel } from "@/components/ContactChannelProvider";
 import { buildOrderContactUrl } from "@/lib/contact-channel";
 import {
@@ -57,6 +58,7 @@ interface OrderDetail {
   note: string;
   subtotal: number;
   discountAmount: number;
+  voucherCode?: string | null;
   shippingFee: number;
   depositAmount: number;
   codAmount: number;
@@ -125,6 +127,7 @@ export default function OrderDetailPage({
   const { addManyItems, openCart } = useCartStore();
   const settings = useSettings();
   const contact = useContactChannel();
+  const { locale } = useI18n();
   const cleanAdminZalo = settings.zaloPhone.replace(/\D/g, "") || "0901888999";
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -913,25 +916,44 @@ export default function OrderDetailPage({
             </div>
             <div className="space-y-1.5 border-t border-slate-200 bg-slate-50 px-5 py-4 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>Tạm tính</span>
+                <span>{locale === "vi" ? "Tạm tính" : "Subtotal"}</span>
                 <span className="font-semibold tabular-nums text-slate-900">
                   {formatVnd(order.subtotal)}
                 </span>
               </div>
+              {order.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>
+                    {locale === "vi" ? "Chiết khấu / Voucher" : "Discount / Voucher"}
+                    {order.voucherCode ? ` (${order.voucherCode})` : ""}
+                  </span>
+                  <span className="font-bold tabular-nums">
+                    -{formatVnd(order.discountAmount)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-600">
-                <span>Phí vận chuyển</span>
+                <span>{locale === "vi" ? "Phí vận chuyển" : "Shipping Fee"}</span>
                 <span className="font-semibold tabular-nums text-slate-900">
                   {order.shippingFee > 0
                     ? formatVnd(order.shippingFee)
                     : order.subtotal >= settings.freeshipThreshold
-                      ? `Miễn phí (Đơn ≥ ${formatVnd(settings.freeshipThreshold)})`
+                      ? locale === "vi"
+                        ? `Miễn phí (Đơn ≥ ${formatVnd(settings.freeshipThreshold)})`
+                        : `Free (Orders ≥ ${formatVnd(settings.freeshipThreshold)})`
                       : order.shippingConfirmedByAdmin
-                        ? "Miễn phí (Admin chốt)"
-                        : "Báo theo thực tế qua Zalo"}
+                        ? locale === "vi"
+                          ? "Miễn phí (Admin chốt)"
+                          : "Free (Confirmed by Admin)"
+                        : isOrderWhatsApp
+                          ? locale === "vi"
+                            ? "Báo theo thực tế qua WhatsApp"
+                            : "Quoted via WhatsApp"
+                          : "Báo theo thực tế qua Zalo"}
                 </span>
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                <span>Tổng giá trị đơn</span>
+                <span>{locale === "vi" ? "Tổng giá trị đơn" : "Order Total"}</span>
                 <span className="tabular-nums text-teal-700">
                   {formatVnd(order.totalAmount)}
                 </span>
@@ -1097,12 +1119,20 @@ export default function OrderDetailPage({
                   </p>
                 )}
                 <a
-                  href={`https://zalo.me/${cleanAdminZalo}`}
+                  href={directContactUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold text-white ${
+                    isOrderWhatsApp
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-blue-600 hover:bg-blue-700"
+                  }`}
                 >
-                  Liên hệ trực tiếp qua Zalo
+                  {isOrderWhatsApp
+                    ? locale === "vi"
+                      ? "Liên hệ trực tiếp qua WhatsApp"
+                      : "Contact directly via WhatsApp"
+                    : "Liên hệ trực tiếp qua Zalo"}
                 </a>
               </div>
             ) : order.invoiceStatus === "REQUESTED" ? (
@@ -1309,7 +1339,11 @@ export default function OrderDetailPage({
                   Từ chối bản nháp & Yêu cầu chỉnh sửa
                 </h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  Nhập rõ nội dung sai sót (MST, địa chỉ, tên hàng, số lượng...) để Admin sửa lại bản nháp mới, hoặc liên hệ trực tiếp qua Zalo.
+                  {isOrderWhatsApp
+                    ? locale === "vi"
+                      ? "Nhập rõ nội dung sai sót (MST, địa chỉ, tên hàng, số lượng...) để Admin sửa lại bản nháp mới, hoặc liên hệ trực tiếp qua WhatsApp."
+                      : "Specify any corrections needed (Tax ID, address, items, quantities...) or contact us directly via WhatsApp."
+                    : "Nhập rõ nội dung sai sót (MST, địa chỉ, tên hàng, số lượng...) để Admin sửa lại bản nháp mới, hoặc liên hệ trực tiếp qua Zalo."}
                 </p>
               </div>
             </div>
@@ -1335,12 +1369,20 @@ export default function OrderDetailPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <a
-                href={`https://zalo.me/${cleanAdminZalo}`}
+                href={directContactUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+                  isOrderWhatsApp
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                }`}
               >
-                Liên hệ qua Zalo
+                {isOrderWhatsApp
+                  ? locale === "vi"
+                    ? "Liên hệ qua WhatsApp"
+                    : "Contact via WhatsApp"
+                  : "Liên hệ qua Zalo"}
               </a>
               <div className="flex gap-2">
                 <button

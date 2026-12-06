@@ -44,6 +44,7 @@ export async function POST(
         orderCode: true,
         userId: true,
         status: true,
+        invoiceStatus: true,
         timelineJson: true,
         invoiceStorageKey: true,
       },
@@ -52,6 +53,32 @@ export async function POST(
       return NextResponse.json(
         { error: "Không tìm thấy đơn hàng" },
         { status: 404 }
+      );
+    }
+
+    if (order.status === "CANCELLED") {
+      return NextResponse.json(
+        { error: "Không thể phát hành hóa đơn điện tử cho đơn hàng đã hủy" },
+        { status: 400 }
+      );
+    }
+
+    if (order.invoiceStatus === "ISSUED") {
+      return NextResponse.json(
+        { error: "Đơn hàng đã phát hành hóa đơn chính thức và không thể ghi đè trực tiếp" },
+        { status: 400 }
+      );
+    }
+
+    if (order.invoiceStatus !== "CUSTOMER_CONFIRMED") {
+      return NextResponse.json(
+        {
+          error:
+            order.invoiceStatus === "CUSTOMER_REJECTED"
+              ? "Khách hàng đã yêu cầu sửa bản nháp. Vui lòng gửi lại bản nháp mới và chờ khách xác nhận trước khi xuất chính thức."
+              : "Cần hoàn tất Bước 1 (gửi bản nháp và khách hàng xác nhận) trước khi phát hành Hóa đơn điện tử chính thức.",
+        },
+        { status: 400 }
       );
     }
 

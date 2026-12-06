@@ -74,6 +74,21 @@ export async function POST(
       );
     }
 
+    if (
+      order.invoiceStatus === "DRAFT_SENT" ||
+      order.invoiceStatus === "CUSTOMER_CONFIRMED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            order.invoiceStatus === "CUSTOMER_CONFIRMED"
+              ? "Bản nháp hóa đơn đã được xác nhận và đang chờ phát hành chính thức"
+              : "Admin đã gửi bản nháp hóa đơn. Vui lòng kiểm tra và xác nhận hoặc yêu cầu chỉnh sửa trên bản nháp.",
+        },
+        { status: 400 }
+      );
+    }
+
     const rawBody = await request.json().catch(() => ({}));
     const parsed = invoiceRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -164,7 +179,11 @@ export async function POST(
         include: { items: true },
       }),
       prisma.user.findMany({
-        where: { role: "ADMIN", isActive: true },
+        where: {
+          role: { in: ["ADMIN", "ACCOUNTANT"] },
+          isActive: true,
+          status: "ACTIVE",
+        },
         select: { id: true },
       }),
     ]);

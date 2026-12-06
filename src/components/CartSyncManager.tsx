@@ -35,6 +35,13 @@ export function CartSyncManager({
     if (!isAuthenticated || !userId) {
       hydratedRef.current = false;
       lastPushedRef.current = "";
+      if (useCartStore.getState().items.length > 0) {
+        useCartStore.getState().clearCart();
+      }
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(CART_OWNER_KEY);
+        window.localStorage.removeItem(CART_LOCAL_TS_KEY);
+      }
       return;
     }
 
@@ -72,6 +79,9 @@ export function CartSyncManager({
             : null;
         if (prevOwner && prevOwner !== userId) {
           useCartStore.getState().clearCart();
+          if (typeof window !== "undefined") {
+            window.localStorage.removeItem(CART_LOCAL_TS_KEY);
+          }
         }
         if (typeof window !== "undefined") {
           window.localStorage.setItem(CART_OWNER_KEY, userId);
@@ -122,9 +132,10 @@ export function CartSyncManager({
       }
     })();
 
-    // 2. Subscribe to Zustand cart updates (debounced 900ms)
-    const unsub = useCartStore.subscribe((state) => {
+    // 2. Subscribe to Zustand cart updates (debounced 900ms) — ignore UI-only isOpen toggles
+    const unsub = useCartStore.subscribe((state, prevState) => {
       if (!hydratedRef.current || cancelled) return;
+      if (state.items === prevState.items) return;
       if (typeof window !== "undefined") {
         window.localStorage.setItem(CART_LOCAL_TS_KEY, String(Date.now()));
       }

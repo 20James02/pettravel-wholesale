@@ -104,9 +104,10 @@ export default function QuickOrderPage() {
     for (const rawLine of raw.split(/\r?\n/)) {
       const cleaned = rawLine.trim();
       if (!cleaned) continue;
-      // Support Zalo-style messages: "S01-HONG x 5 cái", "H01: 10", "S02-XANHR - 4", "S01-VANG\t6"
+      // Support Zalo/WhatsApp-style messages: "S01-HONG x 5 cái", "H01: 10", "S02-XANHR - 4", "S01-VANG\t6"
+      // Require whitespace around "-" so SKUs ending in "-2" (e.g. "S01-HONG-2") are not misparsed as qty=2.
       const zaloMatch = cleaned.match(
-        /^([A-Za-z0-9._-]+)\s*(?:[x×*:\-,;\t ]+)\s*(\d+)/i
+        /^([A-Za-z0-9._-]+)(?:\s+-\s+|\s*[x×*:,;\t ]+\s*)(\d+)/i
       );
       if (zaloMatch) {
         const sku = zaloMatch[1].trim();

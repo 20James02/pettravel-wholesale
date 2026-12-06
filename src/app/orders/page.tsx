@@ -24,6 +24,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useCartStore } from "@/store/cart-store";
+import { useI18n } from "@/components/I18nProvider";
 import { formatVnd } from "@/lib/text";
 import {
   ORDER_STATUS_META,
@@ -51,6 +52,8 @@ interface OrderRecord {
   shippingName: string;
   shippingPhone: string;
   zaloPhone?: string | null;
+  contactChannel?: string | null;
+  orderLocale?: string | null;
   shippingAddress: string;
   shippingMethod: string;
   trackingNote?: string | null;
@@ -132,6 +135,7 @@ function getTotalUnits(order: OrderRecord): number {
 }
 
 function OrdersContent() {
+  const { locale } = useI18n();
   const { addManyItems, openCart } = useCartStore();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -442,7 +446,12 @@ function OrdersContent() {
                         <span
                           className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-bold ${st.badgeClass}`}
                         >
-                          {st.label}
+                          {order.status === "PENDING" &&
+                          (order.contactChannel === "WHATSAPP" || locale !== "vi")
+                            ? locale === "vi"
+                              ? "Chờ WhatsApp chốt đơn"
+                              : "Awaiting WhatsApp Confirmation"
+                            : st.label}
                         </span>
                       </td>
 

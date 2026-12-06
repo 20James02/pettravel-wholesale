@@ -8,10 +8,28 @@ export async function GET() {
   if (auth.response) return auth.response;
 
   const orders = await prisma.order.findMany({
-    where: { invoiceStatus: { in: ["REQUESTED", "ISSUED"] } },
+    where: {
+      invoiceStatus: {
+        in: [
+          "REQUESTED",
+          "DRAFT_SENT",
+          "CUSTOMER_CONFIRMED",
+          "CUSTOMER_REJECTED",
+          "ISSUED",
+        ],
+      },
+    },
     orderBy: [{ invoiceStatus: "desc" }, { invoiceRequestedAt: "desc" }],
     take: 5000,
   });
+
+  const INVOICE_STATUS_LABEL: Record<string, string> = {
+    REQUESTED: "Chờ gửi nháp",
+    DRAFT_SENT: "Đã gửi nháp (chờ khách)",
+    CUSTOMER_CONFIRMED: "Khách đã xác nhận nháp",
+    CUSTOMER_REJECTED: "Khách yêu cầu sửa nháp",
+    ISSUED: "Đã phát hành",
+  };
 
   const headers = [
     "Mã đơn",
@@ -30,7 +48,7 @@ export async function GET() {
   const rows = orders.map((o) =>
     [
       o.orderCode,
-      o.invoiceStatus === "ISSUED" ? "Đã phát hành" : "Chờ xuất",
+      INVOICE_STATUS_LABEL[o.invoiceStatus] || o.invoiceStatus,
       o.invoiceNumber,
       o.invoiceBusinessName,
       o.invoiceTaxCode,

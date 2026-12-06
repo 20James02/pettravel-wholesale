@@ -72,6 +72,11 @@ function CheckoutContent() {
   const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
   const [allowBelowMinOrder, setAllowBelowMinOrder] = useState(false);
   const [userRole, setUserRole] = useState<string>("CUSTOMER");
+  const [loyaltyTier, setLoyaltyTier] = useState<{
+    key: string;
+    name: string;
+    discountPercent: number;
+  } | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -84,6 +89,9 @@ function CheckoutContent() {
           setShippingAddress(data.user.address || "");
           setAllowBelowMinOrder(Boolean(data.user.allowBelowMinOrder));
           setUserRole(data.user.role || "CUSTOMER");
+          if (data.loyaltyTier) {
+            setLoyaltyTier(data.loyaltyTier);
+          }
           if (data.user.defaultShippingMethod === "BUS_CARGO") {
             setShippingMethod("BUS_CARGO");
           }
@@ -156,7 +164,14 @@ function CheckoutContent() {
     summary.subtotal < minOrderAmount;
   const remainingToMinOrder = Math.max(0, minOrderAmount - summary.subtotal);
 
-  const totalAmount = Math.max(0, summary.subtotal - voucherDiscount);
+  const loyaltyDiscount =
+    loyaltyTier && loyaltyTier.discountPercent > 0
+      ? Math.round((summary.subtotal * loyaltyTier.discountPercent) / 100)
+      : 0;
+  const totalAmount = Math.max(
+    0,
+    summary.subtotal - loyaltyDiscount - voucherDiscount
+  );
   const { depositAmount, codAmount } = computeDepositAndCod(
     totalAmount,
     paymentMethod,
@@ -261,17 +276,23 @@ function CheckoutContent() {
         </Link>
       </div>
 
-      {/* Zalo confirmation notice */}
+      {/* Direct Zalo / WhatsApp confirmation notice */}
       <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-teal-200 bg-teal-50/70 px-5 py-3.5 text-xs text-teal-950">
         <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
         <div className="space-y-0.5">
           <div className="font-bold">
-            Gửi đơn nhanh — Xác nhận trực tiếp qua Zalo
+            {contact.isWhatsApp
+              ? locale === "vi"
+                ? "Gửi đơn nhanh — Xác nhận trực tiếp qua WhatsApp"
+                : "Fast Order Submission — Direct Confirmation via WhatsApp"
+              : "Gửi đơn nhanh — Xác nhận trực tiếp qua Zalo"}
           </div>
           <p className="text-teal-800">
-            Sau khi gửi đơn, {settings.zaloName} (Zalo{" "}
-            <strong>{settings.zaloPhone}</strong>) sẽ liên hệ trực tiếp qua Zalo
-            để xác nhận đơn hàng và phí vận chuyển.
+            {contact.isWhatsApp
+              ? locale === "vi"
+                ? `Sau khi gửi đơn, ${contact.adminName} (WhatsApp ${contact.adminPhone}) sẽ liên hệ trực tiếp qua WhatsApp để xác nhận đơn hàng và phí vận chuyển.`
+                : `After submitting, ${contact.adminName} (WhatsApp ${contact.adminPhone}) will contact you directly on WhatsApp to confirm stock, shipping & payment.`
+              : `Sau khi gửi đơn, ${contact.adminName} (Zalo ${contact.adminPhone}) sẽ liên hệ trực tiếp qua Zalo để xác nhận đơn hàng và phí vận chuyển.`}
           </p>
         </div>
       </div>
@@ -286,7 +307,11 @@ function CheckoutContent() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
               <Truck className="h-4 w-4 text-teal-700" />
-              1. Thông tin liên hệ Zalo & Giao hàng
+              {contact.isWhatsApp
+                ? locale === "vi"
+                  ? "1. Thông tin liên hệ WhatsApp & Giao hàng"
+                  : "1. WhatsApp Contact & Shipping Information"
+                : "1. Thông tin liên hệ Zalo & Giao hàng"}
             </h2>
 
             <div className="mb-3.5 grid grid-cols-2 gap-2.5">
@@ -545,6 +570,18 @@ function CheckoutContent() {
                   {formatVnd(summary.subtotal)}
                 </span>
               </div>
+              {loyaltyDiscount > 0 && loyaltyTier && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>
+                    {locale === "vi"
+                      ? `Chiết khấu hạng ${loyaltyTier.name} (-${loyaltyTier.discountPercent}%)`
+                      : `${loyaltyTier.name} Tier Discount (-${loyaltyTier.discountPercent}%)`}
+                  </span>
+                  <span className="font-bold tabular-nums">
+                    -{formatVnd(loyaltyDiscount)}
+                  </span>
+                </div>
+              )}
               {voucherDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700">
                   <span>Giảm giá Voucher ({voucherCode})</span>
@@ -554,14 +591,20 @@ function CheckoutContent() {
                 </div>
               )}
               <div className="flex justify-between">
-                <span>Phí vận chuyển</span>
+                <span>{locale === "vi" ? "Phí vận chuyển" : "Shipping Fee"}</span>
                 {isFreeshipApplied ? (
                   <span className="font-bold text-emerald-700">
-                    Miễn phí vận chuyển ({voucherCode})
+                    {locale === "vi"
+                      ? `Miễn phí vận chuyển (${voucherCode})`
+                      : `Free shipping (${voucherCode})`}
                   </span>
                 ) : (
                   <span className="font-medium text-teal-700">
-                    Báo theo thực tế qua Zalo
+                    {contact.isWhatsApp
+                      ? locale === "vi"
+                        ? "Báo theo thực tế qua WhatsApp"
+                        : "Quoted via WhatsApp"
+                      : "Báo theo thực tế qua Zalo"}
                   </span>
                 )}
               </div>

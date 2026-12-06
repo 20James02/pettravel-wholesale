@@ -526,8 +526,16 @@ export async function POST(request: Request) {
     await prisma.notification.create({
       data: {
         userId: user.id,
-        title: `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
-        message: `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để xác nhận màu sắc & phí vận chuyển.`,
+        title:
+          contactChannel === "WHATSAPP" && orderLocale !== "vi"
+            ? `Order received: ${createdOrder.orderCode}`
+            : `Đã tiếp nhận đơn hàng ${createdOrder.orderCode}`,
+        message:
+          contactChannel === "WHATSAPP"
+            ? orderLocale !== "vi"
+              ? `Admin LyePet WholeSale will contact you directly on WhatsApp to confirm colors, stock & shipping.`
+              : `Admin LyePet WholeSale sẽ liên hệ WhatsApp để xác nhận màu sắc & phí vận chuyển.`
+            : `Admin LyePet WholeSale sẽ liên hệ Zalo để xác nhận màu sắc & phí vận chuyển.`,
         type: "ORDER",
         linkUrl: `/orders/${createdOrder.id}`,
       },

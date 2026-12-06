@@ -91,8 +91,9 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
                 1
               </span>
               <p>
-                Bấm nút <strong>Mở Zalo Admin</strong> bên dưới và gửi thông tin
-                cửa hàng / Hộ kinh doanh của bạn.
+                {contact.isWhatsApp
+                  ? "Tap Open WhatsApp Admin below and send your Pet Shop / business details."
+                  : "Bấm nút Mở Zalo Admin bên dưới và gửi thông tin cửa hàng / Hộ kinh doanh của bạn."}
               </p>
             </div>
             <div className="flex items-start gap-2.5">
@@ -100,8 +101,9 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
                 2
               </span>
               <p>
-                Admin xác thực và cấp <strong>Số điện thoại + Mật khẩu tạm</strong>{" "}
-                gửi trực tiếp qua Zalo.
+                {contact.isWhatsApp
+                  ? "Admin verifies and sends your Phone + Temporary Password directly via WhatsApp."
+                  : "Admin xác thực và cấp Số điện thoại + Mật khẩu tạm gửi trực tiếp qua Zalo."}
               </p>
             </div>
             <div className="flex items-start gap-2.5">

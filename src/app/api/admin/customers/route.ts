@@ -6,9 +6,9 @@ import {
   generateTempPassword,
   getClientMeta,
   hashPassword,
+  isValidContactPhone,
   isValidTaxCode,
-  isValidVnPhone,
-  normalizePhone,
+  normalizeContactPhone,
 } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
@@ -86,13 +86,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const normalizedPhone = normalizePhone(parsed.data.phone);
-    if (!isValidVnPhone(normalizedPhone)) {
+    if (!isValidContactPhone(parsed.data.phone, "WHATSAPP")) {
       return NextResponse.json(
-        { error: "Số điện thoại đại lý không đúng định dạng Việt Nam" },
+        { error: "Số điện thoại đại lý không hợp lệ (VN: 09xxxxxxxx hoặc Quốc tế: +66...)" },
         { status: 400 }
       );
     }
+    const normalizedPhone = normalizeContactPhone(parsed.data.phone);
+    const phoneCandidates = Array.from(
+      new Set([
+        normalizedPhone,
+        normalizedPhone.replace(/^\+/, ""),
+        parsed.data.phone.trim(),
+      ])
+    ).filter(Boolean);
 
     if (parsed.data.taxCode && !isValidTaxCode(parsed.data.taxCode)) {
       return NextResponse.json(
@@ -105,8 +112,8 @@ export async function POST(request: Request) {
       ? parsed.data.email.trim().toLowerCase()
       : null;
 
-    const existingPhone = await prisma.user.findUnique({
-      where: { phone: normalizedPhone },
+    const existingPhone = await prisma.user.findFirst({
+      where: { phone: { in: phoneCandidates } },
       select: { id: true },
     });
     if (existingPhone) {
@@ -141,7 +148,7 @@ export async function POST(request: Request) {
         data: {
           phone: normalizedPhone,
           zaloPhone: parsed.data.zaloPhone
-            ? normalizePhone(parsed.data.zaloPhone)
+            ? normalizeContactPhone(parsed.data.zaloPhone)
             : normalizedPhone,
           email: emailValue,
           passwordHash,
@@ -182,7 +189,7 @@ export async function POST(request: Request) {
       const linked = await tx.order.updateMany({
         where: {
           userId: null,
-          assignedPhone: normalizedPhone,
+          assignedPhone: { in: phoneCandidates },
         },
         data: {
           userId: user.id,

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
-import { isValidVnPhone, normalizePhone } from "@/lib/security";
+import { isValidContactPhone, normalizeContactPhone } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -12,17 +12,21 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const rawPhone = (searchParams.get("phone") || "").trim();
-    if (!rawPhone || !isValidVnPhone(rawPhone)) {
+    if (!rawPhone || !isValidContactPhone(rawPhone, "WHATSAPP")) {
       return NextResponse.json(
         { customer: null, unlinkedOrdersCount: 0, valid: false },
         { headers: { "Cache-Control": "private, no-store" } }
       );
     }
 
-    const normalized = normalizePhone(rawPhone);
+    const normalized = normalizeContactPhone(rawPhone);
+    const phoneCandidates = Array.from(
+      new Set([normalized, normalized.replace(/^\+/, ""), rawPhone])
+    ).filter(Boolean);
+
     const [matched, unlinkedOrdersCount] = await Promise.all([
-      prisma.user.findUnique({
-        where: { phone: normalized },
+      prisma.user.findFirst({
+        where: { phone: { in: phoneCandidates } },
         select: {
           id: true,
           role: true,
@@ -36,7 +40,7 @@ export async function GET(request: Request) {
         },
       }),
       prisma.order.count({
-        where: { userId: null, assignedPhone: normalized },
+        where: { userId: null, assignedPhone: { in: phoneCandidates } },
       }),
     ]);
 

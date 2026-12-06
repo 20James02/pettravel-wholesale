@@ -83,7 +83,11 @@ export function WholesaleLeadForm() {
       setInterestedCats([]);
       setNote("");
     } catch {
-      setError("Lỗi kết nối máy chủ. Bạn vui lòng nhắn trực tiếp Zalo Admin nhé.");
+      setError(
+        contact.isWhatsApp
+          ? "Connection error. Please message our Admin directly on WhatsApp."
+          : "Lỗi kết nối máy chủ. Bạn vui lòng nhắn trực tiếp Zalo Admin nhé."
+      );
     } finally {
       setSubmitting(false);
     }

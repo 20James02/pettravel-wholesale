@@ -152,7 +152,7 @@ export function CartDrawer({
         </div>
 
         {/* Freeship progress */}
-        {items.length > 0 && (
+        {isAuthenticated && items.length > 0 && (
           <div className="border-b border-slate-100 bg-slate-50 px-5 py-3">
             <div className="mb-1.5 flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5 font-medium text-slate-700">
@@ -325,10 +325,15 @@ export function CartDrawer({
                       </div>
                     </div>
 
-                    {(() => {
+                    {isAuthenticated && (() => {
                       const nextTier = [...item.tierPrices]
                         .sort((a, b) => a.minQty - b.minQty)
-                        .find((t) => t.minQty > item.quantity && t.price < effectivePrice);
+                        .find(
+                          (t) =>
+                            t.minQty > item.quantity &&
+                            t.minQty <= item.stockQty &&
+                            t.price < effectivePrice
+                        );
                       if (!nextTier) return null;
                       const diff = nextTier.minQty - item.quantity;
                       return (

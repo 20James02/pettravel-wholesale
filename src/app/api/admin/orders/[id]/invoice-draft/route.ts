@@ -52,9 +52,30 @@ export async function POST(
         { status: 404 }
       );
     }
+    if (order.status === "CANCELLED") {
+      return NextResponse.json(
+        { error: "Không thể gửi bản nháp hóa đơn cho đơn hàng đã hủy" },
+        { status: 400 }
+      );
+    }
     if (order.invoiceStatus === "ISSUED") {
       return NextResponse.json(
         { error: "Đơn hàng đã phát hành hóa đơn chính thức" },
+        { status: 400 }
+      );
+    }
+    if (
+      order.invoiceStatus !== "REQUESTED" &&
+      order.invoiceStatus !== "DRAFT_SENT" &&
+      order.invoiceStatus !== "CUSTOMER_REJECTED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            order.invoiceStatus === "CUSTOMER_CONFIRMED"
+              ? "Khách hàng đã xác nhận bản nháp. Vui lòng chuyển sang Bước 2 để phát hành hóa đơn chính thức."
+              : "Đơn hàng chưa có yêu cầu xuất hóa đơn từ khách hàng.",
+        },
         { status: 400 }
       );
     }

@@ -2,11 +2,13 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import {
   generateOrderCode,
   getClientMeta,
+  isValidContactPhone,
   isValidVnPhone,
-  normalizePhone,
+  normalizeContactPhone,
   sanitizeOrderForRole,
 } from "@/lib/security";
 import { getWholesaleSettings } from "@/lib/settings";
@@ -50,6 +52,9 @@ const adminCreateOrderSchema = z.object({
   shippingFee: z.number().int().min(0).max(50_000_000).default(0),
   discountAmount: z.number().int().min(0).max(500_000_000).default(0),
   note: z.string().trim().max(500).optional().default(""),
+  countryCode: z.string().trim().max(8).optional(),
+  contactChannel: z.enum(["ZALO", "WHATSAPP"]).optional(),
+  orderLocale: z.string().trim().max(10).optional(),
   items: z
     .array(
       z.object({
@@ -82,21 +87,45 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
-    if (!isValidVnPhone(d.phone)) {
+    if (
+      d.paymentStatus !== "UNPAID" &&
+      !hasPermission(admin.role, "orders:confirm_payment")
+    ) {
       return NextResponse.json(
-        { error: "Số điện thoại khách hàng không hợp lệ (VD: 09xxxxxxxx)" },
+        { error: "Bạn không có quyền xác nhận đặt cọc hoặc thanh toán khi tạo đơn" },
+        { status: 403 }
+      );
+    }
+
+    if (!isValidContactPhone(d.phone, "WHATSAPP")) {
+      return NextResponse.json(
+        { error: "Số điện thoại khách hàng không hợp lệ (VN: 09xxxxxxxx hoặc Quốc tế: +66...)" },
         { status: 400 }
       );
     }
 
-    const normalizedPhone = normalizePhone(d.phone);
+    const isVn = isValidVnPhone(d.phone);
+    const resolvedChannel = d.contactChannel || (isVn ? "ZALO" : "WHATSAPP");
+    const resolvedCountry =
+      (d.countryCode || (isVn ? "VN" : "INTL")).toUpperCase().slice(0, 8);
+    const resolvedLocale = (d.orderLocale || (isVn ? "vi" : "en")).slice(0, 10);
+
+    const normalizedPhone = normalizeContactPhone(d.phone);
     const normalizedZalo = d.zaloPhone
-      ? normalizePhone(d.zaloPhone)
+      ? normalizeContactPhone(d.zaloPhone)
       : normalizedPhone;
 
+    const phoneCandidates = Array.from(
+      new Set([
+        normalizedPhone,
+        normalizedPhone.replace(/^\+/, ""),
+        d.phone.trim(),
+      ])
+    ).filter(Boolean);
+
     // Look up whether this phone already belongs to a registered CUSTOMER
-    const matchedUser = await prisma.user.findUnique({
-      where: { phone: normalizedPhone },
+    const matchedUser = await prisma.user.findFirst({
+      where: { phone: { in: phoneCandidates } },
       select: {
         id: true,
         role: true,
@@ -292,6 +321,9 @@ export async function POST(request: Request) {
             shippingName,
             shippingPhone: normalizedPhone,
             zaloPhone: normalizedZalo,
+            countryCode: resolvedCountry,
+            contactChannel: resolvedChannel,
+            orderLocale: resolvedLocale,
             shippingAddress,
             note: d.note,
             subtotal,

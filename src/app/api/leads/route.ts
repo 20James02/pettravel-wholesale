@@ -146,14 +146,19 @@ export async function POST(request: Request) {
         ok: true,
         lead: created,
         message:
-          "Đã gửi đăng ký thành công! Sale LyePet WholeSale sẽ liên hệ Zalo cấp tài khoản & bảng giá sỉ trong ít phút.",
+          contactChannel === "WHATSAPP"
+            ? "Registration submitted! LyePet WholeSale will contact you on WhatsApp shortly to activate your wholesale account."
+            : "Đã gửi đăng ký thành công! Sale LyePet WholeSale sẽ liên hệ Zalo cấp tài khoản & bảng giá sỉ trong ít phút.",
       },
       { status: 201 }
     );
   } catch (err) {
     console.error("POST /api/leads error:", err);
     return NextResponse.json(
-      { error: "Không thể gửi yêu cầu đăng ký. Vui lòng nhắn trực tiếp Zalo." },
+      {
+        error:
+          "Không thể gửi yêu cầu đăng ký. Vui lòng thử lại hoặc nhắn trực tiếp bộ phận CSKH.",
+      },
       { status: 500 }
     );
   }

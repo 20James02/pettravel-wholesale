@@ -227,7 +227,7 @@ export default function AdminEditOrderPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           status,
-          paymentStatus,
+          ...(paymentStatus !== order?.paymentStatus ? { paymentStatus } : {}),
           shippingMethod,
           shippingConfirmedByAdmin: true,
           trackingNote,

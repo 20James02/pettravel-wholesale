@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
-import { isSafeMediaUrl } from "@/lib/security";
+import { isSafeMediaUrl, sanitizeProductForRole } from "@/lib/security";
 import { normalizeVietnamese } from "@/lib/text";
 import { prewarmAllLocales } from "@/lib/i18n/translator";
 
@@ -62,8 +62,10 @@ function slugifySimple(text: string): string {
 function autoStockStatus(qty: number, explicit?: string): string {
   if (explicit === "INCOMING") return "INCOMING";
   if (qty <= 0) return "OUT_OF_STOCK";
-  if (qty < 10) return "LOW_STOCK";
-  return explicit || "IN_STOCK";
+  if (qty <= 10) return "LOW_STOCK";
+  return explicit === "OUT_OF_STOCK" || explicit === "LOW_STOCK"
+    ? "IN_STOCK"
+    : explicit || "IN_STOCK";
 }
 
 export async function POST(request: Request) {
@@ -292,7 +294,10 @@ export async function POST(request: Request) {
     revalidatePath("/");
     prewarmAllLocales([name, description, uniqueColors.join(", "), dimensions]).catch(() => {});
 
-    return NextResponse.json({ product: created }, { status: 201 });
+    return NextResponse.json(
+      { product: sanitizeProductForRole(created, auth.user.role) },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("POST /api/admin/products error:", err);
     return NextResponse.json(

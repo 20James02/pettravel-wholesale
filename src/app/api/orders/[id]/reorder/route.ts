@@ -39,7 +39,13 @@ export async function POST(
 
     for (const item of order.items) {
       const v = item.variant;
-      if (!v || !v.isActive || !v.product.isActive || v.stockQty <= 0) {
+      if (
+        !v ||
+        !v.isActive ||
+        !v.product.isActive ||
+        v.stockQty <= 0 ||
+        v.stockStatus === "OUT_OF_STOCK"
+      ) {
         skipped.push(`${item.sku} (${item.productName})`);
         continue;
       }
