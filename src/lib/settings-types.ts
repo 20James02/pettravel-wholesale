@@ -39,7 +39,7 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   zaloSampleMessage:
     "Chào Admin LyePet WholeSale, tôi muốn đăng ký tài khoản đại lý sỉ.\n- Tên cửa hàng / Hộ kinh doanh: \n- Số điện thoại đăng nhập: \n- Địa chỉ giao hàng: ",
   zaloGroupUrl: "",
-  whatsappPhone: ADMIN_ZALO_PHONE.replace(/^0/, "84"),
+  whatsappPhone: "",
   whatsappName: "LyePet WholeSale Global",
   whatsappSampleMessage:
     "Hello LyePet WholeSale, I would like to register a wholesale buyer account.\n- Shop / Company Name: \n- WhatsApp Number: \n- Country & Shipping Address: ",

@@ -19,6 +19,7 @@ import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
 export function CartDrawer({
@@ -30,6 +31,7 @@ export function CartDrawer({
 }) {
   const { dict, ui } = useI18n();
   const settings = useSettings();
+  const contact = useContactChannel();
   const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
     useCartStore();
   const [copiedQuote, setCopiedQuote] = useState(false);
@@ -87,7 +89,9 @@ export function CartDrawer({
       `BÁO GIÁ ĐƠN SỈ LYEPET WHOLESALE (${summary.skuCount} SKU · ${summary.totalUnits} SP):`,
       ...lines,
       `Tạm tính: ${formatVnd(summary.subtotal)}`,
-      `(Phí ship xác nhận theo thực tế qua Zalo)`,
+      contact.isWhatsApp
+        ? `(Shipping confirmed directly via WhatsApp ${contact.adminPhone})`
+        : `(Phí ship xác nhận theo thực tế qua Zalo ${contact.adminPhone})`,
     ].join("\n");
     navigator.clipboard.writeText(text);
     setCopiedQuote(true);
@@ -375,7 +379,9 @@ export function CartDrawer({
                 <div className="flex justify-between">
                   <span>{dict.cart.shipping}</span>
                   <span className="font-medium text-teal-700">
-                    {dict.cart.shippingByZalo}
+                    {contact.isWhatsApp
+                      ? "Confirmed via WhatsApp"
+                      : dict.cart.shippingByZalo}
                   </span>
                 </div>
                 <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
@@ -437,12 +443,16 @@ export function CartDrawer({
                   {copiedQuote ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      Đã copy báo giá để gửi Zalo!
+                      {contact.isWhatsApp
+                        ? "Quote copied for WhatsApp!"
+                        : "Đã copy báo giá để gửi Zalo!"}
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-teal-700" />
-                      Copy báo giá gửi Zalo
+                      {contact.isWhatsApp
+                        ? "Copy Quote for WhatsApp"
+                        : "Copy báo giá gửi Zalo"}
                     </>
                   )}
                 </button>

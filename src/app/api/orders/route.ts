@@ -213,9 +213,8 @@ export async function POST(request: Request) {
     const settings = await getWholesaleSettings();
     const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
 
-    // Enforce minimum order value (default 2,000,000 VND) unless customer is whitelisted by Admin
+    // Enforce minimum order value (default 2,000,000 VND) for all storefront orders unless explicitly whitelisted
     if (
-      user.role === "CUSTOMER" &&
       !user.allowBelowMinOrder &&
       minOrderAmount > 0 &&
       subtotal < minOrderAmount

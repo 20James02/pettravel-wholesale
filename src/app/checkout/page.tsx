@@ -151,7 +151,6 @@ function CheckoutContent() {
 
   const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
   const isBelowMinOrder =
-    userRole === "CUSTOMER" &&
     !allowBelowMinOrder &&
     minOrderAmount > 0 &&
     summary.subtotal < minOrderAmount;

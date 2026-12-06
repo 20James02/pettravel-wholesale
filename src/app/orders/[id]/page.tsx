@@ -380,7 +380,9 @@ export default function OrderDetailPage({
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.badgeClass}`}
               >
-                {statusMeta.label}
+                {isOrderWhatsApp && order.status === "PENDING"
+                  ? "Awaiting WhatsApp Confirmation"
+                  : statusMeta.label}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -427,16 +429,22 @@ export default function OrderDetailPage({
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
           <div className="text-xs leading-relaxed">
             <div className="text-sm font-bold">
-              Gửi đơn hàng thành công! Admin LyePet WholeSale sẽ sớm liên hệ qua Zalo{" "}
-              <span className="font-mono underline">
-                {order.zaloPhone || order.shippingPhone}
-              </span>{" "}
-              để chốt đơn.
+              {isOrderWhatsApp ? (
+                <>
+                  Order submitted successfully! {directContactName} will contact you via WhatsApp{" "}
+                  <span className="font-mono underline">{directContactPhone}</span> to confirm your order.
+                </>
+              ) : (
+                <>
+                  Gửi đơn hàng thành công! {directContactName} sẽ sớm liên hệ qua Zalo{" "}
+                  <span className="font-mono underline">{directContactPhone}</span> để chốt đơn.
+                </>
+              )}
             </div>
             <p className="mt-0.5 text-emerald-800">
-              Admin sẽ xác nhận màu sắc, phí vận chuyển và chốt đơn trực tiếp
-              với bạn qua Zalo. Bạn có thể trao đổi thêm/bớt sản phẩm trực tiếp
-              trên đơn này khi nhắn Zalo.
+              {isOrderWhatsApp
+                ? "Our team will confirm stock, shipping fees, and payment directly with you via WhatsApp."
+                : "Admin sẽ xác nhận màu sắc, phí vận chuyển và chốt đơn trực tiếp với bạn qua Zalo. Bạn có thể trao đổi thêm/bớt sản phẩm trực tiếp trên đơn này khi nhắn Zalo."}
             </p>
           </div>
         </div>
@@ -627,7 +635,9 @@ export default function OrderDetailPage({
                   </span>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-                  {s.shortDesc}
+                  {isOrderWhatsApp
+                    ? s.shortDesc.replace(/Zalo/gi, "WhatsApp")
+                    : s.shortDesc}
                 </p>
               </div>
             );

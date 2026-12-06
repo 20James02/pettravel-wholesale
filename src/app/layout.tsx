@@ -151,9 +151,7 @@ export default async function RootLayout({
               </main>
               <CartDrawer
                 isAuthenticated={canAccessWholesale(user)}
-                allowBelowMinOrder={
-                  !user || user.role !== "CUSTOMER" || Boolean(user.allowBelowMinOrder)
-                }
+                allowBelowMinOrder={Boolean(user?.allowBelowMinOrder)}
               />
               <CartSyncManager
                 isAuthenticated={canAccessWholesale(user)}
