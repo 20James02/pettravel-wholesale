@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Be_Vietnam_Pro } from "next/font/google";
 import "./globals.css";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
@@ -14,6 +14,9 @@ import { MotionProvider, MotionPageTransition } from "@/components/MotionProvide
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { MarketingPixels } from "@/components/MarketingPixels";
 import { CartSyncManager } from "@/components/CartSyncManager";
+import { ContactChannelProvider } from "@/components/ContactChannelProvider";
+import { WelcomeLanguageModal } from "@/components/WelcomeLanguageModal";
+import { normalizeGeoCountry } from "@/lib/contact-channel";
 import {
   DEFAULT_WHOLESALE_SETTINGS,
   getWholesaleSettings,
@@ -96,16 +99,23 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [user, cookieStore, rawSettings] = await Promise.all([
+  const [user, cookieStore, headerStore, rawSettings] = await Promise.all([
     getSessionUser(),
     cookies(),
+    headers(),
     getWholesaleSettings(),
   ]);
   const initialSettings = sanitizePublicSettings(rawSettings);
   const rawLocale = cookieStore.get(LOCALE_COOKIE)?.value;
-  const initialLocale: Locale = isValidLocale(rawLocale)
+  const hasLocaleCookie = isValidLocale(rawLocale);
+  const initialLocale: Locale = hasLocaleCookie
     ? rawLocale
     : DEFAULT_LOCALE;
+  const geoCountry = normalizeGeoCountry(
+    headerStore.get("x-vercel-ip-country") ||
+      headerStore.get("cf-ipcountry") ||
+      "VN"
+  );
 
   const unreadNotifications = user
     ? await prisma.notification.count({
@@ -125,6 +135,10 @@ export default async function RootLayout({
         <MotionProvider>
           <SettingsProvider initialSettings={initialSettings}>
             <I18nProvider initialLocale={initialLocale}>
+              <ContactChannelProvider
+                initialGeoCountry={geoCountry}
+                initialHasLocaleCookie={hasLocaleCookie}
+              >
               <Header user={user} unreadNotifications={unreadNotifications} />
               <AnalyticsTracker />
               <MarketingPixels
@@ -152,6 +166,8 @@ export default async function RootLayout({
               {user?.mustChangePassword && (
                 <ForceChangePasswordModal open={true} phone={user.phone} />
               )}
+              <WelcomeLanguageModal />
+              </ContactChannelProvider>
             </I18nProvider>
           </SettingsProvider>
         </MotionProvider>

@@ -288,6 +288,20 @@ export function AdminSettingsClient({
           </div>
           <div className="sm:col-span-2">
             <label className="mb-1 block font-semibold text-slate-700">
+              Liên kết Nhóm sỉ Zalo (tùy chọn)
+            </label>
+            <input
+              type="url"
+              value={form.zaloGroupUrl || ""}
+              onChange={(e) =>
+                setForm({ ...form, zaloGroupUrl: e.target.value })
+              }
+              placeholder="https://zalo.me/g/..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block font-semibold text-slate-700">
               Mẫu tin nhắn gợi ý cho khách đăng ký qua Zalo
             </label>
             <textarea
@@ -295,6 +309,76 @@ export function AdminSettingsClient({
               value={form.zaloSampleMessage}
               onChange={(e) =>
                 setForm({ ...form, zaloSampleMessage: e.target.value })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* WhatsApp International Contact Config */}
+      <div className="space-y-3 rounded-2xl border border-emerald-200 bg-white p-5 text-xs shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <MessageCircle className="h-4 w-4 text-emerald-600" />
+            Kênh WhatsApp Quốc tế (Tự động bật khi khách chọn ngôn ngữ ngoài Tiếng Việt / IP ngoài VN)
+          </div>
+          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+            International Buyers
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Số WhatsApp Admin (kèm mã quốc gia, VD: +84901888999)
+            </label>
+            <input
+              type="text"
+              value={form.whatsappPhone || ""}
+              onChange={(e) =>
+                setForm({ ...form, whatsappPhone: e.target.value })
+              }
+              placeholder="+84901888999"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Tên hiển thị WhatsApp Admin
+            </label>
+            <input
+              type="text"
+              value={form.whatsappName || ""}
+              onChange={(e) =>
+                setForm({ ...form, whatsappName: e.target.value })
+              }
+              placeholder="LyePet WholeSale Global"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block font-semibold text-slate-700">
+              Liên kết Nhóm sỉ WhatsApp (tùy chọn)
+            </label>
+            <input
+              type="url"
+              value={form.whatsappGroupUrl || ""}
+              onChange={(e) =>
+                setForm({ ...form, whatsappGroupUrl: e.target.value })
+              }
+              placeholder="https://chat.whatsapp.com/..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block font-semibold text-slate-700">
+              Mẫu tin nhắn gợi ý cho khách đăng ký qua WhatsApp (Tiếng Anh)
+            </label>
+            <textarea
+              rows={3}
+              value={form.whatsappSampleMessage || ""}
+              onChange={(e) =>
+                setForm({ ...form, whatsappSampleMessage: e.target.value })
               }
               className="w-full rounded-xl border border-slate-200 px-3 py-2"
             />

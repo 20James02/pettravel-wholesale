@@ -28,6 +28,7 @@ import {
 } from "@/lib/order-workflow";
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 import { getAttributionParams } from "@/lib/analytics-client";
 import { firePixelEvent } from "@/components/MarketingPixels";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
@@ -45,8 +46,9 @@ interface VoucherDTO {
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { dict } = useI18n();
+  const { dict, locale } = useI18n();
   const settings = useSettings();
+  const contact = useContactChannel();
   const voucherFromUrl = searchParams.get("voucher") || "";
   const { items, updateQuantity, updateNote, removeItem, clearCart } =
     useCartStore();
@@ -181,6 +183,9 @@ function CheckoutContent() {
           zaloPhone: (zaloPhone || shippingPhone).trim(),
           shippingAddress: shippingAddress.trim(),
           paymentMethod,
+          contactChannel: contact.channel,
+          countryCode: contact.geoCountry,
+          orderLocale: locale,
           voucherCode:
             voucherDiscount > 0 || isFreeshipApplied
               ? voucherCode.trim().toUpperCase()
@@ -327,7 +332,9 @@ function CheckoutContent() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Số Zalo nhận thông báo chốt đơn *
+                  {contact.isWhatsApp
+                    ? "WhatsApp Number for Order Confirmation *"
+                    : "Số Zalo nhận thông báo chốt đơn *"}
                 </label>
                 <input
                   type="tel"
@@ -337,7 +344,11 @@ function CheckoutContent() {
                     setZaloPhone(e.target.value);
                     if (!shippingPhone) setShippingPhone(e.target.value);
                   }}
-                  placeholder="Số Zalo để Admin liên hệ"
+                  placeholder={
+                    contact.isWhatsApp
+                      ? "WhatsApp number with country code (+65, +1...)"
+                      : "Số Zalo để Admin liên hệ"
+                  }
                   className="min-h-[42px] w-full rounded-xl border border-teal-300 bg-teal-50/30 px-3 py-2 text-base font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none sm:text-sm"
                 />
               </div>
@@ -576,8 +587,23 @@ function CheckoutContent() {
             )}
 
             <p className="rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-[11px] leading-relaxed text-teal-900">
-              Mọi giao dịch chốt đơn &amp; thanh toán được xử lý trực tiếp qua Zalo{" "}
-              <strong>{settings.zaloName} ({settings.zaloPhone})</strong> — không cần chuyển khoản QR trên web.
+              {contact.isWhatsApp ? (
+                <>
+                  All order confirmations &amp; payments are handled directly via{" "}
+                  <strong>
+                    WhatsApp {contact.adminName} ({contact.adminPhone})
+                  </strong>{" "}
+                  — no QR bank transfer required on web.
+                </>
+              ) : (
+                <>
+                  Mọi giao dịch chốt đơn &amp; thanh toán được xử lý trực tiếp qua Zalo{" "}
+                  <strong>
+                    {contact.adminName} ({contact.adminPhone})
+                  </strong>{" "}
+                  — không cần chuyển khoản QR trên web.
+                </>
+              )}
             </p>
 
             {error && (

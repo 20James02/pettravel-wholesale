@@ -8,8 +8,9 @@ import {
   MessageCircle,
   Loader2,
   AlertCircle,
+  Users,
 } from "lucide-react";
-import { useSettings } from "@/components/SettingsProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 import { firePixelEvent } from "@/components/MarketingPixels";
 
 interface QuickLeadModalProps {
@@ -18,7 +19,7 @@ interface QuickLeadModalProps {
 }
 
 export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
-  const settings = useSettings();
+  const contact = useContactChannel();
   const [shopName, setShopName] = useState("");
   const [phone, setPhone] = useState("");
   const [shopType, setShopType] = useState("PET_SHOP");
@@ -28,7 +29,11 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
 
   if (!open) return null;
 
-  const zaloHref = `https://zalo.me/${(settings.zaloPhone || "").replace(/\D/g, "")}`;
+  const directChatHref = contact.buildChatUrl(
+    contact.isWhatsApp
+      ? `Hello LyePet WholeSale, I just submitted a wholesale request for ${shopName || "my shop"} (${phone}).`
+      : undefined
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,6 +52,8 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
           shopName: shopName.trim(),
           phone: phone.trim(),
           shopType,
+          contactChannel: contact.channel,
+          countryCode: contact.geoCountry,
           utmSource: sp.get("utm_source") || "catalog_quick_modal",
           utmCampaign: sp.get("utm_campaign") || "",
         }),
@@ -103,19 +110,38 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 Đã tiếp nhận yêu cầu mở tài khoản sỉ!
               </div>
               <p className="leading-relaxed text-slate-600">
-                Quản lý kho <b>{settings.zaloName}</b> đã nhận thông báo và sẽ cấp tài khoản xem bảng giá sỉ cho <b>{shopName}</b> trong vài phút.
+                Quản lý kho <b>{contact.adminName}</b> đã nhận thông báo và sẽ cấp tài khoản xem bảng giá sỉ cho <b>{shopName}</b> trong vài phút.
               </p>
             </div>
             <div className="flex flex-col gap-2 pt-1">
               <a
-                href={zaloHref}
+                href={directChatHref}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white hover:bg-blue-700"
+                className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white ${
+                  contact.isWhatsApp
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-blue-600 hover:bg-blue-700"
+                }`}
               >
                 <MessageCircle className="h-4 w-4" />
-                Nhắn Zalo nhận tài khoản ngay ({settings.zaloPhone})
+                {contact.isWhatsApp
+                  ? `Chat WhatsApp now (${contact.adminPhone})`
+                  : `Nhắn Zalo nhận tài khoản ngay (${contact.adminPhone})`}
               </a>
+              {contact.groupUrl && (
+                <a
+                  href={contact.groupUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-4 text-xs font-bold text-teal-800 hover:bg-teal-100"
+                >
+                  <Users className="h-4 w-4" />
+                  {contact.isWhatsApp
+                    ? "Join WhatsApp Wholesale Group"
+                    : "Tham gia Nhóm sỉ Zalo"}
+                </a>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -155,7 +181,9 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 htmlFor="ql-phone"
                 className="mb-1 block font-bold text-slate-700"
               >
-                Số điện thoại Zalo *
+                {contact.isWhatsApp
+                  ? "WhatsApp Number (with country code) *"
+                  : "Số điện thoại Zalo *"}
               </label>
               <input
                 id="ql-phone"
@@ -163,7 +191,9 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="VD: 0909 123 456"
+                placeholder={
+                  contact.isWhatsApp ? "e.g. +65 9123 4567" : "VD: 0909 123 456"
+                }
                 className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>

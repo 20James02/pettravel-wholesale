@@ -5,6 +5,11 @@ export interface WholesaleSettings {
   zaloPhone: string;
   zaloName: string;
   zaloSampleMessage: string;
+  zaloGroupUrl: string;
+  whatsappPhone: string;
+  whatsappName: string;
+  whatsappSampleMessage: string;
+  whatsappGroupUrl: string;
   bankName: string;
   bankAccountNumber: string;
   bankAccountName: string;
@@ -33,6 +38,12 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   zaloName: ADMIN_ZALO_NAME,
   zaloSampleMessage:
     "Chào Admin LyePet WholeSale, tôi muốn đăng ký tài khoản đại lý sỉ.\n- Tên cửa hàng / Hộ kinh doanh: \n- Số điện thoại đăng nhập: \n- Địa chỉ giao hàng: ",
+  zaloGroupUrl: "",
+  whatsappPhone: ADMIN_ZALO_PHONE.replace(/^0/, "84"),
+  whatsappName: "LyePet WholeSale Global",
+  whatsappSampleMessage:
+    "Hello LyePet WholeSale, I would like to register a wholesale buyer account.\n- Shop / Company Name: \n- WhatsApp Number: \n- Country & Shipping Address: ",
+  whatsappGroupUrl: "",
   bankName: BANK_INFO.bankName,
   bankAccountNumber: BANK_INFO.accountNo,
   bankAccountName: BANK_INFO.accountName,

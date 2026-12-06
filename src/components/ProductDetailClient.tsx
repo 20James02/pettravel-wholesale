@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { ColorSizeMatrixPicker } from "@/components/ColorSizeMatrixPicker";
 import { useCartStore } from "@/store/cart-store";
-import { useSettings } from "@/components/SettingsProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 import {
   cleanDimensionText,
   formatVnd,
@@ -67,7 +67,7 @@ export function ProductDetailClient({
 }: {
   product: ProductDetailDTO;
 }) {
-  const settings = useSettings();
+  const contact = useContactChannel();
   const addItem = useCartStore((s) => s.addItem);
 
   const colors = useMemo(
@@ -190,7 +190,11 @@ export function ProductDetailClient({
     setTimeout(() => setCopiedShare(false), 1800);
   };
 
-  const zaloHref = `https://zalo.me/${(settings.zaloPhone || "").replace(/\D/g, "")}`;
+  const directChatHref = contact.buildChatUrl(
+    contact.isWhatsApp
+      ? `Hello LyePet WholeSale, I'm interested in wholesale pricing for ${product.code} - ${product.name}`
+      : undefined
+  );
   const cleanDim = cleanDimensionText(
     activeVariant?.dimensions || product.dimensions
   );
@@ -364,12 +368,17 @@ export function ProductDetailClient({
                     Đăng ký mở TK sỉ (30s)
                   </Link>
                   <a
-                    href={zaloHref}
+                    href={directChatHref}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white ${
+                      contact.isWhatsApp
+                        ? "bg-emerald-600 hover:bg-emerald-700"
+                        : "bg-blue-600 hover:bg-blue-700"
+                    }`}
                   >
-                    <MessageCircle className="h-3.5 w-3.5" /> Nhắn Zalo
+                    <MessageCircle className="h-3.5 w-3.5" />{" "}
+                    {contact.isWhatsApp ? "Chat WhatsApp" : "Nhắn Zalo"}
                   </a>
                 </div>
               </div>

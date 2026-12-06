@@ -11,6 +11,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import { formatDateTimeVN } from "@/lib/text";
+import {
+  buildWhatsAppUrl,
+  buildZaloUrl,
+  formatCountryBadge,
+} from "@/lib/contact-channel";
 
 interface LeadRow {
   id: string;
@@ -22,6 +27,8 @@ interface LeadRow {
   interestedCats: string;
   note: string;
   utmSource: string;
+  countryCode?: string;
+  contactChannel?: string;
   status: string;
   createdAt: string;
 }
@@ -226,6 +233,16 @@ export function AdminLeadsPanel() {
                       Nguồn: {lead.utmSource}
                     </span>
                   )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      lead.contactChannel === "WHATSAPP" || (lead.countryCode && lead.countryCode !== "VN")
+                        ? "bg-emerald-50 text-emerald-800"
+                        : "bg-sky-50 text-sky-800"
+                    }`}
+                  >
+                    {formatCountryBadge(lead.countryCode)} ·{" "}
+                    {lead.contactChannel === "WHATSAPP" ? "WhatsApp" : "Zalo"}
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600">
                   {lead.contactName ? `${lead.contactName} · ` : ""}
@@ -247,12 +264,24 @@ export function AdminLeadsPanel() {
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <a
-                  href={`https://zalo.me/${lead.phone.replace(/\D/g, "")}`}
+                  href={
+                    lead.contactChannel === "WHATSAPP"
+                      ? buildWhatsAppUrl(
+                          lead.phone,
+                          `Hello ${lead.shopName}, this is LyePet WholeSale regarding your wholesale account registration.`
+                        )
+                      : buildZaloUrl(lead.phone)
+                  }
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white ${
+                    lead.contactChannel === "WHATSAPP"
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-blue-600 hover:bg-blue-700"
+                  }`}
                 >
-                  <MessageCircle className="h-3 w-3" /> Zalo
+                  <MessageCircle className="h-3 w-3" />{" "}
+                  {lead.contactChannel === "WHATSAPP" ? "WhatsApp" : "Zalo"}
                 </a>
                 {lead.status === "NEW" && (
                   <button

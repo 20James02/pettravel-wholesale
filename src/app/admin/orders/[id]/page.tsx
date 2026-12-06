@@ -22,6 +22,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { formatVnd } from "@/lib/text";
+import { buildOrderContactUrl, formatCountryBadge } from "@/lib/contact-channel";
 import type { CatalogProductDTO } from "@/types/wholesale";
 
 interface EditableItem {
@@ -55,6 +56,9 @@ interface OrderPayload {
   note: string;
   shippingFee: number;
   discountAmount: number;
+  countryCode?: string;
+  contactChannel?: string;
+  orderLocale?: string;
   invoiceStatus?:
     | "NONE"
     | "REQUESTED"
@@ -318,7 +322,20 @@ export default function AdminEditOrderPage({
     );
   }
 
-  const zaloClean = (order.zaloPhone || order.shippingPhone).replace(/\D/g, "");
+  const orderChannel: "ZALO" | "WHATSAPP" =
+    order.contactChannel === "WHATSAPP" || (order.orderLocale && order.orderLocale !== "vi")
+      ? "WHATSAPP"
+      : "ZALO";
+  const isOrderWhatsApp = orderChannel === "WHATSAPP";
+  const customerContactUrl = buildOrderContactUrl({
+    channel: orderChannel,
+    phone: order.zaloPhone || order.shippingPhone,
+    orderCode: order.orderCode,
+    orderLocale: order.orderLocale || "vi",
+    totalFormatted: formatVnd(totalAmount),
+    shopName: order.shippingName,
+    isAdminSending: true,
+  });
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -332,12 +349,25 @@ export default function AdminEditOrderPage({
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-lg font-bold text-slate-900">
-              Admin chỉnh sửa đơn{" "}
-              <span className="font-mono text-teal-800">{order.orderCode}</span>
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold text-slate-900">
+                Admin chỉnh sửa đơn{" "}
+                <span className="font-mono text-teal-800">{order.orderCode}</span>
+              </h1>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                  isOrderWhatsApp
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-sky-200 bg-sky-50 text-sky-800"
+                }`}
+              >
+                {formatCountryBadge(order.countryCode)} ·{" "}
+                {isOrderWhatsApp ? "WhatsApp" : "Zalo"} ({(order.orderLocale || "vi").toUpperCase()})
+              </span>
+            </div>
             <p className="text-xs text-slate-500">
-              Khách: <strong>{order.shippingName}</strong> · SĐT/Zalo:{" "}
+              Khách: <strong>{order.shippingName}</strong> ·{" "}
+              {isOrderWhatsApp ? "WhatsApp" : "SĐT/Zalo"}:{" "}
               <strong>{order.zaloPhone || order.shippingPhone}</strong> ·{" "}
               {order.shippingAddress}
             </p>
@@ -346,13 +376,17 @@ export default function AdminEditOrderPage({
 
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href={`https://zalo.me/${zaloClean}`}
+            href={customerContactUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+              isOrderWhatsApp
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                : "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
+            }`}
           >
             <MessageCircle className="h-3.5 w-3.5" />
-            Nhắn Zalo khách
+            {isOrderWhatsApp ? "Nhắn WhatsApp khách" : "Nhắn Zalo khách"}
           </a>
           <Link
             href={`/orders/${order.id}/bill`}
@@ -390,7 +424,9 @@ export default function AdminEditOrderPage({
             {[
               {
                 step: 1,
-                title: "Liên hệ Zalo chốt đơn & phí ship",
+                title: isOrderWhatsApp
+                  ? "Liên hệ WhatsApp chốt đơn & phí ship"
+                  : "Liên hệ Zalo chốt đơn & phí ship",
                 desc: "Kiểm tra số lượng, phí vận chuyển & chọn Chành xe / Giao tận nơi.",
                 done: status !== "PENDING" || Boolean(order.shippingConfirmedByAdmin),
               },

@@ -11,6 +11,7 @@ import {
   isVoucherEligibleForUser,
 } from "@/lib/voucher-eligibility";
 import { LOYALTY_TIER_MAP } from "@/lib/loyalty";
+import { normalizeGeoCountry } from "@/lib/contact-channel";
 import {
   formatVnd,
   getEffectiveUnitPrice,
@@ -41,6 +42,9 @@ const createOrderSchema = z.object({
   zaloPhone: z.string().max(30).optional().default(""),
   shippingAddress: z.string().min(5),
   paymentMethod: z.enum(["DEPOSIT_300K", "BANK_TRANSFER", "COD"]).default("DEPOSIT_300K"),
+  contactChannel: z.enum(["ZALO", "WHATSAPP"]).optional(),
+  countryCode: z.string().trim().max(4).optional(),
+  orderLocale: z.string().trim().max(10).optional().default("vi"),
   voucherCode: z.string().max(40).optional().default(""),
   utmSource: z.string().trim().max(60).optional().default(""),
   utmCampaign: z.string().trim().max(80).optional().default(""),
@@ -315,6 +319,19 @@ export async function POST(request: Request) {
     const codAmount = totalAmount;
 
     const zaloPhone = parsed.data.zaloPhone.trim() || parsed.data.shippingPhone.trim();
+    const headerCountry =
+      request.headers.get("x-vercel-ip-country") ||
+      request.headers.get("cf-ipcountry");
+    const countryCode = normalizeGeoCountry(
+      headerCountry || parsed.data.countryCode || "VN"
+    );
+    const orderLocale = (parsed.data.orderLocale || "vi").slice(0, 10);
+    const contactChannel: "ZALO" | "WHATSAPP" =
+      parsed.data.contactChannel === "WHATSAPP" ||
+      orderLocale !== "vi" ||
+      (countryCode !== "VN" && !parsed.data.contactChannel)
+        ? "WHATSAPP"
+        : "ZALO";
 
     const now = new Date();
     const orderCode = generateOrderCode(now);
@@ -470,6 +487,9 @@ export async function POST(request: Request) {
           depositAmount,
           codAmount,
           totalAmount,
+          countryCode,
+          contactChannel,
+          orderLocale,
           timelineJson: JSON.stringify(initialTimeline),
           items: {
             create: orderItemsData,

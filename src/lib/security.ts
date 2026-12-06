@@ -34,6 +34,35 @@ export function isValidVnPhone(phone: string): boolean {
 }
 
 /**
+ * Validates either a VN phone (for Zalo) or an international E.164 phone (for WhatsApp).
+ */
+export function isValidContactPhone(
+  phone: string,
+  channel: "ZALO" | "WHATSAPP" = "ZALO"
+): boolean {
+  if (isValidVnPhone(phone)) return true;
+  if (channel === "WHATSAPP") {
+    const digits = phone.replace(/\D/g, "");
+    return digits.length >= 8 && digits.length <= 15;
+  }
+  return false;
+}
+
+export function normalizeContactPhone(
+  raw: string,
+  channel: "ZALO" | "WHATSAPP" = "ZALO"
+): string {
+  const trimmed = raw.trim();
+  if (channel === "WHATSAPP" && trimmed.startsWith("+") && !trimmed.startsWith("+84")) {
+    return "+" + trimmed.replace(/\D/g, "");
+  }
+  const vnNorm = normalizePhone(trimmed);
+  if (/^0\d{8,10}$/.test(vnNorm)) return vnNorm;
+  const digits = trimmed.replace(/\D/g, "");
+  return trimmed.startsWith("+") ? `+${digits}` : digits;
+}
+
+/**
  * Strong password schema for user-chosen passwords (first-login change & profile change).
  */
 export const strongPasswordSchema = z

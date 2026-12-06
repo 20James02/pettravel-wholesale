@@ -2,19 +2,26 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
-import { getClientMeta, isValidVnPhone, normalizePhone } from "@/lib/security";
+import {
+  getClientMeta,
+  isValidContactPhone,
+  normalizeContactPhone,
+} from "@/lib/security";
+import { normalizeGeoCountry } from "@/lib/contact-channel";
 import { notifyNewLeadTelegram } from "@/lib/telegram";
 
 const leadSchema = z.object({
   shopName: z.string().trim().min(2, "Vui lòng nhập tên Pet Shop / Cửa hàng").max(120),
   contactName: z.string().trim().max(100).optional().default(""),
-  phone: z.string().trim().min(8, "Vui lòng nhập số điện thoại Zalo").max(25),
+  phone: z.string().trim().min(8, "Vui lòng nhập số điện thoại liên hệ").max(25),
   address: z.string().trim().max(240).optional().default(""),
   shopType: z
     .enum(["PET_SHOP", "GROOMING_SPA", "ONLINE_SHOP", "VET_CLINIC", "NEW_SHOP"])
     .default("PET_SHOP"),
   interestedCats: z.array(z.string().trim().max(60)).max(12).optional().default([]),
   note: z.string().trim().max(500).optional().default(""),
+  contactChannel: z.enum(["ZALO", "WHATSAPP"]).optional(),
+  countryCode: z.string().trim().max(4).optional(),
   utmSource: z.string().trim().max(60).optional().default(""),
   utmCampaign: z.string().trim().max(80).optional().default(""),
   // Honeypot anti-bot field (must stay empty)
@@ -57,14 +64,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, id: "ok" }, { status: 201 });
     }
 
-    if (!isValidVnPhone(d.phone)) {
+    const headerCountry =
+      request.headers.get("x-vercel-ip-country") ||
+      request.headers.get("cf-ipcountry");
+    const countryCode = normalizeGeoCountry(headerCountry || d.countryCode || "VN");
+    const contactChannel: "ZALO" | "WHATSAPP" =
+      d.contactChannel === "WHATSAPP" || (countryCode !== "VN" && !d.contactChannel)
+        ? "WHATSAPP"
+        : "ZALO";
+
+    if (!isValidContactPhone(d.phone, contactChannel)) {
       return NextResponse.json(
-        { error: "Số điện thoại Việt Nam không hợp lệ (VD: 09xxxxxxxx)" },
+        {
+          error:
+            contactChannel === "WHATSAPP"
+              ? "Invalid WhatsApp phone number (include country code, e.g. +65 9123 4567)"
+              : "Số điện thoại Việt Nam không hợp lệ (VD: 09xxxxxxxx)",
+        },
         { status: 400 }
       );
     }
 
-    const normalizedPhone = normalizePhone(d.phone);
+    const normalizedPhone = normalizeContactPhone(d.phone, contactChannel);
     const catsStr = d.interestedCats.join(", ");
 
     const created = await prisma.wholesaleLead.create({
@@ -76,6 +97,8 @@ export async function POST(request: Request) {
         shopType: d.shopType,
         interestedCats: catsStr,
         note: d.note,
+        countryCode,
+        contactChannel,
         utmSource: d.utmSource.toLowerCase().slice(0, 60),
         utmCampaign: d.utmCampaign.slice(0, 80),
         status: "NEW",
@@ -98,8 +121,8 @@ export async function POST(request: Request) {
               .createMany({
                 data: staff.map((s) => ({
                   userId: s.id,
-                  title: `Khách sỉ mới đăng ký: ${d.shopName}`,
-                  message: `SĐT/Zalo ${normalizedPhone}${catsStr ? ` · Quan tâm: ${catsStr}` : ""}`,
+                  title: `Khách sỉ mới (${countryCode} · ${contactChannel}): ${d.shopName}`,
+                  message: `${contactChannel} ${normalizedPhone}${catsStr ? ` · Quan tâm: ${catsStr}` : ""}`,
                   type: "SYSTEM",
                   linkUrl: "/admin/customers",
                 })),

@@ -26,6 +26,11 @@ import {
   type OrderStatus,
   type PaymentStatus,
 } from "@/lib/order-workflow";
+import {
+  buildOrderContactMessage,
+  buildOrderContactUrl,
+  formatCountryBadge,
+} from "@/lib/contact-channel";
 
 export interface AdminOrderListRow {
   id: string;
@@ -47,6 +52,9 @@ export interface AdminOrderListRow {
   shopName: string;
   isUnlinkedPhone?: boolean;
   assignedPhone?: string;
+  countryCode?: string;
+  contactChannel?: string;
+  orderLocale?: string;
   itemCount: number;
 }
 
@@ -80,6 +88,7 @@ export function AdminOrdersClient({
   const [paymentFilter, setPaymentFilter] = useState(initialPayment);
   const [shippingFilter, setShippingFilter] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState("");
+  const [countryFilter, setCountryFilter] = useState("");
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmState | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -133,14 +142,27 @@ export function AdminOrdersClient({
     let packing = 0;
     let busCargo = 0;
     let invoiceReq = 0;
+    let intlCount = 0;
+    const countrySet = new Set<string>();
     for (const o of orders) {
+      const cc = (o.countryCode || "VN").toUpperCase();
+      countrySet.add(cc);
+      if (cc !== "VN" || o.contactChannel === "WHATSAPP") intlCount++;
       if (o.status === "PENDING") pending++;
       if (o.paymentStatus === "AWAITING_CONFIRMATION") awaitingPay++;
       if (o.status === "PACKING") packing++;
       if (o.shippingMethod === "BUS_CARGO" && o.status !== "CANCELLED") busCargo++;
       if (o.invoiceStatus === "REQUESTED") invoiceReq++;
     }
-    return { pending, awaitingPay, packing, busCargo, invoiceReq };
+    return {
+      pending,
+      awaitingPay,
+      packing,
+      busCargo,
+      invoiceReq,
+      intlCount,
+      countries: Array.from(countrySet).sort(),
+    };
   }, [orders]);
 
   const applyTriagePreset = (preset: string) => {
@@ -148,6 +170,8 @@ export function AdminOrdersClient({
     setPaymentFilter("");
     setShippingFilter("");
     setInvoiceFilter("");
+    setCountryFilter("");
+    if (preset === "INTL") setCountryFilter("INTL");
     if (preset === "PENDING") setStatusFilter("PENDING");
     if (preset === "AWAITING_CONFIRMATION") setPaymentFilter("AWAITING_CONFIRMATION");
     if (preset === "PACKING") setStatusFilter("PACKING");
@@ -156,23 +180,25 @@ export function AdminOrdersClient({
   };
 
   const handleCopyZaloOrder = (o: AdminOrderListRow) => {
-    const payLine =
-      o.paymentMethod === "BANK_TRANSFER"
-        ? `Tổng thanh toán 100%: ${formatVnd(o.totalAmount)}`
-        : o.depositAmount > 0
-          ? `Cọc giữ hàng: ${formatVnd(o.depositAmount)} (Còn lại COD: ${formatVnd(Math.max(0, o.totalAmount - o.depositAmount))})`
-          : `Thanh toán COD: ${formatVnd(o.totalAmount)}`;
-    const text = [
-      `LYEPET WHOLESALE XÁC NHẬN ĐƠN HÀNG ${o.orderCode}`,
-      `Đại lý: ${o.shopName} (${o.shippingPhone})`,
-      `Số lượng: ${o.itemCount} SKU · Tổng tiền: ${formatVnd(o.totalAmount)}`,
-      payLine,
-      `Vận chuyển: ${o.shippingMethod === "BUS_CARGO" ? "Gửi chành xe" : "Giao tận nơi"}`,
-      o.trackingNote ? `Ghi chú VC: ${o.trackingNote}` : "",
-      `Shop kiểm tra giúp em thông tin trên để kho tiến hành đóng gói ạ!`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const isWhatsApp = o.contactChannel === "WHATSAPP" || (o.orderLocale && o.orderLocale !== "vi");
+    const text = isWhatsApp
+      ? buildOrderContactMessage({
+          orderCode: o.orderCode,
+          orderLocale: o.orderLocale || "en",
+          totalFormatted: formatVnd(o.totalAmount),
+          shopName: o.shopName,
+          isAdminSending: true,
+        })
+      : [
+          `LYEPET WHOLESALE XÁC NHẬN ĐƠN HÀNG ${o.orderCode}`,
+          `Đại lý: ${o.shopName} (${o.shippingPhone})`,
+          `Số lượng: ${o.itemCount} SKU · Tổng tiền: ${formatVnd(o.totalAmount)}`,
+          `Vận chuyển: ${o.shippingMethod === "BUS_CARGO" ? "Gửi chành xe" : "Giao tận nơi"}`,
+          o.trackingNote ? `Ghi chú VC: ${o.trackingNote}` : "",
+          `Shop kiểm tra giúp em thông tin trên để kho chốt đơn & đóng gói ạ!`,
+        ]
+          .filter(Boolean)
+          .join("\n");
     navigator.clipboard.writeText(text);
     setCopiedOrderId(o.id);
     setTimeout(() => setCopiedOrderId(null), 1800);
@@ -185,6 +211,14 @@ export function AdminOrdersClient({
       if (paymentFilter && o.paymentStatus !== paymentFilter) return false;
       if (shippingFilter && o.shippingMethod !== shippingFilter) return false;
       if (invoiceFilter && o.invoiceStatus !== invoiceFilter) return false;
+      if (countryFilter) {
+        const cc = (o.countryCode || "VN").toUpperCase();
+        if (countryFilter === "INTL") {
+          if (cc === "VN" && o.contactChannel !== "WHATSAPP") return false;
+        } else if (cc !== countryFilter) {
+          return false;
+        }
+      }
       if (q) {
         const hit =
           o.orderCode.toLowerCase().includes(q) ||
@@ -195,7 +229,7 @@ export function AdminOrdersClient({
       }
       return true;
     });
-  }, [orders, search, statusFilter, paymentFilter, shippingFilter, invoiceFilter]);
+  }, [orders, search, statusFilter, paymentFilter, shippingFilter, invoiceFilter, countryFilter]);
 
   const handleUpdateOrder = async (
     orderId: string,
@@ -285,6 +319,12 @@ export function AdminOrdersClient({
             active: invoiceFilter === "REQUESTED",
             badgeClass: "bg-rose-600 text-white",
           },
+          {
+            key: "INTL",
+            label: `🌍 Quốc tế / WhatsApp (${triageCounts.intlCount})`,
+            active: countryFilter === "INTL",
+            badgeClass: "bg-emerald-700 text-white",
+          },
         ].map((pill) => (
           <button
             key={pill.key}
@@ -302,7 +342,7 @@ export function AdminOrdersClient({
       </div>
 
       {/* Multi-Filter Bar */}
-      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-7">
         <div className="relative lg:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -359,6 +399,24 @@ export function AdminOrdersClient({
           <option value="REQUESTED">Đang yêu cầu HĐĐT</option>
           <option value="ISSUED">Đã phát hành PDF</option>
           <option value="NONE">Chưa yêu cầu</option>
+        </select>
+
+        <select
+          aria-label="Lọc theo quốc gia"
+          value={countryFilter}
+          onChange={(e) => setCountryFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="">Tất cả quốc gia</option>
+          <option value="VN">🇻🇳 Việt Nam (VN)</option>
+          <option value="INTL">🌍 Quốc tế (Ngoài VN)</option>
+          {triageCounts.countries
+            .filter((c) => c !== "VN")
+            .map((c) => (
+              <option key={c} value={c}>
+                {formatCountryBadge(c)}
+              </option>
+            ))}
         </select>
       </div>
 
@@ -462,6 +520,16 @@ export function AdminOrdersClient({
                           ? "Chành xe"
                           : "Giao tận nơi"}
                       </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          o.contactChannel === "WHATSAPP" || (o.countryCode && o.countryCode !== "VN")
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : "border-sky-200 bg-sky-50 text-sky-800"
+                        }`}
+                      >
+                        {formatCountryBadge(o.countryCode)} ·{" "}
+                        {o.contactChannel === "WHATSAPP" ? "WhatsApp" : "Zalo"}
+                      </span>
                       {o.invoiceStatus === "REQUESTED" && (
                         <Link
                           href={`/admin/orders/${o.id}`}
@@ -542,17 +610,34 @@ export function AdminOrdersClient({
                       ) : (
                         <>
                           <Copy className="h-3.5 w-3.5" />
-                          Copy Zalo
+                          {o.contactChannel === "WHATSAPP"
+                            ? "Copy WhatsApp"
+                            : "Copy Zalo"}
                         </>
                       )}
                     </button>
                     <a
-                      href={`https://zalo.me/${(o.zaloPhone || o.shippingPhone).replace(/\D/g, "")}`}
+                      href={buildOrderContactUrl({
+                        channel:
+                          o.contactChannel === "WHATSAPP" ? "WHATSAPP" : "ZALO",
+                        phone: o.zaloPhone || o.shippingPhone,
+                        orderCode: o.orderCode,
+                        orderLocale: o.orderLocale || "vi",
+                        totalFormatted: formatVnd(o.totalAmount),
+                        shopName: o.shopName,
+                        isAdminSending: true,
+                      })}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                        o.contactChannel === "WHATSAPP"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                          : "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                      }`}
                     >
-                      Zalo khách
+                      {o.contactChannel === "WHATSAPP"
+                        ? "WhatsApp khách"
+                        : "Zalo khách"}
                     </a>
                     <Link
                       href={`/admin/orders/${o.id}/print`}

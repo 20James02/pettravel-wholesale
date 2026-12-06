@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, MessageCircle, Send, Sparkles } from "lucide-react";
-import { useSettings } from "@/components/SettingsProvider";
+import { CheckCircle2, MessageCircle, Send, Sparkles, Users } from "lucide-react";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 import { getAttributionParams } from "@/lib/analytics-client";
 import { firePixelEvent } from "@/components/MarketingPixels";
 
@@ -23,7 +23,7 @@ const INTEREST_OPTIONS = [
 ];
 
 export function WholesaleLeadForm() {
-  const settings = useSettings();
+  const contact = useContactChannel();
   const [shopName, setShopName] = useState("");
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
@@ -61,6 +61,8 @@ export function WholesaleLeadForm() {
           interestedCats,
           note,
           website,
+          contactChannel: contact.channel,
+          countryCode: contact.geoCountry,
           utmSource: attr.utmSource || attr.referrer || "",
           utmCampaign: attr.utmCampaign || "",
         }),
@@ -87,25 +89,45 @@ export function WholesaleLeadForm() {
     }
   };
 
-  const zaloHref = `https://zalo.me/${(settings.zaloPhone || "").replace(/\D/g, "")}`;
+  const directChatHref = contact.buildChatUrl(contact.sampleMessage);
 
   if (successMsg) {
     return (
       <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
         <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
         <h3 className="text-base font-bold text-emerald-950">
-          Đăng ký mở tài khoản sỉ thành công!
+          {contact.isWhatsApp
+            ? "Wholesale registration submitted!"
+            : "Đăng ký mở tài khoản sỉ thành công!"}
         </h3>
         <p className="text-xs leading-relaxed text-emerald-900">{successMsg}</p>
         <div className="flex flex-wrap justify-center gap-2 pt-1">
           <a
-            href={zaloHref}
+            href={directChatHref}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700"
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-white ${
+              contact.isWhatsApp
+                ? "bg-emerald-600 hover:bg-emerald-700"
+                : "bg-blue-600 hover:bg-blue-700"
+            }`}
           >
-            <MessageCircle className="h-4 w-4" /> Nhắn Zalo ngay để duyệt siêu tốc
+            <MessageCircle className="h-4 w-4" />{" "}
+            {contact.isWhatsApp
+              ? "Chat WhatsApp for fast approval"
+              : "Nhắn Zalo ngay để duyệt siêu tốc"}
           </a>
+          {contact.groupUrl && (
+            <a
+              href={contact.groupUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-4 py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-50"
+            >
+              <Users className="h-4 w-4" />
+              {contact.isWhatsApp ? "WhatsApp Group" : "Nhóm sỉ Zalo"}
+            </a>
+          )}
           <button
             type="button"
             onClick={() => setSuccessMsg("")}
@@ -275,12 +297,17 @@ export function WholesaleLeadForm() {
           {submitting ? "Đang gửi đăng ký..." : "Gửi đăng ký nhận bảng giá sỉ"}
         </button>
         <a
-          href={zaloHref}
+          href={directChatHref}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-bold text-blue-800 hover:bg-blue-100"
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-4 py-3 text-xs font-bold ${
+            contact.isWhatsApp
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+              : "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
+          }`}
         >
-          <MessageCircle className="h-4 w-4" /> Chat Zalo ngay
+          <MessageCircle className="h-4 w-4" />{" "}
+          {contact.isWhatsApp ? "Chat WhatsApp" : "Chat Zalo ngay"}
         </a>
       </div>
     </form>

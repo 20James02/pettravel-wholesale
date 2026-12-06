@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { InvoiceRequestModal } from "@/components/InvoiceRequestModal";
 import { useSettings } from "@/components/SettingsProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
+import { buildOrderContactUrl } from "@/lib/contact-channel";
 import {
   BANK_INFO,
   ORDER_STATUS_META,
@@ -83,6 +85,9 @@ interface OrderDetail {
   invoiceRejectedAt?: string | null;
   invoiceFileName?: string;
   invoiceIssuedAt?: string | null;
+  countryCode?: string;
+  contactChannel?: string;
+  orderLocale?: string;
   createdAt: string;
   user?: {
     shopName: string;
@@ -119,6 +124,7 @@ export default function OrderDetailPage({
   const isJustCreated = searchParams.get("created") === "1";
   const { addManyItems, openCart } = useCartStore();
   const settings = useSettings();
+  const contact = useContactChannel();
   const cleanAdminZalo = settings.zaloPhone.replace(/\D/g, "") || "0901888999";
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -331,9 +337,29 @@ export default function OrderDetailPage({
     accountNo: settings.bankAccountNumber,
     accountName: settings.bankAccountName,
   });
-  // Tạm tắt chức năng chuyển khoản VietQR — mọi giao dịch xử lý trực tiếp qua Zalo
+  // Tạm tắt chức năng chuyển khoản VietQR — mọi giao dịch xử lý trực tiếp qua Zalo / WhatsApp
   const showPaymentBox = false;
-  const zaloDirectUrl = `https://zalo.me/${(settings.zaloPhone || "").replace(/\D/g, "")}`;
+  const effectiveOrderChannel: "ZALO" | "WHATSAPP" =
+    order.contactChannel === "WHATSAPP" || contact.isWhatsApp
+      ? "WHATSAPP"
+      : "ZALO";
+  const isOrderWhatsApp = effectiveOrderChannel === "WHATSAPP";
+  const directContactPhone = isOrderWhatsApp
+    ? settings.whatsappPhone?.trim() || contact.adminPhone
+    : settings.zaloPhone;
+  const directContactName = isOrderWhatsApp
+    ? settings.whatsappName?.trim() || contact.adminName
+    : settings.zaloName;
+  const directContactUrl = buildOrderContactUrl({
+    channel: effectiveOrderChannel,
+    phone: directContactPhone,
+    orderCode: order.orderCode,
+    orderLocale: order.orderLocale || (isOrderWhatsApp ? "en" : "vi"),
+    totalFormatted: formatVnd(order.totalAmount),
+  });
+  const directGroupUrl = isOrderWhatsApp
+    ? (settings.whatsappGroupUrl || "").trim()
+    : (settings.zaloGroupUrl || "").trim();
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -591,42 +617,82 @@ export default function OrderDetailPage({
         </div>
       </div>
 
-      {/* Direct Zalo Payment & Confirmation Card (VietQR temporarily disabled) */}
+      {/* Direct Zalo / WhatsApp Payment & Confirmation Card (VietQR temporarily disabled) */}
       {order.status !== "CANCELLED" && order.status !== "COMPLETED" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 print:hidden">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs print:hidden ${
+            isOrderWhatsApp
+              ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+              : "border-blue-200 bg-blue-50/70 text-blue-950"
+          }`}
+        >
           <div className="space-y-0.5">
-            <div className="font-bold text-blue-900">
-              Thanh toán &amp; xác nhận giao dịch trực tiếp qua Zalo ({settings.zaloPhone})
+            <div
+              className={`font-bold ${
+                isOrderWhatsApp ? "text-emerald-900" : "text-blue-900"
+              }`}
+            >
+              {isOrderWhatsApp
+                ? `Confirm & Pay directly via WhatsApp (${directContactPhone})`
+                : `Thanh toán & xác nhận giao dịch trực tiếp qua Zalo (${directContactPhone})`}
             </div>
-            <p className="text-[11px] text-blue-800/90">
-              Hệ thống tạm tắt chuyển khoản VietQR trên web. Mọi giao dịch chốt đơn, cọc/thanh toán và phí chành xe được xử lý trực tiếp qua Zalo <b>{settings.zaloName}</b>.
+            <p
+              className={`text-[11px] ${
+                isOrderWhatsApp ? "text-emerald-800/90" : "text-blue-800/90"
+              }`}
+            >
+              {isOrderWhatsApp ? (
+                <>
+                  All order confirmations, shipping quotes &amp; payments are processed directly via WhatsApp <b>{directContactName}</b>.
+                </>
+              ) : (
+                <>
+                  Hệ thống tạm tắt chuyển khoản VietQR trên web. Mọi giao dịch chốt đơn, cọc/thanh toán và phí chành xe được xử lý trực tiếp qua Zalo <b>{directContactName}</b>.
+                </>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => copyText("orderCode", order.orderCode)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-bold text-blue-900 hover:bg-blue-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
             >
               {copiedKey === "orderCode" ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" /> Đã copy {order.orderCode}
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />{" "}
+                  {isOrderWhatsApp ? `Copied ${order.orderCode}` : `Đã copy ${order.orderCode}`}
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" /> Copy mã đơn
+                  <Copy className="h-3.5 w-3.5" />{" "}
+                  {isOrderWhatsApp ? "Copy Order Code" : "Copy mã đơn"}
                 </>
               )}
             </button>
             <a
-              href={zaloDirectUrl}
+              href={directContactUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold text-white shadow-xs ${
+                isOrderWhatsApp
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-blue-600 hover:bg-blue-700"
+              }`}
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              Nhắn Zalo chốt đơn ngay
+              {isOrderWhatsApp ? "Chat WhatsApp Now" : "Nhắn Zalo chốt đơn ngay"}
             </a>
+            {directGroupUrl && (
+              <a
+                href={directGroupUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-teal-300 bg-white px-3 text-xs font-bold text-teal-800 hover:bg-teal-50"
+              >
+                {isOrderWhatsApp ? "WhatsApp Group" : "Nhóm sỉ Zalo"}
+              </a>
+            )}
           </div>
         </div>
       )}

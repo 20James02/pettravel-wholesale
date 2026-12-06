@@ -7,10 +7,25 @@ import { maskSecretToken } from "@/lib/settings-types";
 import { recordAuditLog } from "@/lib/audit";
 import { getClientMeta, isSafeMediaUrl } from "@/lib/security";
 
+const optionalHttpsUrl = z
+  .string()
+  .trim()
+  .max(400)
+  .refine(
+    (v) => v === "" || /^https:\/\/[^\s]+$/i.test(v),
+    "Liên kết nhóm phải bắt đầu bằng https://"
+  )
+  .optional();
+
 const settingsSchema = z.object({
   zaloPhone: z.string().trim().min(8).max(25),
   zaloName: z.string().trim().min(2).max(120),
   zaloSampleMessage: z.string().trim().min(5).max(800),
+  zaloGroupUrl: optionalHttpsUrl,
+  whatsappPhone: z.string().trim().max(25).optional(),
+  whatsappName: z.string().trim().max(120).optional(),
+  whatsappSampleMessage: z.string().trim().max(800).optional(),
+  whatsappGroupUrl: optionalHttpsUrl,
   bankName: z.string().trim().min(2).max(100),
   bankAccountNumber: z.string().trim().min(4).max(40),
   bankAccountName: z.string().trim().min(2).max(120),

@@ -44,6 +44,9 @@ export default async function AdminOrdersPage({
         shopName: o.user?.shopName || `${o.shippingName} (SĐT chưa có TK)`,
         isUnlinkedPhone: !o.userId,
         assignedPhone: o.assignedPhone || o.shippingPhone,
+        countryCode: o.countryCode || "VN",
+        contactChannel: o.contactChannel || "ZALO",
+        orderLocale: o.orderLocale || "vi",
         itemCount: o._count.items,
       }))}
     />

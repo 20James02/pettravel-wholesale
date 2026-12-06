@@ -10,9 +10,10 @@ import {
   ShieldCheck,
   UserPlus,
   KeyRound,
+  Users,
 } from "lucide-react";
 import { formatPhoneDisplay } from "@/lib/zalo-config";
-import { useSettings } from "@/components/SettingsProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 
 interface ZaloRegisterModalProps {
   open: boolean;
@@ -20,18 +21,17 @@ interface ZaloRegisterModalProps {
 }
 
 export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
-  const settings = useSettings();
+  const contact = useContactChannel();
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
 
   if (!open) return null;
 
-  const cleanZaloPhone = settings.zaloPhone.replace(/\D/g, "") || "0901888999";
-  const zaloUrl = `https://zalo.me/${cleanZaloPhone}`;
-  const sampleMessage = settings.zaloSampleMessage;
+  const chatUrl = contact.buildChatUrl(contact.sampleMessage);
+  const sampleMessage = contact.sampleMessage;
 
   const handleCopyPhone = () => {
-    navigator.clipboard?.writeText(settings.zaloPhone);
+    navigator.clipboard?.writeText(contact.adminPhone);
     setCopiedPhone(true);
     setTimeout(() => setCopiedPhone(false), 1800);
   };
@@ -58,10 +58,14 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
             </div>
             <div>
               <h2 id="zalo-register-title" className="text-base font-bold">
-                Đăng ký tài khoản Đại lý Sỉ
+                {contact.isWhatsApp
+                  ? "Wholesale Buyer Registration"
+                  : "Đăng ký tài khoản Đại lý Sỉ"}
               </h2>
               <p className="text-xs text-teal-100">
-                Liên hệ Admin qua Zalo để xác thực & cấp tài khoản
+                {contact.isWhatsApp
+                  ? "Contact Admin via WhatsApp for instant account activation"
+                  : "Liên hệ Admin qua Zalo để xác thực & cấp tài khoản"}
               </p>
             </div>
           </div>
@@ -113,35 +117,55 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
             </div>
           </div>
 
-          {/* Admin Zalo Contact Box */}
-          <div className="flex items-center justify-between rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3">
+          {/* Admin Contact Box */}
+          <div
+            className={`flex items-center justify-between rounded-xl border px-4 py-3 ${
+              contact.isWhatsApp
+                ? "border-emerald-200 bg-emerald-50/70"
+                : "border-sky-200 bg-sky-50/70"
+            }`}
+          >
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-600 text-white">
+              <div
+                className={`flex h-10 w-10 items-center justify-center rounded-full text-white ${
+                  contact.isWhatsApp ? "bg-emerald-600" : "bg-sky-600"
+                }`}
+              >
                 <MessageCircle className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-sky-900">
-                  {settings.zaloName}
+                <div
+                  className={`text-xs font-semibold ${
+                    contact.isWhatsApp ? "text-emerald-900" : "text-sky-900"
+                  }`}
+                >
+                  {contact.adminName} ({contact.label})
                 </div>
-                <div className="font-mono text-sm font-bold text-sky-700">
-                  {formatPhoneDisplay(settings.zaloPhone)}
+                <div
+                  className={`font-mono text-sm font-bold ${
+                    contact.isWhatsApp ? "text-emerald-700" : "text-sky-700"
+                  }`}
+                >
+                  {contact.isWhatsApp
+                    ? contact.adminPhone
+                    : formatPhoneDisplay(contact.adminPhone)}
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={handleCopyPhone}
-              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               {copiedPhone ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  Đã copy
+                  {contact.isWhatsApp ? "Copied" : "Đã copy"}
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  Copy SĐT
+                  {contact.isWhatsApp ? "Copy" : "Copy SĐT"}
                 </>
               )}
             </button>
@@ -179,15 +203,35 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
           {/* Primary CTA */}
           <div className="flex flex-col gap-2 pt-1">
             <a
-              href={zaloUrl}
+              href={chatUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-sky-700"
+              className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-sm ${
+                contact.isWhatsApp
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-sky-600 hover:bg-sky-700"
+              }`}
             >
               <MessageCircle className="h-4 w-4" />
-              Mở Zalo Admin để tạo tài khoản
+              {contact.isWhatsApp
+                ? "Open WhatsApp Admin to Register"
+                : "Mở Zalo Admin để tạo tài khoản"}
               <ExternalLink className="h-4 w-4" />
             </a>
+            {contact.groupUrl && (
+              <a
+                href={contact.groupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+              >
+                <Users className="h-4 w-4" />
+                {contact.isWhatsApp
+                  ? "Join WhatsApp Wholesale Group"
+                  : "Tham gia Nhóm sỉ Zalo"}
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
             <button
               type="button"
               onClick={onClose}
