@@ -377,7 +377,7 @@ export async function PATCH(
         parsed.data.status === "CONFIRMED" ||
         hasCommercialEdit;
 
-      if (!shouldRestoreAllStock) {
+      if (!shouldRestoreAllStock && existing.status !== "CANCELLED") {
         const guard = await tx.order.findUnique({
           where: { id },
           select: { status: true },
@@ -477,9 +477,17 @@ export async function PATCH(
         { status: 400 }
       );
     }
-    if (err instanceof Error && err.message.startsWith("ORDER_ALREADY_CANCELLED:")) {
+    if (
+      err instanceof Error &&
+      (err.message.startsWith("ORDER_ALREADY_CANCELLED:") ||
+        err.message.startsWith("CONCURRENT_CANCELLED:"))
+    ) {
       return NextResponse.json(
-        { error: err.message.replace("ORDER_ALREADY_CANCELLED:", "") },
+        {
+          error: err.message
+            .replace("ORDER_ALREADY_CANCELLED:", "")
+            .replace("CONCURRENT_CANCELLED:", ""),
+        },
         { status: 409 }
       );
     }

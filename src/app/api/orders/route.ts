@@ -358,7 +358,7 @@ export async function POST(request: Request) {
           : "Đại lý đã gửi đơn đặt hàng sỉ",
         at: now.toISOString(),
         actor: user.shopName || user.fullName,
-        note: `${discountNotes.length > 0 ? `${discountNotes.join(" · ")}. ` : ""}Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & xử lý thanh toán trực tiếp`,
+        note: `${discountNotes.length > 0 ? `${discountNotes.join(" · ")}. ` : ""}Admin LyePet WholeSale sẽ liên hệ ${contactChannel === "WHATSAPP" ? "WhatsApp" : "Zalo"} ${zaloPhone} để chốt đơn & xử lý thanh toán trực tiếp`,
       },
     ];
 

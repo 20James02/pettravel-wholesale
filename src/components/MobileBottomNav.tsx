@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -28,7 +29,11 @@ export function MobileBottomNav({
   const pathname = usePathname();
   const { dict } = useI18n();
   const { items, openCart } = useCartStore();
-  const summary = computeCartSummary(items);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+  const summary = computeCartSummary(hydrated ? items : []);
   const canSeePrices = Boolean(user && user.status === "ACTIVE" && !user.mustChangePassword);
   const hideFloatingCart =
     !canSeePrices ||

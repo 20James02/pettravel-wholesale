@@ -480,11 +480,19 @@ export default function OrderDetailPage({
               }
             : order.status === "PENDING"
             ? {
-                tone: "border-teal-200 bg-teal-50/80 text-teal-950",
-                badge: "Giao dịch qua Zalo",
-                badgeClass: "bg-teal-700 text-white",
-                title: "Mọi giao dịch chốt đơn & thanh toán được xử lý trực tiếp qua Zalo",
-                desc: `Admin ${settings.zaloName} (Zalo ${settings.zaloPhone}) sẽ liên hệ trực tiếp để xác nhận tồn kho, báo phí vận chuyển và hướng dẫn thanh toán. Bạn có thể bấm nút bên cạnh để nhắn ngay cho nhanh.`,
+                tone: isOrderWhatsApp
+                  ? "border-emerald-200 bg-emerald-50/80 text-emerald-950"
+                  : "border-teal-200 bg-teal-50/80 text-teal-950",
+                badge: isOrderWhatsApp ? "WhatsApp Confirmation" : "Giao dịch qua Zalo",
+                badgeClass: isOrderWhatsApp
+                  ? "bg-emerald-700 text-white"
+                  : "bg-teal-700 text-white",
+                title: isOrderWhatsApp
+                  ? "All order confirmations & payments are handled directly via WhatsApp"
+                  : "Mọi giao dịch chốt đơn & thanh toán được xử lý trực tiếp qua Zalo",
+                desc: isOrderWhatsApp
+                  ? `Admin ${directContactName} (WhatsApp ${directContactPhone}) will contact you directly to confirm stock, shipping & payment.`
+                  : `Admin ${directContactName} (Zalo ${directContactPhone}) sẽ liên hệ trực tiếp để xác nhận tồn kho, báo phí vận chuyển và hướng dẫn thanh toán.`,
               }
             : order.status === "CONFIRMED" || order.status === "PACKING"
             ? {
@@ -534,23 +542,33 @@ export default function OrderDetailPage({
             <button
               type="button"
               onClick={() => {
-                const msg = `Xin chào LyePet WholeSale, shop cần hỗ trợ/xác nhận đơn hàng ${order.orderCode} (Tổng ${formatVnd(order.totalAmount)}).`;
+                const msg = isOrderWhatsApp
+                  ? `Hello LyePet WholeSale, I need confirmation for order ${order.orderCode} (Total ${formatVnd(order.totalAmount)}).`
+                  : `Xin chào LyePet WholeSale, shop cần hỗ trợ/xác nhận đơn hàng ${order.orderCode} (Tổng ${formatVnd(order.totalAmount)}).`;
                 navigator.clipboard.writeText(msg).catch(() => {});
                 setZaloCopied(true);
                 setTimeout(() => setZaloCopied(false), 2500);
-                window.open(`https://zalo.me/${cleanAdminZalo}`, "_blank", "noopener,noreferrer");
+                window.open(directContactUrl, "_blank", "noopener,noreferrer");
               }}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700"
+              className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors ${
+                isOrderWhatsApp
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-blue-600 hover:bg-blue-700"
+              }`}
             >
               {zaloCopied ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  Đã copy mã đơn & mở Zalo
+                  {isOrderWhatsApp
+                    ? "Copied & Opening WhatsApp"
+                    : "Đã copy mã đơn & mở Zalo"}
                 </>
               ) : (
                 <>
                   <MessageCircle className="h-3.5 w-3.5" />
-                  Copy mã đơn & Nhắn Zalo Admin
+                  {isOrderWhatsApp
+                    ? "Copy Order & Chat WhatsApp"
+                    : "Copy mã đơn & Nhắn Zalo Admin"}
                 </>
               )}
             </button>

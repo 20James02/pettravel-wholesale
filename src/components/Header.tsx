@@ -39,7 +39,11 @@ export function Header({
   const router = useRouter();
   const { dict } = useI18n();
   const { items, openCart, addItem } = useCartStore();
-  const summary = computeCartSummary(items);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+  const summary = computeCartSummary(hydrated ? items : []);
 
   // Instant Omni-Search state
   const [query, setQuery] = useState("");

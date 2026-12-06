@@ -6,7 +6,7 @@ import {
   generateTempPassword,
   getClientMeta,
   hashPassword,
-  normalizePhone,
+  normalizeContactPhone,
 } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
@@ -80,15 +80,20 @@ export async function PATCH(request: Request) {
     }
 
     // CONVERT_TO_CUSTOMER: create account + auto-link any prior assignedPhone orders
-    const normPhone = normalizePhone(lead.phone);
-    const existingUser = await prisma.user.findUnique({
-      where: { phone: normPhone },
+    const leadChannel: "ZALO" | "WHATSAPP" =
+      lead.contactChannel === "WHATSAPP" ? "WHATSAPP" : "ZALO";
+    const normPhone = normalizeContactPhone(lead.phone, leadChannel);
+    const phoneCandidates = Array.from(
+      new Set([normPhone, lead.phone.trim(), normPhone.replace(/^\+/, "")].filter(Boolean))
+    );
+    const existingUser = await prisma.user.findFirst({
+      where: { phone: { in: phoneCandidates } },
       select: { id: true, shopName: true, phone: true },
     });
     if (existingUser) {
       const [linkedExisting, updatedLead] = await prisma.$transaction([
         prisma.order.updateMany({
-          where: { userId: null, assignedPhone: normPhone },
+          where: { userId: null, assignedPhone: { in: phoneCandidates } },
           data: { userId: existingUser.id },
         }),
         prisma.wholesaleLead.update({
@@ -117,7 +122,7 @@ export async function PATCH(request: Request) {
             passwordHash,
             fullName: lead.contactName || lead.shopName,
             shopName: lead.shopName,
-            address: lead.address || "Liên hệ Zalo cập nhật địa chỉ",
+            address: lead.address || "Liên hệ Zalo/WhatsApp cập nhật địa chỉ",
             internalNote: [
               lead.interestedCats ? `Quan tâm: ${lead.interestedCats}` : "",
               lead.note,
@@ -143,7 +148,7 @@ export async function PATCH(request: Request) {
         });
 
         const linked = await tx.order.updateMany({
-          where: { userId: null, assignedPhone: normPhone },
+          where: { userId: null, assignedPhone: { in: phoneCandidates } },
           data: { userId: user.id },
         });
 

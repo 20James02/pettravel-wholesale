@@ -7,6 +7,7 @@ import {
   DUMMY_PASSWORD_HASH,
   MAX_FAILED_LOGIN_ATTEMPTS,
   getClientMeta,
+  normalizeContactPhone,
   normalizePhone,
   verifyPassword,
 } from "@/lib/security";
@@ -63,12 +64,23 @@ export async function POST(request: Request) {
     ).trim();
 
     const isEmail = rawIdentifier.includes("@");
+    const phoneCandidates = isEmail
+      ? []
+      : Array.from(
+          new Set(
+            [
+              normalizePhone(rawIdentifier),
+              normalizeContactPhone(rawIdentifier, "WHATSAPP"),
+              rawIdentifier.replace(/\s+/g, ""),
+            ].filter(Boolean)
+          )
+        );
     const user = isEmail
       ? await prisma.user.findUnique({
           where: { email: rawIdentifier.toLowerCase() },
         })
-      : await prisma.user.findUnique({
-          where: { phone: normalizePhone(rawIdentifier) },
+      : await prisma.user.findFirst({
+          where: { phone: { in: phoneCandidates } },
         });
 
     if (!user) {

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -5,6 +6,7 @@ import { ChevronRight, ShieldCheck, Truck, Layers } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { queryCatalog } from "@/lib/catalog";
+import { getServerLocale } from "@/lib/i18n/server-locale";
 import { CatalogBrowser } from "@/components/CatalogBrowser";
 import {
   buildBreadcrumbJsonLd,
@@ -71,12 +73,18 @@ export async function generateMetadata({
 
 export default async function CategorySeoPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ q?: string; stock?: string; tag?: string; sort?: string }>;
 }) {
-  const { slug } = await params;
-  const [user, category, allCategories] = await Promise.all([
+  const [{ slug }, sp, locale, user] = await Promise.all([
+    params,
+    searchParams,
+    getServerLocale(),
     getSessionUser(),
+  ]);
+  const [category, allCategories] = await Promise.all([
     prisma.category.findUnique({
       where: { slug },
       select: { id: true, name: true, slug: true },
@@ -95,7 +103,17 @@ export default async function CategorySeoPage({
   if (!category) notFound();
 
   const isAuthenticated = canAccessWholesale(user);
-  const catalogData = await queryCatalog({ category: category.slug }, isAuthenticated);
+  const catalogData = await queryCatalog(
+    {
+      category: category.slug,
+      q: sp.q,
+      stock: sp.stock,
+      tag: sp.tag,
+      sort: sp.sort,
+    },
+    isAuthenticated,
+    locale
+  );
   const copy = getCategorySeoCopy(
     category.name,
     category.slug,
@@ -184,7 +202,15 @@ export default async function CategorySeoPage({
       </section>
 
       {/* Live Catalog filtered to this category */}
-      <CatalogBrowser initialData={catalogData} />
+      <Suspense
+        fallback={
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
+            Đang tải danh mục sản phẩm...
+          </div>
+        }
+      >
+        <CatalogBrowser initialData={catalogData} />
+      </Suspense>
 
       {/* Pet Shop Wholesale FAQ */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
