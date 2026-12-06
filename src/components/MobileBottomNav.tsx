@@ -27,7 +27,7 @@ export function MobileBottomNav({
   unreadNotifications?: number;
 }) {
   const pathname = usePathname();
-  const { dict } = useI18n();
+  const { dict, ui } = useI18n();
   const { items, openCart } = useCartStore();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
@@ -134,7 +134,7 @@ export function MobileBottomNav({
                 }`}
               >
                 <BadgeCheck className="h-5 w-5" />
-                <span className="truncate max-w-[80px]">Chính sách sỉ</span>
+                <span className="truncate max-w-[80px]">{ui.wholesalePolicy}</span>
               </Link>
 
               <Link
@@ -146,7 +146,7 @@ export function MobileBottomNav({
                 }`}
               >
                 <BookOpen className="h-5 w-5" />
-                <span className="truncate max-w-[80px]">Cẩm nang</span>
+                <span className="truncate max-w-[80px]">{ui.knowledgeHub}</span>
               </Link>
             </>
           )}

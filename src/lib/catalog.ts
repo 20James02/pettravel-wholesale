@@ -258,9 +258,20 @@ export async function queryCatalog(
   const limited = params.limit ? filtered.slice(0, params.limit) : filtered;
   let productsOut = limited.map((x) => x.dto);
 
-  // Auto-translate product names, descriptions, colors, sizes, and stock notes for non-default locales
-  if (locale !== "vi" && productsOut.length > 0) {
+  // Auto-translate product names, descriptions, tags, colors, sizes, and stock notes for non-default locales
+  let translatedTags = dbTags.map((t) => ({
+    id: t.id,
+    name: t.name,
+    slug: t.slug,
+    color: t.color,
+    count: tagCountMap.get(t.slug.toLowerCase()) || 0,
+  }));
+
+  if (locale !== "vi" && (productsOut.length > 0 || translatedTags.length > 0)) {
     const textsToTranslate: string[] = [];
+    for (const tf of translatedTags) {
+      if (tf.name) textsToTranslate.push(tf.name);
+    }
     // Prioritize translating product names, colors, sizes, stockNote first, then descriptions
     for (const p of productsOut) {
       textsToTranslate.push(p.name);
@@ -278,6 +289,11 @@ export async function queryCatalog(
     const tMap = await translateTexts(textsToTranslate, locale);
     const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
     const catDict = DICTIONARIES[locale]?.categories || {};
+
+    translatedTags = translatedTags.map((tf) => ({
+      ...tf,
+      name: tr(tf.name),
+    }));
 
     productsOut = productsOut.map((p) => {
       const translatedColors = Array.from(
@@ -331,13 +347,7 @@ export async function queryCatalog(
       brands: Array.from(brandCountMap.values()).sort((a, b) =>
         a.name.localeCompare(b.name, "vi")
       ),
-      tags: dbTags.map((t) => ({
-        id: t.id,
-        name: t.name,
-        slug: t.slug,
-        color: t.color,
-        count: tagCountMap.get(t.slug.toLowerCase()) || 0,
-      })),
+      tags: translatedTags,
     },
   };
 }

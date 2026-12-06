@@ -18,6 +18,7 @@ import {
 import { ColorSizeMatrixPicker } from "@/components/ColorSizeMatrixPicker";
 import { useCartStore } from "@/store/cart-store";
 import { useContactChannel } from "@/components/ContactChannelProvider";
+import { useI18n } from "@/components/I18nProvider";
 import {
   cleanDimensionText,
   formatVnd,
@@ -68,6 +69,7 @@ export function ProductDetailClient({
   product: ProductDetailDTO;
 }) {
   const contact = useContactChannel();
+  const { ui } = useI18n();
   const addItem = useCartStore((s) => s.addItem);
 
   const colors = useMemo(
@@ -212,7 +214,7 @@ export function ProductDetailClient({
           {product.hideStampedPhoto && (
             <div className="absolute inset-x-3 bottom-3 rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-2 text-center text-[11px] font-semibold text-amber-900 shadow-xs">
               <Lock className="mr-1 inline h-3.5 w-3.5" />
-              Đăng nhập tài khoản đại lý để xem ảnh chi tiết &amp; bảng giá sỉ mẫu này
+              {ui.stampedPhotoNotice}
             </div>
           )}
         </div>
@@ -257,7 +259,7 @@ export function ProductDetailClient({
                 {product.categoryName}
               </Link>
               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                {product.variants.length} phân loại
+                {product.variants.length} {ui.variantsUnit}
               </span>
             </div>
             <h1 className="text-lg font-bold text-slate-900 sm:text-2xl">
@@ -273,12 +275,12 @@ export function ProductDetailClient({
             {copiedShare ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
-                Đã copy link
+                {ui.copiedLink}
               </>
             ) : (
               <>
                 <Share2 className="h-3.5 w-3.5" />
-                Chia sẻ mẫu
+                {ui.shareModel}
               </>
             )}
           </button>
@@ -289,12 +291,12 @@ export function ProductDetailClient({
           {cleanDim && (
             <span className="inline-flex items-center gap-1">
               <Ruler className="h-3.5 w-3.5 text-teal-700" />
-              Kích thước: <b>{cleanDim}</b>
+              {ui.dimensionsLabel}: <b>{cleanDim}</b>
             </span>
           )}
           <span className="inline-flex items-center gap-1">
             <Package className="h-3.5 w-3.5 text-teal-700" />
-            Tổng tồn kho: <b className="text-emerald-700">{product.totalStock}</b>
+            {ui.totalStockLabel}: <b className="text-emerald-700">{product.totalStock}</b>
           </span>
           {activeVariant && (
             <span className="font-mono text-[11px] text-slate-400">
@@ -309,7 +311,7 @@ export function ProductDetailClient({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <div className="text-[11px] font-bold uppercase text-teal-800">
-                  Giá sỉ đại lý
+                  {ui.dealerPrice}
                 </div>
                 <div className="mt-0.5 text-2xl font-bold tabular-nums text-teal-700">
                   {formatVnd(effectivePrice)}
@@ -326,8 +328,8 @@ export function ProductDetailClient({
                 }`}
               >
                 {activeVariant.stockQty > 0
-                  ? `Sẵn kho: ${activeVariant.stockQty}`
-                  : "Tạm hết hàng"}
+                  ? `${ui.inStock}: ${activeVariant.stockQty}`
+                  : ui.outOfStock}
               </span>
             </div>
             {activeVariant.tierPrices.length > 0 && (
@@ -349,23 +351,23 @@ export function ProductDetailClient({
               <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
               <div className="space-y-2 text-xs">
                 <div className="font-bold text-amber-950">
-                  Giá sỉ tận kho chỉ hiển thị cho tài khoản Pet Shop đại lý
+                  {ui.guestPriceTitle}
                 </div>
                 <p className="leading-relaxed text-amber-900/90">
-                  Nhằm bảo vệ giá bán lẻ cho hệ thống shop nhập sỉ, LyePet WholeSale ẩn giá sỉ công khai. Đăng nhập hoặc nhắn Zalo để mở tài khoản đại lý miễn phí trong 2 phút.
+                  {ui.guestPriceDesc}
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Link
                     href="/login"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
                   >
-                    <Lock className="h-3.5 w-3.5" /> Đăng nhập xem giá sỉ
+                    <Lock className="h-3.5 w-3.5" /> {ui.loginToSeePrice}
                   </Link>
                   <Link
                     href="/chinh-sach-si"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-4 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50"
                   >
-                    Đăng ký mở TK sỉ (30s)
+                    {ui.register30s}
                   </Link>
                   <a
                     href={directChatHref}
@@ -398,7 +400,7 @@ export function ProductDetailClient({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Chọn từng mẫu
+              {ui.selectOneByOne}
             </button>
             <button
               type="button"
@@ -410,7 +412,7 @@ export function ProductDetailClient({
               }`}
             >
               <Grid3X3 className="h-3.5 w-3.5" />
-              Bảng nhập nhanh dây size
+              {ui.bulkMatrixTab}
             </button>
           </div>
         )}
@@ -472,7 +474,7 @@ export function ProductDetailClient({
 
           <div>
             <div className="mb-1.5 font-bold text-slate-700">
-              {colors.length > 1 ? "2. Kích cỡ / Phân loại:" : "Phân loại:"}{" "}
+              {colors.length > 1 ? `${ui.sizeStep}:` : `${ui.variantStep}:`}{" "}
               <span className="text-teal-700">
                 {activeVariant?.size || activeVariant?.variantName}
               </span>
@@ -501,7 +503,7 @@ export function ProductDetailClient({
                   >
                     {szLabel}{" "}
                     <span className="opacity-75">
-                      ({v.stockQty > 0 ? `còn ${v.stockQty}` : "hết"})
+                      ({v.stockQty > 0 ? `${ui.leftPrefix} ${v.stockQty}` : ui.outOfStockShort})
                     </span>
                   </button>
                 );
@@ -513,7 +515,7 @@ export function ProductDetailClient({
           {product.isAuthenticated && activeVariant && (
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
               <div className="flex items-center gap-1.5">
-                <label className="font-bold text-slate-700">Số lượng:</label>
+                <label className="font-bold text-slate-700">{ui.qtyLabel}:</label>
                 <input
                   type="number"
                   min={1}
@@ -543,11 +545,11 @@ export function ProductDetailClient({
               >
                 {justAdded ? (
                   <>
-                    <Check className="h-4 w-4" /> Đã thêm vào giỏ sỉ!
+                    <Check className="h-4 w-4" /> {ui.addedToCart}
                   </>
                 ) : (
                   <>
-                    <Plus className="h-4 w-4" /> Thêm vào giỏ sỉ
+                    <Plus className="h-4 w-4" /> {ui.addToCart}
                   </>
                 )}
               </button>
@@ -559,7 +561,7 @@ export function ProductDetailClient({
         {/* Description & B2B Promises */}
         {product.description && (
           <div className="space-y-1 text-xs leading-relaxed text-slate-600">
-            <h2 className="font-bold text-slate-900">Mô tả sản phẩm</h2>
+            <h2 className="font-bold text-slate-900">{ui.descriptionTitle}</h2>
             <p className="whitespace-pre-line">{product.description}</p>
           </div>
         )}
@@ -567,15 +569,15 @@ export function ProductDetailClient({
         <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-[11px] font-semibold text-slate-600 sm:grid-cols-3">
           <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 p-2.5">
             <Layers className="h-4 w-4 shrink-0 text-teal-700" />
-            Nhập trộn mẫu từ 2 triệu
+            {ui.promiseMix2m}
           </div>
           <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 p-2.5">
             <Truck className="h-4 w-4 shrink-0 text-teal-700" />
-            Đóng kiện gửi chành xe toàn quốc
+            {ui.promiseCargo}
           </div>
           <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 p-2.5">
             <ShieldCheck className="h-4 w-4 shrink-0 text-teal-700" />
-            Hỗ trợ xuất Hóa đơn điện tử
+            {ui.promiseEinvoice}
           </div>
         </div>
       </div>

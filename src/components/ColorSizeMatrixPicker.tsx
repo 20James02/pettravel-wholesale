@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice, type TierPrice } from "@/lib/text";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { useI18n } from "@/components/I18nProvider";
 
 export interface MatrixVariantItem {
   id: string;
@@ -80,6 +81,7 @@ export function ColorSizeMatrixPicker({
   onSelectColorImage,
   onAdded,
 }: ColorSizeMatrixPickerProps) {
+  const { ui } = useI18n();
   const addManyItems = useCartStore((s) => s.addManyItems);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [justAddedCount, setJustAddedCount] = useState<number | null>(null);
@@ -226,7 +228,7 @@ export function ColorSizeMatrixPicker({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
           <Grid3X3 className="h-4 w-4 text-teal-700" />
-          Bảng nhập nhanh theo dây ({colors.length} màu × {sizes.length} size)
+          {ui.matrixTitle} ({colors.length} × {sizes.length})
         </div>
 
         {isAuthenticated && (
@@ -237,7 +239,7 @@ export function ColorSizeMatrixPicker({
               className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 transition-colors hover:bg-teal-700 hover:text-white active:scale-95"
             >
               <Sparkles className="h-3 w-3" />
-              +1 đủ dây
+              {ui.presetFull1}
             </button>
             <button
               type="button"
@@ -245,7 +247,7 @@ export function ColorSizeMatrixPicker({
               className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 transition-colors hover:bg-indigo-700 hover:text-white active:scale-95"
             >
               <Plus className="h-3 w-3" />
-              {hasSml ? "+2 dây S–M–L" : "+2 đủ dây"}
+              {hasSml ? ui.presetSml2 : ui.presetAll2}
             </button>
             {totalUnits > 0 && (
               <button
@@ -254,7 +256,7 @@ export function ColorSizeMatrixPicker({
                 className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
               >
                 <RotateCcw className="h-3 w-3" />
-                Xóa SL
+                {ui.clearQty}
               </button>
             )}
           </div>
@@ -267,7 +269,7 @@ export function ColorSizeMatrixPicker({
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600">
               <th className="sticky left-0 z-10 min-w-[112px] bg-slate-50 px-2.5 py-2">
-                Màu sắc
+                {ui.colorCol}
               </th>
               {sizes.map((sz) => (
                 <th
@@ -279,7 +281,7 @@ export function ColorSizeMatrixPicker({
               ))}
               {isAuthenticated && (
                 <th className="min-w-[54px] px-2 py-2 text-center text-[10px] font-bold text-teal-700">
-                  Cả dây
+                  {ui.fullRowCol}
                 </th>
               )}
             </tr>
@@ -375,7 +377,7 @@ export function ColorSizeMatrixPicker({
                               }`}
                             />
                             <div className="flex items-center gap-1 whitespace-nowrap text-[10px] text-slate-400">
-                              <span>còn {v.stockQty}</span>
+                              <span>{ui.leftPrefix} {v.stockQty}</span>
                               {v.wholesalePrice !== null && (
                                 <span className="font-semibold text-teal-700">
                                   · {formatCompactPrice(v.wholesalePrice)}
@@ -412,14 +414,14 @@ export function ColorSizeMatrixPicker({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
           <div className="text-xs">
             <div className="font-semibold text-slate-700">
-              Đã chọn:{" "}
+              {ui.selectedLabel}:{" "}
               <b className="text-slate-900">
-                {selectedEntries.length} phân loại · {totalUnits} SP
+                {selectedEntries.length} {ui.variantsUnit} · {totalUnits} {ui.pcsUnit}
               </b>
             </div>
             {estimatedTotal > 0 && (
               <div className="text-[11px] font-bold text-teal-700 tabular-nums">
-                Tạm tính: {formatVnd(estimatedTotal)}
+                {ui.estimatedTotal}: {formatVnd(estimatedTotal)}
               </div>
             )}
           </div>
@@ -437,12 +439,12 @@ export function ColorSizeMatrixPicker({
             {justAddedCount !== null ? (
               <>
                 <Check className="h-4 w-4" />
-                Đã thêm {justAddedCount} SP vào giỏ sỉ!
+                {ui.addedToCart} ({justAddedCount} {ui.pcsUnit})
               </>
             ) : (
               <>
                 <ShoppingCart className="h-4 w-4" />
-                Thêm tất cả vào giỏ sỉ
+                {ui.addAllToCart}
               </>
             )}
           </button>
@@ -451,13 +453,13 @@ export function ColorSizeMatrixPicker({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <Lock className="h-3.5 w-3.5 text-amber-700" />
-            Đăng nhập đại lý để nhập nhanh theo dây size &amp; xem giá sỉ từng ô
+            {ui.guestMatrixNotice}
           </span>
           <Link
             href="/login"
             className="rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
           >
-            Đăng nhập ngay
+            {ui.loginNow}
           </Link>
         </div>
       )}

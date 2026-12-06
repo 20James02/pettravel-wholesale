@@ -37,7 +37,7 @@ export function Header({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { dict } = useI18n();
+  const { dict, ui } = useI18n();
   const { items, openCart, addItem } = useCartStore();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
@@ -180,7 +180,7 @@ export function Header({
               LyePet WholeSale
             </div>
             <div className="text-[9px] font-bold tracking-wide text-teal-300">
-              Tổng kho Phụ Kiện Thú Cưng
+              {ui.brandSubtitle}
             </div>
           </div>
         </Link>
@@ -199,7 +199,7 @@ export function Header({
                 setShowDropdown(true);
               }}
               aria-label={dict.nav.searchPlaceholder}
-              placeholder="Tìm mã S01, tên SP..."
+              placeholder={ui.searchShort}
               className="min-h-[38px] w-full rounded-xl border border-slate-700/80 bg-slate-900/90 py-1.5 pl-9 pr-8 text-xs text-slate-100 placeholder:text-slate-400 focus:border-teal-400 focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 xl:pr-14"
             />
             {query ? (
@@ -350,11 +350,11 @@ export function Header({
           </Link>
           <Link href="/chinh-sach-si" className={navLinkClass("/chinh-sach-si")}>
             <BadgeCheck className="h-3.5 w-3.5 text-teal-400" />
-            Chính sách sỉ
+            {ui.wholesalePolicy}
           </Link>
           <Link href="/kien-thuc" className={navLinkClass("/kien-thuc")}>
             <BookOpen className="h-3.5 w-3.5 text-sky-400" />
-            Cẩm nang
+            {ui.knowledgeHub}
           </Link>
           {user && (
             <Link href="/orders" className={navLinkClass("/orders")}>

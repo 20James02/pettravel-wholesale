@@ -5,6 +5,9 @@ import { ChevronRight, Clock, ArrowRight, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { getAllPublishedGuides, getPublishedGuideBySlug } from "@/lib/blog";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { translateTexts } from "@/lib/i18n/translator";
+import { getUiStrings } from "@/lib/i18n/ui-strings";
 import {
   buildBreadcrumbJsonLd,
   getSiteUrl,
@@ -55,19 +58,21 @@ export default async function GuideDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [guide, allGuides] = await Promise.all([
+  const [rawGuide, rawAllGuides, locale] = await Promise.all([
     getPublishedGuideBySlug(slug),
     getAllPublishedGuides(),
+    getServerLocale(),
   ]);
-  if (!guide) notFound();
+  if (!rawGuide) notFound();
+  const ui = getUiStrings(locale);
 
-  const [user, relatedProducts] = await Promise.all([
+  const [user, rawRelatedProducts] = await Promise.all([
     getSessionUser(),
     prisma.product.findMany({
       where: {
         isActive: true,
-        ...(guide.relatedCategorySlug
-          ? { category: { slug: guide.relatedCategorySlug } }
+        ...(rawGuide.relatedCategorySlug
+          ? { category: { slug: rawGuide.relatedCategorySlug } }
           : {}),
       },
       select: {
@@ -83,12 +88,55 @@ export default async function GuideDetailPage({
     }),
   ]);
 
+  let guide = rawGuide;
+  let relatedProducts = rawRelatedProducts;
+  let otherGuides = rawAllGuides
+    .filter((g) => g.slug !== rawGuide.slug)
+    .slice(0, 4);
+
+  if (locale !== "vi") {
+    const texts: string[] = [rawGuide.title, rawGuide.description, rawGuide.tag];
+    for (const s of rawGuide.sections) {
+      texts.push(s.heading, ...s.paragraphs, ...(s.bullets || []));
+    }
+    for (const f of rawGuide.faqs) {
+      texts.push(f.q, f.a);
+    }
+    for (const rp of rawRelatedProducts) texts.push(rp.name);
+    for (const og of otherGuides) texts.push(og.title, og.tag);
+
+    const tMap = await translateTexts(texts, locale);
+    const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
+
+    guide = {
+      ...rawGuide,
+      title: tr(rawGuide.title),
+      description: tr(rawGuide.description),
+      tag: tr(rawGuide.tag),
+      sections: rawGuide.sections.map((s) => ({
+        heading: tr(s.heading),
+        paragraphs: s.paragraphs.map(tr),
+        ...(s.bullets ? { bullets: s.bullets.map(tr) } : {}),
+      })),
+      faqs: rawGuide.faqs.map((f) => ({ q: tr(f.q), a: tr(f.a) })),
+    };
+    relatedProducts = rawRelatedProducts.map((rp) => ({
+      ...rp,
+      name: tr(rp.name),
+    }));
+    otherGuides = otherGuides.map((og) => ({
+      ...og,
+      title: tr(og.title),
+      tag: tr(og.tag),
+    }));
+  }
+
   const isAuthenticated = canAccessWholesale(user);
   const siteUrl = getSiteUrl();
 
   const breadcrumbLd = buildBreadcrumbJsonLd([
-    { name: "Trang chủ", path: "/" },
-    { name: "Cẩm nang Pet Shop", path: "/kien-thuc" },
+    { name: ui.home, path: "/" },
+    { name: ui.knowledgeHub, path: "/kien-thuc" },
     { name: guide.title, path: `/kien-thuc/${guide.slug}` },
   ]);
 
@@ -122,10 +170,6 @@ export default async function GuideDetailPage({
         }
       : null;
 
-  const otherGuides = allGuides
-    .filter((g) => g.slug !== guide.slug)
-    .slice(0, 4);
-
   return (
     <div className="space-y-6">
       <script
@@ -148,11 +192,11 @@ export default async function GuideDetailPage({
         className="flex flex-wrap items-center gap-1 text-xs text-slate-500"
       >
         <Link href="/" className="font-semibold hover:text-teal-700">
-          Trang chủ
+          {ui.home}
         </Link>
         <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
         <Link href="/kien-thuc" className="font-semibold hover:text-teal-700">
-          Cẩm nang Pet Shop
+          {ui.knowledgeHub}
         </Link>
         <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
         <span className="truncate font-bold text-slate-900">{guide.tag}</span>

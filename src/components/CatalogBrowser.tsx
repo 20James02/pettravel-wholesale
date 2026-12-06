@@ -61,7 +61,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { dict, tCategory } = useI18n();
+  const { dict, ui, tCategory } = useI18n();
   const { items: cartItems, addItem, addManyItems, updateQuantity, openCart } =
     useCartStore();
   const cartQtyByVariant = useMemo(() => {
@@ -448,7 +448,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                 </p>
               ) : (
                 <p className="mt-0.5 text-[11px] text-amber-900 sm:text-xs">
-                  Đăng nhập bằng SĐT đại lý hoặc liên hệ Zalo Admin để mở khóa toàn bộ bảng giá sỉ.
+                  {ui.guestBannerSub}
                 </p>
               )}
             </div>
@@ -459,7 +459,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
               onClick={() => setQuickLeadOpen(true)}
               className="inline-flex min-h-[40px] items-center rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-800"
             >
-              Đăng ký mở TK sỉ (30s)
+              {ui.register30s}
             </button>
             <Link
               href="/login"
@@ -950,7 +950,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       </span>
                                       {product.images.length > 1 && (
                                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                                          {product.images.length} ảnh
+                                          {product.images.length} {ui.photosUnit}
                                         </span>
                                       )}
                                     </div>
@@ -968,7 +968,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     </Link>
                                     {cleanDimensionText(activeVar.dimensions) && (
                                       <div className="mt-0.5 text-[10px] text-slate-500">
-                                        KT: {cleanDimensionText(activeVar.dimensions)} · Tổng kho:{" "}
+                                        {ui.dimLabel}: {cleanDimensionText(activeVar.dimensions)} · {ui.totalStockLabel}:{" "}
                                         {product.totalStock}
                                       </div>
                                     )}
@@ -1030,7 +1030,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                         const qty = match?.stockQty ?? 0;
                                         return (
                                           <option key={cl} value={cl}>
-                                            {cl} ({qty > 0 ? `còn ${qty}` : "hết"})
+                                            {cl} ({qty > 0 ? `${ui.leftPrefix} ${qty}` : ui.outOfStockShort})
                                           </option>
                                         );
                                       })}
@@ -1047,7 +1047,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       title="Mở bảng chọn nhiều màu & size cùng lúc"
                                     >
                                       <Layers className="h-3 w-3 shrink-0" />
-                                      {product.variants.length} loại
+                                      {product.variants.length} {ui.typesUnit}
                                     </button>
                                   )}
                                 </div>
@@ -1070,7 +1070,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     href="/login"
                                     className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
                                   >
-                                    <Lock className="h-3 w-3" /> Xem giá sỉ
+                                    <Lock className="h-3 w-3" /> {dict.catalog.loginToSeePrice}
                                   </Link>
                                 )}
                               </td>
@@ -1079,8 +1079,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                 {outOfStock ? (
                                   <span className="inline-block rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                                     {activeVar.stockStatus === "INCOMING"
-                                      ? "Đang về"
-                                      : "Tạm hết"}
+                                      ? dict.catalog.incoming
+                                      : dict.catalog.outOfStock}
                                   </span>
                                 ) : (
                                   <span
@@ -1090,7 +1090,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                         : "bg-emerald-50 text-emerald-700"
                                     }`}
                                   >
-                                    Còn {activeVar.stockQty}
+                                    {ui.inStockPrefix} {activeVar.stockQty}
                                   </span>
                                 )}
                               </td>

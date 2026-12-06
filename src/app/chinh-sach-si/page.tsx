@@ -11,6 +11,11 @@ import {
 } from "lucide-react";
 import { WholesaleLeadForm } from "@/components/WholesaleLeadForm";
 import { buildBreadcrumbJsonLd, getSiteUrl, safeJsonLd } from "@/lib/seo";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { translateTexts } from "@/lib/i18n/translator";
+import { getUiStrings } from "@/lib/i18n/ui-strings";
+
+export const dynamic = "force-dynamic";
 
 const SITE_URL = getSiteUrl();
 
@@ -44,16 +49,68 @@ const WHOLESALE_FAQS = [
   },
 ];
 
-export default function WholesalePolicyPage() {
+export default async function WholesalePolicyPage() {
+  const locale = await getServerLocale();
+  const ui = getUiStrings(locale);
+
+  const rawBenefits = [
+    {
+      icon: Layers,
+      title: "Trộn mẫu từ 2.000.000₫",
+      desc: "Tự do chọn màu, chọn size bán chạy — không ép ôm lô tồn vốn.",
+    },
+    {
+      icon: PackageCheck,
+      title: "Tồn kho cập nhật Live",
+      desc: "Thấy rõ số lượng còn lại từng SKU trước khi chốt đơn cho khách.",
+    },
+    {
+      icon: Truck,
+      title: "Đóng kiện & Gửi chành xe",
+      desc: "Hỗ trợ gửi chành xe toàn quốc, xuất Bill đối chiếu PNG/PDF sắc nét.",
+    },
+    {
+      icon: ReceiptText,
+      title: "Hóa đơn điện tử đầy đủ",
+      desc: "Duyệt bản nháp & tải PDF HĐĐT ngay trên trang quản lý đơn hàng.",
+    },
+    {
+      icon: Crown,
+      title: "Hạng Đại lý & Voucher Freeship",
+      desc: "Tích lũy doanh số tự động lên hạng, nhận mã ưu đãi & Freeship riêng.",
+    },
+    {
+      icon: ShieldCheck,
+      title: "Bảo mật giá sỉ 100%",
+      desc: "Khách lẻ không thể xem giá sỉ — giữ trọn biên lợi nhuận cho Pet Shop.",
+    },
+  ];
+
+  let benefits = rawBenefits;
+  let faqs = WHOLESALE_FAQS;
+  if (locale !== "vi") {
+    const texts: string[] = [];
+    for (const b of rawBenefits) texts.push(b.title, b.desc);
+    for (const f of WHOLESALE_FAQS) texts.push(f.q, f.a);
+    const tMap = await translateTexts(texts, locale);
+    const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
+    benefits = rawBenefits.map((b) => ({
+      ...b,
+      title: tr(b.title),
+      desc: tr(b.desc),
+    }));
+    faqs = WHOLESALE_FAQS.map((f) => ({ q: tr(f.q), a: tr(f.a) }));
+  }
+
   const breadcrumbLd = buildBreadcrumbJsonLd([
-    { name: "Trang chủ", path: "/" },
-    { name: "Chính sách sỉ & Đăng ký đại lý", path: "/chinh-sach-si" },
+    { name: ui.home, path: "/" },
+    { name: ui.wholesalePolicy, path: "/chinh-sach-si" },
   ]);
 
   const faqLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: WHOLESALE_FAQS.map((f) => ({
+    mainEntity: faqs.map((f) => ({
       "@type": "Question",
       name: f.q,
       acceptedAnswer: { "@type": "Answer", text: f.a },
@@ -77,11 +134,11 @@ export default function WholesalePolicyPage() {
         className="flex items-center gap-1 text-xs text-slate-500"
       >
         <Link href="/" className="font-semibold hover:text-teal-700">
-          Trang chủ
+          {ui.home}
         </Link>
         <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
         <span className="font-bold text-teal-800">
-          Chính sách sỉ &amp; Đăng ký đại lý
+          {ui.wholesalePolicy}
         </span>
       </nav>
 
@@ -90,48 +147,17 @@ export default function WholesalePolicyPage() {
         <div className="space-y-4 lg:col-span-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
             <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-[11px] font-bold text-teal-800">
-              Dành riêng cho Chủ Pet Shop · Spa Grooming · Đại lý Toàn quốc
+              {ui.policyHeroBadge}
             </span>
             <h1 className="mt-3 text-xl font-bold leading-snug text-slate-900 sm:text-2xl">
-              Nguồn Sỉ Phụ Kiện &amp; Quần Áo Thú Cưng Tận Kho — LyePet WholeSale
+              {ui.policyHeroTitle}
             </h1>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
-              Hơn <strong>315+ mẫu sẵn kho</strong> (trong đó hơn 118 mẫu quần áo đủ dây size XS–2XL, balo vận chuyển, dây dắt, phụ kiện thiết yếu). Đặt hàng trực tuyến thấy ngay tồn kho thực tế, chốt đơn nhanh và bảo mật tuyệt đối giá sỉ cho hệ thống đại lý.
+              {ui.policyHeroDesc}
             </p>
 
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {[
-                {
-                  icon: Layers,
-                  title: "Trộn mẫu từ 2.000.000₫",
-                  desc: "Tự do chọn màu, chọn size bán chạy — không ép ôm lô tồn vốn.",
-                },
-                {
-                  icon: PackageCheck,
-                  title: "Tồn kho cập nhật Live",
-                  desc: "Thấy rõ số lượng còn lại từng SKU trước khi chốt đơn cho khách.",
-                },
-                {
-                  icon: Truck,
-                  title: "Đóng kiện & Gửi chành xe",
-                  desc: "Hỗ trợ gửi chành xe toàn quốc, xuất Bill đối chiếu PNG/PDF sắc nét.",
-                },
-                {
-                  icon: ReceiptText,
-                  title: "Hóa đơn điện tử đầy đủ",
-                  desc: "Duyệt bản nháp & tải PDF HĐĐT ngay trên trang quản lý đơn hàng.",
-                },
-                {
-                  icon: Crown,
-                  title: "Hạng Đại lý & Voucher Freeship",
-                  desc: "Tích lũy doanh số tự động lên hạng, nhận mã ưu đãi & Freeship riêng.",
-                },
-                {
-                  icon: ShieldCheck,
-                  title: "Bảo mật giá sỉ 100%",
-                  desc: "Khách lẻ không thể xem giá sỉ — giữ trọn biên lợi nhuận cho Pet Shop.",
-                },
-              ].map((item) => {
+              {benefits.map((item) => {
                 const Icon = item.icon;
                 return (
                   <div
@@ -161,10 +187,10 @@ export default function WholesalePolicyPage() {
       {/* FAQ Section */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <h2 className="text-base font-bold text-slate-900">
-          Câu hỏi thường gặp khi nhập sỉ tại LyePet WholeSale
+          {ui.faqTitle} — LyePet WholeSale
         </h2>
         <div className="mt-4 divide-y divide-slate-100">
-          {WHOLESALE_FAQS.map((faq, i) => (
+          {faqs.map((faq, i) => (
             <div key={i} className="py-3.5 first:pt-0 last:pb-0">
               <h3 className="text-xs font-bold text-slate-900 sm:text-sm">
                 {faq.q}

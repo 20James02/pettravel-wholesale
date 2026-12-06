@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   DEFAULT_LOCALE,
   LOCALE_COOKIE,
@@ -8,11 +9,13 @@ import {
   type Locale,
 } from "@/lib/i18n/config";
 import { DICTIONARIES, type Dictionary } from "@/lib/i18n/dictionaries";
+import { getUiStrings, type UiStrings } from "@/lib/i18n/ui-strings";
 
 interface I18nContextValue {
   locale: Locale;
   setLocale: (next: Locale) => void;
   dict: Dictionary;
+  ui: UiStrings;
   tCategory: (slug: string, fallback: string) => string;
 }
 
@@ -20,6 +23,7 @@ const I18nContext = createContext<I18nContextValue>({
   locale: DEFAULT_LOCALE,
   setLocale: () => {},
   dict: DICTIONARIES[DEFAULT_LOCALE],
+  ui: getUiStrings(DEFAULT_LOCALE),
   tCategory: (_slug, fallback) => fallback,
 });
 
@@ -30,6 +34,7 @@ export function I18nProvider({
   initialLocale: Locale;
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [locale, setLocaleState] = useState<Locale>(initialLocale);
 
   useEffect(() => {
@@ -53,14 +58,17 @@ export function I18nProvider({
     } catch {
       // ignore
     }
+    router.refresh();
   };
 
   const value = useMemo<I18nContextValue>(() => {
     const dict = DICTIONARIES[locale] || DICTIONARIES[DEFAULT_LOCALE];
+    const ui = getUiStrings(locale);
     return {
       locale,
       setLocale,
       dict,
+      ui,
       tCategory: (slug: string, fallback: string) =>
         dict.categories[slug] || fallback,
     };

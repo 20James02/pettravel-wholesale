@@ -5,6 +5,10 @@ import { ChevronRight } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { parseTierPrices } from "@/lib/text";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { translateTexts } from "@/lib/i18n/translator";
+import { DICTIONARIES } from "@/lib/i18n/dictionaries";
+import { getUiStrings } from "@/lib/i18n/ui-strings";
 import { ProductDetailClient } from "@/components/ProductDetailClient";
 import {
   buildBreadcrumbJsonLd,
@@ -75,8 +79,9 @@ export default async function ProductDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [user, product] = await Promise.all([
+  const [user, locale, product] = await Promise.all([
     getSessionUser(),
+    getServerLocale(),
     prisma.product.findUnique({
       where: { slug },
       select: {
@@ -164,13 +169,56 @@ export default async function ProductDetailPage({
     orderBy: { code: "asc" },
   });
 
+  const ui = getUiStrings(locale);
+  const catDict = DICTIONARIES[locale]?.categories || {};
+  let tProductName = product.name;
+  let tProductDesc = product.description;
+  const tCategoryName = catDict[product.category.slug] || product.category.name;
+  let tRelated = related;
+  let tVariants = product.variants.map((v) => ({
+    ...v,
+    color: v.color || "Mặc định",
+    size: v.size || v.variantName || "Tiêu chuẩn",
+  }));
+
+  if (locale !== "vi") {
+    const texts: string[] = [product.name];
+    if (product.description) texts.push(product.description);
+    for (const r of related) texts.push(r.name);
+    for (const v of tVariants) {
+      texts.push(v.color, v.size, v.packUnit);
+    }
+    const tMap = await translateTexts(texts, locale);
+    const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
+    tProductName = tr(product.name);
+    tProductDesc = product.description ? tr(product.description) : "";
+    tRelated = related.map((r) => ({ ...r, name: tr(r.name) }));
+    tVariants = tVariants.map((v) => {
+      const tc = tr(v.color);
+      const ts = tr(v.size);
+      const tu = tr(v.packUnit);
+      const isDefColor = !v.color || v.color === "Mặc định";
+      return {
+        ...v,
+        color: tc,
+        size: ts,
+        packUnit: tu,
+        variantName: isDefColor
+          ? ts
+          : v.size === "Tiêu chuẩn"
+            ? tc
+            : `${ts} · ${tc}`,
+      };
+    });
+  }
+
   const breadcrumbLd = buildBreadcrumbJsonLd([
-    { name: "Trang chủ", path: "/" },
+    { name: ui.home, path: "/" },
     {
-      name: product.category.name,
+      name: tCategoryName,
       path: `/danh-muc/${product.category.slug}`,
     },
-    { name: `${product.code} - ${product.name}`, path: `/san-pham/${product.slug}` },
+    { name: `${product.code} - ${tProductName}`, path: `/san-pham/${product.slug}` },
   ]);
 
   // Price-free Product JSON-LD (NEVER expose wholesale prices to Googlebot!)
@@ -209,14 +257,14 @@ export default async function ProductDetailPage({
         className="flex flex-wrap items-center gap-1 text-xs text-slate-500"
       >
         <Link href="/" className="font-semibold hover:text-teal-700">
-          Trang chủ
+          {ui.home}
         </Link>
         <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
         <Link
           href={`/danh-muc/${product.category.slug}`}
           className="font-semibold hover:text-teal-700"
         >
-          {product.category.name}
+          {tCategoryName}
         </Link>
         <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
         <span className="font-bold text-slate-900">{product.code}</span>
@@ -227,24 +275,24 @@ export default async function ProductDetailPage({
         product={{
           id: product.id,
           code: product.code,
-          name: product.name,
+          name: tProductName,
           slug: product.slug,
-          description: product.description,
+          description: tProductDesc,
           imageUrl: hideStampedPhoto ? "/brand-logo.png" : product.imageUrl,
           images: parsedImages,
           dimensions: product.dimensions,
-          categoryName: product.category.name,
+          categoryName: tCategoryName,
           categorySlug: product.category.slug,
           brandName: product.brand.name,
           totalStock,
           hideStampedPhoto,
           isAuthenticated,
-          variants: product.variants.map((v) => ({
+          variants: tVariants.map((v) => ({
             id: v.id,
             sku: v.sku,
             variantName: v.variantName,
-            color: v.color || "Mặc định",
-            size: v.size || v.variantName || "Tiêu chuẩn",
+            color: v.color,
+            size: v.size,
             dimensions: v.dimensions,
             imageUrl: hideStampedPhoto
               ? "/brand-logo.png"
@@ -261,21 +309,21 @@ export default async function ProductDetailPage({
       />
 
       {/* Related Products (Internal SEO Linking) */}
-      {related.length > 0 && (
+      {tRelated.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900">
-              Mẫu cùng danh mục {product.category.name}
+              {ui.relatedProducts} ({tCategoryName})
             </h2>
             <Link
               href={`/danh-muc/${product.category.slug}`}
               className="text-xs font-bold text-teal-700 hover:underline"
             >
-              Xem tất cả →
+              {ui.viewMoreInCat} →
             </Link>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {related.map((r) => {
+            {tRelated.map((r) => {
               const rImg =
                 !isAuthenticated && isPriceStampedCategory(r.category.slug)
                   ? "/brand-logo.png"

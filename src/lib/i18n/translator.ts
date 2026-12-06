@@ -203,6 +203,51 @@ const GLOSSARY: Record<string, Partial<Record<Locale, string>>> = {
     km: "អស់ស្តុក",
     lo: "ສິນຄ້າໝົດ",
   },
+  "moi ve": {
+    vi: "Mới về",
+    en: "New Arrivals",
+    th: "มาใหม่",
+    id: "Baru Masuk",
+    ms: "Baru Tiba",
+    km: "ទំនិញថ្មី",
+    lo: "ສິນຄ້າມາໃໝ່",
+  },
+  "ban chay": {
+    vi: "Bán chạy",
+    en: "Best Sellers",
+    th: "ขายดี",
+    id: "Terlaris",
+    ms: "Terlaris",
+    km: "លក់ដាច់បំផុត",
+    lo: "ຂາຍດີ",
+  },
+  "nhieu size": {
+    vi: "Nhiều size",
+    en: "Multi-Size",
+    th: "หลายไซส์",
+    id: "Banyak Ukuran",
+    ms: "Pelbagai Saiz",
+    km: "ច្រើនទំហំ",
+    lo: "ຫຼາຍໄຊສ໌",
+  },
+  "gia tot": {
+    vi: "Giá tốt",
+    en: "Best Value",
+    th: "ราคาดี",
+    id: "Harga Terbaik",
+    ms: "Harga Terbaik",
+    km: "តម្លៃល្អ",
+    lo: "ລາຄາດີ",
+  },
+  "noi bat": {
+    vi: "Nổi bật",
+    en: "Featured",
+    th: "แนะนำ",
+    id: "Unggulan",
+    ms: "Pilihan",
+    km: "លេចធ្លោ",
+    lo: "ໂດດເດັ່ນ",
+  },
 };
 
 const memCache = new Map<string, string>();
@@ -216,9 +261,10 @@ async function fetchGoogleTranslate(
   targetLang: Locale
 ): Promise<string | null> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 7000);
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+    const sourceLang = targetLang === "vi" ? "auto" : "vi";
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${encodeURIComponent(
       targetLang
     )}&dt=t&q=${encodeURIComponent(text)}`;
     const res = await fetch(url, {
@@ -309,17 +355,16 @@ export async function translateTexts(
 
   if (needLive.length === 0) return result;
 
-  // 4. Live batch auto-translation (chunked by ~1400 chars with safe delimiter)
-  const DELIM = "\n|||\n";
+  // 4. Live batch auto-translation (newline-separated, safe concurrency of 3)
   const chunks: Array<Array<{ text: string; hash: string }>> = [];
   let curChunk: Array<{ text: string; hash: string }> = [];
   let curLen = 0;
 
   for (const item of needLive) {
-    // Limit live translation per request to first 120 unseen strings so page stays fast
-    if (chunks.length >= 8) break;
-    const itemLen = item.text.length + DELIM.length;
-    if (curChunk.length > 0 && curLen + itemLen > 1400) {
+    if (chunks.length >= 16) break;
+    const cleanLine = item.text.replace(/\r?\n/g, " ").trim();
+    const itemLen = cleanLine.length + 2;
+    if (curChunk.length > 0 && (curLen + itemLen > 1200 || curChunk.length >= 15)) {
       chunks.push(curChunk);
       curChunk = [item];
       curLen = itemLen;
@@ -328,7 +373,7 @@ export async function translateTexts(
       curLen += itemLen;
     }
   }
-  if (curChunk.length > 0 && chunks.length < 8) {
+  if (curChunk.length > 0 && chunks.length < 16) {
     chunks.push(curChunk);
   }
 
@@ -339,46 +384,57 @@ export async function translateTexts(
     translatedText: string;
   }> = [];
 
-  await Promise.all(
-    chunks.map(async (chunk) => {
-      const joined = chunk
-        .map((c) => c.text.replace(/\r?\n/g, " "))
-        .join(DELIM);
-      const translatedBlock = await fetchGoogleTranslate(joined, targetLang);
-      if (!translatedBlock) {
-        for (const c of chunk) result.set(c.text, c.text);
-        return;
-      }
-
-      const parts = translatedBlock.split(/\s*\|\|\|\s*/);
-      if (parts.length === chunk.length) {
-        chunk.forEach((c, idx) => {
-          const out = parts[idx]?.trim() || c.text;
-          result.set(c.text, out);
-          memCache.set(`${targetLang}:${c.hash}`, out);
-          toPersist.push({
-            sourceHash: c.hash,
-            targetLang,
-            sourceText: c.text,
-            translatedText: out,
-          });
-        });
-      } else {
-        // Fallback: translate items individually in this chunk
-        for (const c of chunk) {
-          const single = (await fetchGoogleTranslate(c.text, targetLang)) || c.text;
-          result.set(c.text, single);
-          memCache.set(`${targetLang}:${c.hash}`, single);
-          toPersist.push({
-            sourceHash: c.hash,
-            targetLang,
-            sourceText: c.text,
-            translatedText: single,
-          });
+  // Run chunks in small batches of 3 to avoid rate limiting
+  for (let i = 0; i < chunks.length; i += 3) {
+    const batch = chunks.slice(i, i + 3);
+    await Promise.all(
+      batch.map(async (chunk) => {
+        const joined = chunk
+          .map((c) => c.text.replace(/\r?\n/g, " ").trim())
+          .join("\n");
+        const translatedBlock = await fetchGoogleTranslate(joined, targetLang);
+        if (!translatedBlock) {
+          for (const c of chunk) result.set(c.text, c.text);
+          return;
         }
-      }
-    })
-  );
+
+        const parts = translatedBlock
+          .split(/\r?\n/)
+          .map((p) => p.trim())
+          .filter((p) => p.length > 0);
+        if (parts.length === chunk.length) {
+          chunk.forEach((c, idx) => {
+            const out = parts[idx] || c.text;
+            result.set(c.text, out);
+            memCache.set(`${targetLang}:${c.hash}`, out);
+            toPersist.push({
+              sourceHash: c.hash,
+              targetLang,
+              sourceText: c.text,
+              translatedText: out,
+            });
+          });
+        } else {
+          // Fallback: translate items individually and ONLY persist successful translations
+          for (const c of chunk) {
+            const single = await fetchGoogleTranslate(c.text, targetLang);
+            if (single) {
+              result.set(c.text, single);
+              memCache.set(`${targetLang}:${c.hash}`, single);
+              toPersist.push({
+                sourceHash: c.hash,
+                targetLang,
+                sourceText: c.text,
+                translatedText: single,
+              });
+            } else {
+              result.set(c.text, c.text);
+            }
+          }
+        }
+      })
+    );
+  }
 
   // Fill any remaining unchunked items with original text
   for (const item of needLive) {
