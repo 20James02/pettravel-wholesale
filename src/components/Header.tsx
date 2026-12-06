@@ -17,6 +17,8 @@ import {
   X,
   Bell,
   User as UserIcon,
+  BookOpen,
+  BadgeCheck,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import type { CatalogProductDTO } from "@/types/wholesale";
@@ -342,6 +344,14 @@ export function Header({
             <Zap className="h-3.5 w-3.5 text-amber-500" />
             {dict.nav.quickOrder}
           </Link>
+          <Link href="/chinh-sach-si" className={navLinkClass("/chinh-sach-si")}>
+            <BadgeCheck className="h-3.5 w-3.5 text-teal-400" />
+            Chính sách sỉ
+          </Link>
+          <Link href="/kien-thuc" className={navLinkClass("/kien-thuc")}>
+            <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+            Cẩm nang
+          </Link>
           {user && (
             <Link href="/orders" className={navLinkClass("/orders")}>
               <ClipboardList className="h-3.5 w-3.5" />
@@ -437,7 +447,44 @@ export function Header({
         </div>
       </div>
 
-      {/* Mobile secondary nav hidden because MobileBottomNav handles mobile navigation cleanly */}
+      {/* Compact Mobile & Tablet Quick Links for Wholesale Policy & Pet Shop Guides */}
+      <div className="border-t border-slate-800/80 bg-slate-900/90 px-3 py-1.5 lg:hidden">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto text-[11px] font-semibold">
+          <Link
+            href="/chinh-sach-si"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+              pathname.startsWith("/chinh-sach-si")
+                ? "bg-teal-600 text-white"
+                : "bg-slate-800 text-teal-300 hover:bg-slate-700"
+            }`}
+          >
+            <BadgeCheck className="h-3 w-3" />
+            Chính sách sỉ &amp; Đăng ký
+          </Link>
+          <Link
+            href="/kien-thuc"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+              pathname.startsWith("/kien-thuc")
+                ? "bg-teal-600 text-white"
+                : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+            }`}
+          >
+            <BookOpen className="h-3 w-3 text-sky-400" />
+            Cẩm nang Pet Shop
+          </Link>
+          <Link
+            href="/quick-order"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+              pathname.startsWith("/quick-order")
+                ? "bg-teal-600 text-white"
+                : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+            }`}
+          >
+            <Zap className="h-3 w-3 text-amber-400" />
+            Đặt nhanh SKU
+          </Link>
+        </div>
+      </div>
     </header>
   );
 }
