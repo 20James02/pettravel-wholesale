@@ -149,10 +149,14 @@ export function WholesaleLeadForm() {
         <Sparkles className="h-4.5 w-4.5 text-teal-700" />
         <div>
           <h2 className="text-sm font-bold text-slate-900">
-            Đăng ký nhận Bảng Giá Sỉ &amp; Mở Tài Khoản Đại Lý (30 giây)
+            {contact.isWhatsApp
+              ? "Register for Factory Wholesale Pricing & Buyer Account (30s)"
+              : "Đăng ký nhận Bảng Giá Sỉ & Mở Tài Khoản Đại Lý (30 giây)"}
           </h2>
           <p className="text-[11px] text-slate-500">
-            Hoàn toàn miễn phí · Duyệt tài khoản và gửi bảng giá sỉ qua Zalo trong 2 phút
+            {contact.isWhatsApp
+              ? "100% Free · Account approval & wholesale catalog sent via WhatsApp within minutes"
+              : "Hoàn toàn miễn phí · Duyệt tài khoản và gửi bảng giá sỉ qua Zalo trong 2 phút"}
           </p>
         </div>
       </div>
@@ -172,12 +176,19 @@ export function WholesaleLeadForm() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="mb-1 block font-bold text-slate-700">
-            Tên Pet Shop / Spa / Cửa hàng <span className="text-rose-600">*</span>
+            {contact.isWhatsApp
+              ? "Pet Shop / Spa / Company Name"
+              : "Tên Pet Shop / Spa / Cửa hàng"}{" "}
+            <span className="text-rose-600">*</span>
           </label>
           <input
             type="text"
             required
-            placeholder="VD: PetHouse Quận 3, Mèo Cưng Spa..."
+            placeholder={
+              contact.isWhatsApp
+                ? "e.g. Happy Paws Pet Shop Singapore"
+                : "VD: PetHouse Quận 3, Mèo Cưng Spa..."
+            }
             value={shopName}
             onChange={(e) => setShopName(e.target.value)}
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 focus:border-teal-600 focus:outline-none"
@@ -186,12 +197,15 @@ export function WholesaleLeadForm() {
 
         <div>
           <label className="mb-1 block font-bold text-slate-700">
-            Số điện thoại / Zalo <span className="text-rose-600">*</span>
+            {contact.isWhatsApp
+              ? "WhatsApp Number (with country code)"
+              : "Số điện thoại / Zalo"}{" "}
+            <span className="text-rose-600">*</span>
           </label>
           <input
             type="tel"
             required
-            placeholder="VD: 0909123456"
+            placeholder={contact.isWhatsApp ? "e.g. +65 9123 4567" : "VD: 0909123456"}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-mono font-bold focus:border-teal-600 focus:outline-none"
@@ -200,11 +214,11 @@ export function WholesaleLeadForm() {
 
         <div>
           <label className="mb-1 block font-bold text-slate-700">
-            Tên người liên hệ
+            {contact.isWhatsApp ? "Contact Person" : "Tên người liên hệ"}
           </label>
           <input
             type="text"
-            placeholder="VD: Anh Minh / Chị Lan"
+            placeholder={contact.isWhatsApp ? "e.g. Alex Tan" : "VD: Anh Minh / Chị Lan"}
             value={contactName}
             onChange={(e) => setContactName(e.target.value)}
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 focus:border-teal-600 focus:outline-none"
@@ -294,7 +308,13 @@ export function WholesaleLeadForm() {
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-3 text-xs font-bold text-white shadow-xs hover:bg-teal-800 disabled:opacity-60"
         >
           <Send className="h-4 w-4" />
-          {submitting ? "Đang gửi đăng ký..." : "Gửi đăng ký nhận bảng giá sỉ"}
+          {submitting
+            ? contact.isWhatsApp
+              ? "Submitting..."
+              : "Đang gửi đăng ký..."
+            : contact.isWhatsApp
+              ? "Submit Wholesale Registration"
+              : "Gửi đăng ký nhận bảng giá sỉ"}
         </button>
         <a
           href={directChatHref}

@@ -181,6 +181,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "Bấm để kiểm tra & đặt hàng nhanh",
     },
     categories: {
+      "ao": "Quần áo thú cưng",
       "balo-van-chuyen": "Balo vận chuyển",
       "tui-van-chuyen": "Túi vận chuyển",
       "nha-ngu-thu-cung": "Nhà ngủ thú cưng",
@@ -346,6 +347,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "Tap to review & place order",
     },
     categories: {
+      "ao": "Pet Apparel",
       "balo-van-chuyen": "Pet Carrier Backpacks",
       "tui-van-chuyen": "Pet Carrier Bags",
       "nha-ngu-thu-cung": "Pet Houses & Caves",
@@ -511,6 +513,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "แตะเพื่อตรวจสอบและสั่งซื้อ",
     },
     categories: {
+      "ao": "เสื้อผ้าสัตว์เลี้ยง",
       "balo-van-chuyen": "กระเป๋าเป้สัตว์เลี้ยง",
       "tui-van-chuyen": "กระเป๋าถือสัตว์เลี้ยง",
       "nha-ngu-thu-cung": "บ้านนอนสัตว์เลี้ยง",
@@ -676,6 +679,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "Ketuk untuk cek & pesan cepat",
     },
     categories: {
+      "ao": "Pakaian Hewan",
       "balo-van-chuyen": "Ransel Hewan",
       "tui-van-chuyen": "Tas Pembawa Hewan",
       "nha-ngu-thu-cung": "Rumah Tidur Hewan",
@@ -841,6 +845,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "Tekan untuk semak & buat pesanan",
     },
     categories: {
+      "ao": "Pakaian Haiwan",
       "balo-van-chuyen": "Beg Galas Haiwan",
       "tui-van-chuyen": "Beg Pembawa Haiwan",
       "nha-ngu-thu-cung": "Rumah Tidur Haiwan",
@@ -1006,6 +1011,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "ចុចដើម្បីពិនិត្យ និងកម្ម៉ង់",
     },
     categories: {
+      "ao": "សម្លៀកបំពាក់សត្វចិញ្ចឹម",
       "balo-van-chuyen": "កាបូបស្ពាយសត្វចិញ្ចឹម",
       "tui-van-chuyen": "កាបូបយួរសត្វចិញ្ចឹម",
       "nha-ngu-thu-cung": "ផ្ទះដេកសត្វចិញ្ចឹម",
@@ -1171,6 +1177,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       tapToCheckout: "ກົດເພື່ອກວດສອບ ແລະ ສັ່ງຊື້",
     },
     categories: {
+      "ao": "ເຄື່ອງນຸ່ງສັດລ້ຽງ",
       "balo-van-chuyen": "ກະເປົ໋າເປ້ສັດລ້ຽງ",
       "tui-van-chuyen": "ກະເປົ໋າຖືສັດລ້ຽງ",
       "nha-ngu-thu-cung": "ເຮືອນນອນສັດລ້ຽງ",

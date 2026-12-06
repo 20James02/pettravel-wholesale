@@ -267,17 +267,17 @@ export default async function GuideDetailPage({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/70 p-4">
           <div className="text-xs">
             <div className="font-bold text-teal-950">
-              Xem bảng giá sỉ tận kho &amp; tồn kho thực tế?
+              {ui.hubCtaTitle}
             </div>
             <div className="text-teal-900/80">
-              Đăng ký mở tài khoản đại lý LyePet WholeSale miễn phí trong 30 giây.
+              {ui.hubCtaDesc}
             </div>
           </div>
           <Link
             href="/chinh-sach-si"
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
           >
-            Đăng ký nhận bảng giá sỉ <ArrowRight className="h-3.5 w-3.5" />
+            {ui.hubCtaBtn} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </article>
@@ -288,7 +288,7 @@ export default async function GuideDetailPage({
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Package className="h-4 w-4 text-teal-700" />
-              Mẫu hàng liên quan đang sẵn kho
+              {ui.relatedProducts}
             </h2>
             <Link
               href={
@@ -298,7 +298,7 @@ export default async function GuideDetailPage({
               }
               className="text-xs font-bold text-teal-700 hover:underline"
             >
-              Xem toàn bộ kho →
+              {ui.viewMoreInCat} →
             </Link>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -336,7 +336,7 @@ export default async function GuideDetailPage({
 
       {/* Other Guides */}
       <section className="mx-auto max-w-4xl space-y-2.5">
-        <h2 className="text-sm font-bold text-slate-900">Bài viết khác cho chủ Pet Shop</h2>
+        <h2 className="text-sm font-bold text-slate-900">{ui.otherGuides}</h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {otherGuides.map((og) => (
             <Link

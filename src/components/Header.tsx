@@ -463,7 +463,7 @@ export function Header({
             }`}
           >
             <BadgeCheck className="h-3 w-3" />
-            Chính sách sỉ &amp; Đăng ký
+            {ui.wholesalePolicy}
           </Link>
           <Link
             href="/kien-thuc"
@@ -474,7 +474,7 @@ export function Header({
             }`}
           >
             <BookOpen className="h-3 w-3 text-sky-400" />
-            Cẩm nang Pet Shop
+            {ui.knowledgeHub}
           </Link>
           <Link
             href="/quick-order"
@@ -485,7 +485,7 @@ export function Header({
             }`}
           >
             <Zap className="h-3 w-3 text-amber-400" />
-            Đặt nhanh SKU
+            {dict.nav.quickOrder}
           </Link>
         </div>
       </div>

@@ -437,7 +437,7 @@ export function ProductDetailClient({
           {colors.length > 1 && (
             <div>
               <div className="mb-1.5 font-bold text-slate-700">
-                1. Màu sắc ({colors.length} màu):{" "}
+                {ui.colorStep} ({colors.length}):{" "}
                 <span className="text-teal-700">{selectedColor}</span>
               </div>
               <div className="flex flex-wrap gap-1.5">

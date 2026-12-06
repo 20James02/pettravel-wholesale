@@ -679,10 +679,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             <div className="space-y-1">
               {[
                 { val: "", label: dict.catalog.all },
-                { val: "in_stock", label: "Còn hàng" },
-                { val: "low_stock", label: "Sắp hết" },
-                { val: "incoming", label: "Sắp về" },
-                { val: "out_of_stock", label: "Hết hàng" },
+                { val: "in_stock", label: dict.catalog.inStockOnly },
+                { val: "low_stock", label: ui.leftPrefix === "còn" ? "Sắp hết" : "Low Stock" },
+                { val: "incoming", label: dict.catalog.incoming },
+                { val: "out_of_stock", label: dict.catalog.outOfStock },
               ].map((opt) => (
                 <button
                   key={opt.val}
