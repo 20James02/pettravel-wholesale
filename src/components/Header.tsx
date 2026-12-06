@@ -155,7 +155,7 @@ export function Header({
   };
 
   const navLinkClass = (href: string) =>
-    `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+    `inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
       pathname === href || (href !== "/" && pathname.startsWith(`${href}/`))
         ? "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/30"
         : "text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -163,7 +163,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-slate-950/95 text-slate-100 shadow-sm backdrop-blur-md print:hidden">
-      <div className="mx-auto flex max-w-[1440px] items-center gap-2.5 px-3 py-2 sm:gap-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-[1440px] items-center gap-2 px-3 py-2 sm:gap-2.5 sm:px-5 lg:px-6">
         {/* Brand */}
         <Link href="/" className="flex shrink-0 items-center gap-2">
           <img
@@ -182,7 +182,7 @@ export function Header({
         </Link>
 
         {/* Instant Omni-Search */}
-        <div ref={containerRef} className="relative min-w-0 flex-1 lg:min-w-[280px] max-w-xl">
+        <div ref={containerRef} className="relative min-w-0 flex-1 lg:min-w-[150px] max-w-md">
           <form onSubmit={handleSearchSubmit} className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
@@ -336,7 +336,7 @@ export function Header({
         </div>
 
         {/* Navigation Links */}
-        <nav className="hidden items-center gap-1 lg:flex">
+        <nav className="hidden shrink-0 items-center gap-0.5 lg:flex">
           <Link href="/" className={navLinkClass("/")}>
             {dict.nav.catalog}
           </Link>
@@ -416,7 +416,7 @@ export function Header({
                     <UserIcon className="h-3.5 w-3.5" />
                   </span>
                 )}
-                <div className="hidden text-left xl:block">
+                <div className="hidden text-left 2xl:block">
                   <div className="max-w-[110px] truncate text-[11px] font-bold leading-tight text-white">
                     {user.shopName}
                   </div>

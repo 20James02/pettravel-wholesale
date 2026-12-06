@@ -374,7 +374,7 @@ export function ColorSizeMatrixPicker({
                                   : "border-slate-200 bg-white text-slate-800"
                               }`}
                             />
-                            <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                            <div className="flex items-center gap-1 whitespace-nowrap text-[10px] text-slate-400">
                               <span>còn {v.stockQty}</span>
                               {v.wholesalePrice !== null && (
                                 <span className="font-semibold text-teal-700">
