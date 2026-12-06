@@ -22,6 +22,7 @@ import {
   LOYALTY_TIER_MAP,
   type LoyaltyTierKey,
 } from "@/lib/loyalty";
+import { UtmLinkBuilderButton } from "@/components/admin/UtmLinkBuilderButton";
 
 export interface AdminVoucherRow {
   id: string;
@@ -332,6 +333,7 @@ export function AdminMarketingClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <UtmLinkBuilderButton />
           <button
             type="button"
             onClick={() => {

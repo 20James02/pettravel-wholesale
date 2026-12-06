@@ -22,6 +22,10 @@ export interface WholesaleSettings {
   telegramAlertOnCancel: boolean;
   telegramAlertOnLowStock: boolean;
   lowStockThreshold: number;
+  // Marketing & Retargeting Pixel IDs (strictly regex-validated)
+  ga4MeasurementId: string;
+  metaPixelId: string;
+  tiktokPixelId: string;
 }
 
 export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
@@ -46,6 +50,9 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   telegramAlertOnCancel: true,
   telegramAlertOnLowStock: true,
   lowStockThreshold: 10,
+  ga4MeasurementId: "",
+  metaPixelId: "",
+  tiktokPixelId: "",
 };
 
 /**

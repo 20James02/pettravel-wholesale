@@ -12,6 +12,7 @@ import { I18nProvider } from "@/components/I18nProvider";
 import { SettingsProvider } from "@/components/SettingsProvider";
 import { MotionProvider, MotionPageTransition } from "@/components/MotionProvider";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
+import { MarketingPixels } from "@/components/MarketingPixels";
 import {
   DEFAULT_WHOLESALE_SETTINGS,
   getWholesaleSettings,
@@ -125,6 +126,11 @@ export default async function RootLayout({
             <I18nProvider initialLocale={initialLocale}>
               <Header user={user} unreadNotifications={unreadNotifications} />
               <AnalyticsTracker />
+              <MarketingPixels
+                ga4MeasurementId={initialSettings.ga4MeasurementId}
+                metaPixelId={initialSettings.metaPixelId}
+                tiktokPixelId={initialSettings.tiktokPixelId}
+              />
               <main className="mx-auto max-w-[1440px] px-3 py-4 pb-32 sm:px-6 sm:py-5 lg:px-8 lg:pb-10 print:max-w-none print:p-0">
                 <MotionPageTransition>{children}</MotionPageTransition>
               </main>

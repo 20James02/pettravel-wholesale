@@ -615,6 +615,69 @@ export function AdminSettingsClient({
         )}
       </div>
 
+      {/* Marketing & Retargeting Pixels (GA4 / Meta / TikTok) */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-xs">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Share2 className="h-4 w-4 text-teal-700" />
+            Mã theo dõi Traffic &amp; Retargeting (GA4 · Meta Pixel · TikTok Pixel)
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+            Tự động tắt trong trang /admin
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Google Analytics 4 (Measurement ID)
+            </label>
+            <input
+              type="text"
+              placeholder="G-XXXXXXXXXX"
+              value={form.ga4MeasurementId || ""}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  ga4MeasurementId: e.target.value.toUpperCase(),
+                })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono uppercase"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Meta / Facebook Pixel ID
+            </label>
+            <input
+              type="text"
+              placeholder="123456789012345"
+              value={form.metaPixelId || ""}
+              onChange={(e) =>
+                setForm({ ...form, metaPixelId: e.target.value })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              TikTok Pixel ID
+            </label>
+            <input
+              type="text"
+              placeholder="CXXXXXXXXXXXX"
+              value={form.tiktokPixelId || ""}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  tiktokPixelId: e.target.value.toUpperCase(),
+                })
+              }
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono uppercase"
+            />
+          </div>
+        </div>
+      </div>
+
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
           {error}

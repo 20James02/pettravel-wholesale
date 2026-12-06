@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, MessageCircle, Send, Sparkles } from "lucide-react";
 import { useSettings } from "@/components/SettingsProvider";
 import { getAttributionParams } from "@/lib/analytics-client";
+import { firePixelEvent } from "@/components/MarketingPixels";
 
 const SHOP_TYPES = [
   { key: "PET_SHOP", label: "Pet Shop bán lẻ" },
@@ -69,6 +70,9 @@ export function WholesaleLeadForm() {
         setError(json.error || "Không thể gửi yêu cầu");
         return;
       }
+      firePixelEvent("Lead", {
+        content_name: shopType,
+      });
       setSuccessMsg(json.message || "Đã gửi đăng ký thành công!");
       setShopName("");
       setContactName("");

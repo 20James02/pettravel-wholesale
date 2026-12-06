@@ -42,6 +42,35 @@ const settingsSchema = z.object({
   telegramAlertOnCancel: z.boolean().optional(),
   telegramAlertOnLowStock: z.boolean().optional(),
   lowStockThreshold: z.number().int().min(1).max(500).optional(),
+  ga4MeasurementId: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .max(24)
+    .refine(
+      (v) => v === "" || /^G-[A-Z0-9]{6,16}$/.test(v),
+      "GA4 Measurement ID phải có dạng G-XXXXXXXXXX"
+    )
+    .optional(),
+  metaPixelId: z
+    .string()
+    .trim()
+    .max(24)
+    .refine(
+      (v) => v === "" || /^\d{10,20}$/.test(v),
+      "Meta Pixel ID phải gồm 10–20 chữ số"
+    )
+    .optional(),
+  tiktokPixelId: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .max(32)
+    .refine(
+      (v) => v === "" || /^[A-Z0-9]{10,30}$/.test(v),
+      "TikTok Pixel ID không hợp lệ"
+    )
+    .optional(),
 });
 
 function formatAdminSettingsResponse(
