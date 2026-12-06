@@ -1,0 +1,181 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import {
+  ChevronRight,
+  Layers,
+  Truck,
+  ShieldCheck,
+  ReceiptText,
+  Crown,
+  PackageCheck,
+} from "lucide-react";
+import { WholesaleLeadForm } from "@/components/WholesaleLeadForm";
+import { buildBreadcrumbJsonLd, getSiteUrl, safeJsonLd } from "@/lib/seo";
+
+const SITE_URL = getSiteUrl();
+
+export const metadata: Metadata = {
+  title: "Chính Sách Nhập Sỉ Phụ Kiện & Quần Áo Thú Cưng | LyePet WholeSale",
+  description:
+    "Chính sách bán sỉ tận kho LyePet WholeSale dành cho Pet Shop, Spa Grooming & Cửa hàng thú cưng: 315+ mẫu sẵn kho, nhập trộn màu size từ 2 triệu, gửi chành xe toàn quốc và xuất HĐĐT.",
+  alternates: { canonical: `${SITE_URL}/chinh-sach-si` },
+};
+
+const WHOLESALE_FAQS = [
+  {
+    q: "Đơn hàng sỉ tối thiểu tại LyePet WholeSale là bao nhiêu?",
+    a: "Đơn sỉ tối thiểu từ 2.000.000₫, bạn được chọn trộn tự do nhiều mẫu mã, màu sắc và size khác nhau để tối ưu vốn quay vòng cho Pet Shop. Đại lý thân thiết nhập đều sẽ được Admin mở hạn mức linh hoạt hơn.",
+  },
+  {
+    q: "Quần áo thú cưng có bắt buộc phải lấy nguyên dây size không?",
+    a: "Không bắt buộc. Bạn có thể chọn đúng các size bán chạy tại khu vực của shop (VD: tập trung S–M–L cho Poodle/Corgi/Mèo) ngay trên bảng đặt hàng trực tuyến.",
+  },
+  {
+    q: "LyePet WholeSale có hỗ trợ gửi chành xe đi tỉnh không?",
+    a: "Có. Kho đóng thùng cẩn thận, hỗ trợ giao ra chành xe theo chỉ định của đại lý (Phương Trang, Tô Châu, nhà xe liên tỉnh...) hoặc giao nhanh nội thành, xuất kèm Bill đối chiếu rõ từng mã SKU.",
+  },
+  {
+    q: "Shop mới chuẩn bị mở Pet Shop chưa rành nguồn hàng có được tư vấn combo bán chạy không?",
+    a: "Có. Đội ngũ Sale giàu kinh nghiệm Pet Shop sẽ gợi ý cơ cấu hàng quay vòng nhanh (balo vận chuyển, quần áo, dây dắt, phụ kiện thiết yếu) phù hợp ngân sách khai trương của bạn.",
+  },
+  {
+    q: "Kho có xuất Hóa đơn điện tử (VAT) cho Hộ kinh doanh / Công ty không?",
+    a: "Có. Hệ thống hỗ trợ gửi yêu cầu xuất HĐĐT trực tiếp trên từng đơn hàng, duyệt bản nháp trước khi phát hành và tải file PDF ngay trong mục Đơn hàng.",
+  },
+];
+
+export default function WholesalePolicyPage() {
+  const breadcrumbLd = buildBreadcrumbJsonLd([
+    { name: "Trang chủ", path: "/" },
+    { name: "Chính sách sỉ & Đăng ký đại lý", path: "/chinh-sach-si" },
+  ]);
+
+  const faqLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: WHOLESALE_FAQS.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  };
+
+  return (
+    <div className="space-y-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(faqLd) }}
+      />
+
+      {/* Breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="flex items-center gap-1 text-xs text-slate-500"
+      >
+        <Link href="/" className="font-semibold hover:text-teal-700">
+          Trang chủ
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+        <span className="font-bold text-teal-800">
+          Chính sách sỉ &amp; Đăng ký đại lý
+        </span>
+      </nav>
+
+      {/* Hero + Lead Form */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+            <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-[11px] font-bold text-teal-800">
+              Dành riêng cho Chủ Pet Shop · Spa Grooming · Đại lý Toàn quốc
+            </span>
+            <h1 className="mt-3 text-xl font-bold leading-snug text-slate-900 sm:text-2xl">
+              Nguồn Sỉ Phụ Kiện &amp; Quần Áo Thú Cưng Tận Kho — LyePet WholeSale
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
+              Hơn <strong>315+ mẫu sẵn kho</strong> (trong đó hơn 118 mẫu quần áo đủ dây size XS–2XL, balo vận chuyển, dây dắt, phụ kiện thiết yếu). Đặt hàng trực tuyến thấy ngay tồn kho thực tế, chốt đơn nhanh và bảo mật tuyệt đối giá sỉ cho hệ thống đại lý.
+            </p>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                {
+                  icon: Layers,
+                  title: "Trộn mẫu từ 2.000.000₫",
+                  desc: "Tự do chọn màu, chọn size bán chạy — không ép ôm lô tồn vốn.",
+                },
+                {
+                  icon: PackageCheck,
+                  title: "Tồn kho cập nhật Live",
+                  desc: "Thấy rõ số lượng còn lại từng SKU trước khi chốt đơn cho khách.",
+                },
+                {
+                  icon: Truck,
+                  title: "Đóng kiện & Gửi chành xe",
+                  desc: "Hỗ trợ gửi chành xe toàn quốc, xuất Bill đối chiếu PNG/PDF sắc nét.",
+                },
+                {
+                  icon: ReceiptText,
+                  title: "Hóa đơn điện tử đầy đủ",
+                  desc: "Duyệt bản nháp & tải PDF HĐĐT ngay trên trang quản lý đơn hàng.",
+                },
+                {
+                  icon: Crown,
+                  title: "Hạng Đại lý & Voucher Freeship",
+                  desc: "Tích lũy doanh số tự động lên hạng, nhận mã ưu đãi & Freeship riêng.",
+                },
+                {
+                  icon: ShieldCheck,
+                  title: "Bảo mật giá sỉ 100%",
+                  desc: "Khách lẻ không thể xem giá sỉ — giữ trọn biên lợi nhuận cho Pet Shop.",
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                      <Icon className="h-4 w-4 shrink-0 text-teal-700" />
+                      {item.title}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                      {item.desc}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: 30-second Lead Form */}
+        <div className="lg:col-span-6">
+          <WholesaleLeadForm />
+        </div>
+      </div>
+
+      {/* FAQ Section */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+        <h2 className="text-base font-bold text-slate-900">
+          Câu hỏi thường gặp khi nhập sỉ tại LyePet WholeSale
+        </h2>
+        <div className="mt-4 divide-y divide-slate-100">
+          {WHOLESALE_FAQS.map((faq, i) => (
+            <div key={i} className="py-3.5 first:pt-0 last:pb-0">
+              <h3 className="text-xs font-bold text-slate-900 sm:text-sm">
+                {faq.q}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                {faq.a}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

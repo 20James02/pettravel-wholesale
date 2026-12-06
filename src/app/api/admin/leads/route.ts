@@ -1,0 +1,182 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { requireAdminPermission } from "@/lib/auth";
+import {
+  generateTempPassword,
+  getClientMeta,
+  hashPassword,
+} from "@/lib/security";
+import { recordAuditLog } from "@/lib/audit";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const auth = await requireAdminPermission("customers:manage");
+    if (auth.response) return auth.response;
+
+    const leads = await prisma.wholesaleLead.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+
+    return NextResponse.json(
+      {
+        leads: leads.map((l) => ({
+          ...l,
+          createdAt: l.createdAt.toISOString(),
+          updatedAt: l.updatedAt.toISOString(),
+        })),
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (err) {
+    console.error("GET /api/admin/leads error:", err);
+    return NextResponse.json(
+      { error: "Không tải được danh sách khách đăng ký sỉ" },
+      { status: 500 }
+    );
+  }
+}
+
+const patchLeadSchema = z.object({
+  id: z.string().min(1),
+  action: z.enum(["MARK_CONTACTED", "ARCHIVE", "CONVERT_TO_CUSTOMER"]),
+});
+
+export async function PATCH(request: Request) {
+  try {
+    const auth = await requireAdminPermission("customers:manage");
+    if (auth.response) return auth.response;
+    const admin = auth.user;
+
+    const body = await request.json();
+    const parsed = patchLeadSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Yêu cầu không hợp lệ" },
+        { status: 400 }
+      );
+    }
+
+    const { id, action } = parsed.data;
+    const lead = await prisma.wholesaleLead.findUnique({ where: { id } });
+    if (!lead) {
+      return NextResponse.json(
+        { error: "Không tìm thấy yêu cầu đăng ký này" },
+        { status: 404 }
+      );
+    }
+
+    if (action === "MARK_CONTACTED" || action === "ARCHIVE") {
+      const nextStatus = action === "MARK_CONTACTED" ? "CONTACTED" : "ARCHIVED";
+      const updated = await prisma.wholesaleLead.update({
+        where: { id },
+        data: { status: nextStatus },
+      });
+      return NextResponse.json({ ok: true, lead: updated });
+    }
+
+    // CONVERT_TO_CUSTOMER: create account + auto-link any prior assignedPhone orders
+    const existingUser = await prisma.user.findUnique({
+      where: { phone: lead.phone },
+      select: { id: true, shopName: true, phone: true },
+    });
+    if (existingUser) {
+      const updatedLead = await prisma.wholesaleLead.update({
+        where: { id },
+        data: { status: "CONVERTED", convertedUserId: existingUser.id },
+      });
+      return NextResponse.json({
+        ok: true,
+        alreadyExists: true,
+        lead: updatedLead,
+        message: `SĐT ${lead.phone} đã có tài khoản (${existingUser.shopName}). Đã đánh dấu đã chuyển đổi.`,
+      });
+    }
+
+    const tempPassword = generateTempPassword();
+    const passwordHash = await hashPassword(tempPassword);
+
+    const { created, linkedOrdersCount, updatedLead } =
+      await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            phone: lead.phone,
+            zaloPhone: lead.phone,
+            passwordHash,
+            fullName: lead.contactName || lead.shopName,
+            shopName: lead.shopName,
+            address: lead.address || "Liên hệ Zalo cập nhật địa chỉ",
+            internalNote: [
+              lead.interestedCats ? `Quan tâm: ${lead.interestedCats}` : "",
+              lead.note,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            role: "CUSTOMER",
+            status: "ACTIVE",
+            isActive: true,
+            mustChangePassword: true,
+          },
+          select: {
+            id: true,
+            phone: true,
+            zaloPhone: true,
+            fullName: true,
+            shopName: true,
+            address: true,
+            status: true,
+            mustChangePassword: true,
+            createdAt: true,
+          },
+        });
+
+        const linked = await tx.order.updateMany({
+          where: { userId: null, assignedPhone: lead.phone },
+          data: { userId: user.id },
+        });
+
+        const nextLead = await tx.wholesaleLead.update({
+          where: { id },
+          data: { status: "CONVERTED", convertedUserId: user.id },
+        });
+
+        return {
+          created: user,
+          linkedOrdersCount: linked.count,
+          updatedLead: nextLead,
+        };
+      });
+
+    const { ipAddress, userAgent } = getClientMeta(request);
+    await recordAuditLog({
+      actorUserId: admin.id,
+      targetUserId: created.id,
+      action: "ADMIN_CREATED_ACCOUNT",
+      ipAddress,
+      userAgent,
+      metadata: {
+        fromLeadId: lead.id,
+        phone: lead.phone,
+        shopName: created.shopName,
+        linkedOrdersCount,
+      },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      customer: created,
+      tempPassword,
+      linkedOrdersCount,
+      lead: updatedLead,
+    });
+  } catch (err) {
+    console.error("PATCH /api/admin/leads error:", err);
+    return NextResponse.json(
+      { error: "Không thể xử lý yêu cầu đăng ký" },
+      { status: 500 }
+    );
+  }
+}

@@ -1,0 +1,137 @@
+import { after, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
+import { getClientMeta, isValidVnPhone, normalizePhone } from "@/lib/security";
+import { notifyNewLeadTelegram } from "@/lib/telegram";
+
+const leadSchema = z.object({
+  shopName: z.string().trim().min(2, "Vui lòng nhập tên Pet Shop / Cửa hàng").max(120),
+  contactName: z.string().trim().max(100).optional().default(""),
+  phone: z.string().trim().min(8, "Vui lòng nhập số điện thoại Zalo").max(25),
+  address: z.string().trim().max(240).optional().default(""),
+  shopType: z
+    .enum(["PET_SHOP", "GROOMING_SPA", "ONLINE_SHOP", "VET_CLINIC", "NEW_SHOP"])
+    .default("PET_SHOP"),
+  interestedCats: z.array(z.string().trim().max(60)).max(12).optional().default([]),
+  note: z.string().trim().max(500).optional().default(""),
+  utmSource: z.string().trim().max(60).optional().default(""),
+  utmCampaign: z.string().trim().max(80).optional().default(""),
+  // Honeypot anti-bot field (must stay empty)
+  website: z.string().max(100).optional().default(""),
+});
+
+export async function POST(request: Request) {
+  try {
+    const { ipAddress } = getClientMeta(request);
+    const rl = await checkRateLimitPersistent(
+      `lead:${ipAddress}`,
+      5,
+      15 * 60 * 1000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Bạn đã gửi nhiều yêu cầu liên tiếp. Vui lòng thử lại sau ít phút hoặc nhắn trực tiếp Zalo Admin.",
+        },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = leadSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.error.issues[0]?.message || "Thông tin đăng ký chưa hợp lệ",
+        },
+        { status: 400 }
+      );
+    }
+
+    const d = parsed.data;
+    // Honeypot triggered -> pretend success without polluting DB
+    if (d.website.trim().length > 0) {
+      return NextResponse.json({ ok: true, id: "ok" }, { status: 201 });
+    }
+
+    if (!isValidVnPhone(d.phone)) {
+      return NextResponse.json(
+        { error: "Số điện thoại Việt Nam không hợp lệ (VD: 09xxxxxxxx)" },
+        { status: 400 }
+      );
+    }
+
+    const normalizedPhone = normalizePhone(d.phone);
+    const catsStr = d.interestedCats.join(", ");
+
+    const created = await prisma.wholesaleLead.create({
+      data: {
+        shopName: d.shopName,
+        contactName: d.contactName,
+        phone: normalizedPhone,
+        address: d.address,
+        shopType: d.shopType,
+        interestedCats: catsStr,
+        note: d.note,
+        utmSource: d.utmSource.toLowerCase().slice(0, 60),
+        utmCampaign: d.utmCampaign.slice(0, 80),
+        status: "NEW",
+      },
+      select: { id: true, shopName: true, phone: true },
+    });
+
+    // Notify Admins & Sales staff in-app + Telegram non-blocking
+    after(async () => {
+      const staff = await prisma.user
+        .findMany({
+          where: { role: { in: ["ADMIN", "SALES_STAFF"] }, isActive: true },
+          select: { id: true },
+        })
+        .catch(() => []);
+
+      await Promise.all([
+        staff.length > 0
+          ? prisma.notification
+              .createMany({
+                data: staff.map((s) => ({
+                  userId: s.id,
+                  title: `Khách sỉ mới đăng ký: ${d.shopName}`,
+                  message: `SĐT/Zalo ${normalizedPhone}${catsStr ? ` · Quan tâm: ${catsStr}` : ""}`,
+                  type: "SYSTEM",
+                  linkUrl: "/admin/customers",
+                })),
+              })
+              .catch(() => {})
+          : Promise.resolve(),
+        notifyNewLeadTelegram({
+          shopName: d.shopName,
+          contactName: d.contactName,
+          phone: normalizedPhone,
+          shopType: d.shopType,
+          interestedCats: catsStr,
+          note: d.note,
+          utmSource: d.utmSource,
+        }),
+      ]);
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        lead: created,
+        message:
+          "Đã gửi đăng ký thành công! Sale LyePet WholeSale sẽ liên hệ Zalo cấp tài khoản & bảng giá sỉ trong ít phút.",
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("POST /api/leads error:", err);
+    return NextResponse.json(
+      { error: "Không thể gửi yêu cầu đăng ký. Vui lòng nhắn trực tiếp Zalo." },
+      { status: 500 }
+    );
+  }
+}

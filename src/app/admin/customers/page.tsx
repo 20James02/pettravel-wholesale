@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdminPagePermission } from "@/lib/auth";
 import { AdminCustomersClient } from "@/components/admin/AdminCustomersClient";
+import { AdminLeadsPanel } from "@/components/admin/AdminLeadsPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +30,11 @@ export default async function AdminCustomersPage() {
   );
 
   return (
-    <AdminCustomersClient
-      staffList={staffList}
-      initialCustomers={customers.map((c) => ({
+    <div className="space-y-5">
+      <AdminLeadsPanel />
+      <AdminCustomersClient
+        staffList={staffList}
+        initialCustomers={customers.map((c) => ({
         id: c.id,
         email: c.email || "",
         phone: c.phone,
@@ -55,6 +58,7 @@ export default async function AdminCustomersPage() {
         orderCount: c._count.orders,
         totalSpent: spendMap.get(c.id) || 0,
       }))}
-    />
+      />
+    </div>
   );
 }

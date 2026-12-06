@@ -60,6 +60,14 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             <p className="leading-relaxed text-slate-500">
               Chuyên cung cấp nguồn hàng sỉ tận kho cho Pet Shop, Spa Grooming và cửa hàng phụ kiện thú cưng toàn quốc. Hơn 315+ mẫu sẵn kho, nhập trộn màu trộn size linh hoạt, gửi chành xe nhanh và hỗ trợ xuất HĐĐT.
             </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Link
+                href="/chinh-sach-si"
+                className="inline-flex items-center rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
+              >
+                Chính sách sỉ &amp; Đăng ký đại lý →
+              </Link>
+            </div>
           </div>
           <div className="space-y-2 md:col-span-7">
             <div className="font-bold text-slate-800">

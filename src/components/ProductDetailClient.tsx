@@ -330,13 +330,19 @@ export function ProductDetailClient({
                   >
                     <Lock className="h-3.5 w-3.5" /> Đăng nhập xem giá sỉ
                   </Link>
+                  <Link
+                    href="/chinh-sach-si"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-4 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50"
+                  >
+                    Đăng ký mở TK sỉ (30s)
+                  </Link>
                   <a
                     href={zaloHref}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" /> Nhắn Zalo lấy báo giá sỉ
+                    <MessageCircle className="h-3.5 w-3.5" /> Nhắn Zalo
                   </a>
                 </div>
               </div>

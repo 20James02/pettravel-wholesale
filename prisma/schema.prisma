@@ -328,3 +328,23 @@ model OrderItem {
 
   @@index([orderId])
 }
+
+model WholesaleLead {
+  id              String   @id @default(cuid())
+  shopName        String
+  contactName     String   @default("")
+  phone           String
+  address         String   @default("")
+  shopType        String   @default("PET_SHOP") // PET_SHOP | GROOMING_SPA | ONLINE_SHOP | VET_CLINIC | NEW_SHOP
+  interestedCats  String   @default("")
+  note            String   @default("")
+  utmSource       String   @default("")
+  utmCampaign     String   @default("")
+  status          String   @default("NEW") // NEW | CONTACTED | CONVERTED | ARCHIVED
+  convertedUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([phone])
+}

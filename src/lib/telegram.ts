@@ -155,3 +155,43 @@ export async function notifyLowStockTelegram(
     // Never fail caller
   }
 }
+
+export async function notifyNewLeadTelegram(params: {
+  shopName: string;
+  contactName?: string;
+  phone: string;
+  shopType: string;
+  interestedCats?: string;
+  note?: string;
+  utmSource?: string;
+}) {
+  try {
+    const settings = await getWholesaleSettings();
+    if (!settings.telegramBotToken || !settings.telegramChatId) return;
+    const shopTypeLabels: Record<string, string> = {
+      PET_SHOP: "Pet Shop bán lẻ",
+      GROOMING_SPA: "Spa & Grooming",
+      ONLINE_SHOP: "Bán Online / TMĐT",
+      VET_CLINIC: "Phòng khám Thú y",
+      NEW_SHOP: "Chuẩn bị mở Pet Shop",
+    };
+    const msg =
+      `🔥 <b>KHÁCH SỈ MỚI ĐĂNG KÝ — LyePet WholeSale</b>\n` +
+      `• Cửa hàng: <b>${escapeTelegramHtml(params.shopName)}</b>` +
+      (params.contactName ? ` (${escapeTelegramHtml(params.contactName)})` : "") +
+      `\n• SĐT / Zalo: <code>${escapeTelegramHtml(params.phone)}</code> (https://zalo.me/${escapeTelegramHtml(params.phone.replace(/\D/g, ""))})\n` +
+      `• Mô hình: <b>${escapeTelegramHtml(shopTypeLabels[params.shopType] || params.shopType)}</b>` +
+      (params.interestedCats
+        ? `\n• Nhóm hàng quan tâm: ${escapeTelegramHtml(params.interestedCats)}`
+        : "") +
+      (params.note ? `\n• Ghi chú: ${escapeTelegramHtml(params.note)}` : "") +
+      (params.utmSource ? `\n• Nguồn: ${escapeTelegramHtml(params.utmSource)}` : "");
+
+    await sendTelegramAlert(msg, {
+      botToken: settings.telegramBotToken,
+      chatId: settings.telegramChatId,
+    });
+  } catch {
+    // Never fail caller
+  }
+}
