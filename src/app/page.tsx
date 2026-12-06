@@ -67,6 +67,12 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               >
                 Chính sách sỉ &amp; Đăng ký đại lý →
               </Link>
+              <Link
+                href="/kien-thuc"
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+              >
+                Cẩm nang mở Pet Shop
+              </Link>
             </div>
           </div>
           <div className="space-y-2 md:col-span-7">
