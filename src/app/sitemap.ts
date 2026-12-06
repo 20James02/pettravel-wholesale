@@ -1,13 +1,15 @@
 import type { MetadataRoute } from "next";
 import { prisma } from "@/lib/prisma";
 import { getSiteUrl } from "@/lib/seo";
-import { PETSHOP_GUIDES } from "@/lib/petshop-guides";
+import { getAllPublishedGuides } from "@/lib/blog";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl();
   const now = new Date();
+
+  const guides = await getAllPublishedGuides();
 
   const staticEntries: MetadataRoute.Sitemap = [
     {
@@ -28,7 +30,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 0.8,
     },
-    ...PETSHOP_GUIDES.map((g) => ({
+    ...guides.map((g) => ({
       url: `${siteUrl}/kien-thuc/${g.slug}`,
       lastModified: new Date(g.publishedAt),
       changeFrequency: "monthly" as const,

@@ -31,7 +31,10 @@ export type AuditAction =
   | "ADMIN_BULK_ORDER_STATUS"
   | "ADMIN_CREATED_VOUCHER"
   | "ADMIN_DELETED_VOUCHER"
-  | "ADMIN_UPDATED_CUSTOMER_CRM";
+  | "ADMIN_UPDATED_CUSTOMER_CRM"
+  | "ADMIN_CREATED_BLOG_POST"
+  | "ADMIN_UPDATED_BLOG_POST"
+  | "ADMIN_DELETED_BLOG_POST";
 
 export async function recordAuditLog(params: {
   actorUserId?: string | null;

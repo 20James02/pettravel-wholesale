@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ChevronRight, Clock, ArrowRight, Package } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
-import { getGuideBySlug, PETSHOP_GUIDES } from "@/lib/petshop-guides";
+import { getAllPublishedGuides, getPublishedGuideBySlug } from "@/lib/blog";
 import {
   buildBreadcrumbJsonLd,
   getSiteUrl,
@@ -20,7 +20,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const guide = getGuideBySlug(slug);
+  const guide = await getPublishedGuideBySlug(slug);
   if (!guide) {
     return { title: "Không tìm thấy bài viết | LyePet WholeSale" };
   }
@@ -55,7 +55,10 @@ export default async function GuideDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const guide = getGuideBySlug(slug);
+  const [guide, allGuides] = await Promise.all([
+    getPublishedGuideBySlug(slug),
+    getAllPublishedGuides(),
+  ]);
   if (!guide) notFound();
 
   const [user, relatedProducts] = await Promise.all([
@@ -119,7 +122,9 @@ export default async function GuideDetailPage({
         }
       : null;
 
-  const otherGuides = PETSHOP_GUIDES.filter((g) => g.slug !== guide.slug);
+  const otherGuides = allGuides
+    .filter((g) => g.slug !== guide.slug)
+    .slice(0, 4);
 
   return (
     <div className="space-y-6">

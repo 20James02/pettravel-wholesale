@@ -14,7 +14,9 @@ import {
   Palette,
   Minus,
   Plus,
+  Grid3X3,
 } from "lucide-react";
+import { ColorSizeMatrixPicker } from "@/components/ColorSizeMatrixPicker";
 import type { CatalogProductDTO } from "@/types/wholesale";
 import { useCartStore } from "@/store/cart-store";
 import {
@@ -45,6 +47,7 @@ export function QuickViewDrawer({
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const [selectedSizeFilter, setSelectedSizeFilter] = useState<string>("ALL");
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"step" | "matrix">("step");
 
   useEffect(() => {
     setActiveImageIdx(0);
@@ -52,6 +55,7 @@ export function QuickViewDrawer({
     setSelectedColor(null);
     setQuantities({});
     setSelectedSizeFilter("ALL");
+    setPickerMode("step");
     if (product?.id) {
       trackAnalyticsEvent({
         eventType: "VIEW_PRODUCT",
@@ -329,6 +333,52 @@ export function QuickViewDrawer({
           {/* Color x Size Matrix OR Separate Color & Size Picker */}
           {hasSeparateColorAndSize ? (
             <div className="space-y-4">
+              {uniqueColors.length >= 2 && uniqueSizes.length >= 2 && (
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode("step")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                      pickerMode === "step"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Palette className="h-3.5 w-3.5 text-teal-700" />
+                    Chọn từng mẫu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerMode("matrix")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                      pickerMode === "matrix"
+                        ? "bg-teal-700 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Grid3X3 className="h-3.5 w-3.5" />
+                    Bảng nhập nhanh dây size
+                  </button>
+                </div>
+              )}
+
+              {pickerMode === "matrix" &&
+              uniqueColors.length >= 2 &&
+              uniqueSizes.length >= 2 ? (
+                <ColorSizeMatrixPicker
+                  productId={product.id}
+                  productCode={product.code}
+                  productName={product.name}
+                  productImageUrl={product.imageUrl}
+                  variants={product.variants}
+                  isAuthenticated={isAuthenticated}
+                  onSelectColorImage={(imgUrl, color) => {
+                    setSelectedColor(color);
+                    setSelectedVariantImg(imgUrl);
+                  }}
+                />
+              ) : (
+                <>
               {/* Step 1: Color Selector */}
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
@@ -543,6 +593,8 @@ export function QuickViewDrawer({
                   </div>
                 )}
               </div>
+                </>
+              )}
             </div>
           ) : (
           <div>

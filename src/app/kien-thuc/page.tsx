@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BookOpen, ChevronRight, Clock, ArrowRight } from "lucide-react";
-import { PETSHOP_GUIDES } from "@/lib/petshop-guides";
+import { getAllPublishedGuides } from "@/lib/blog";
 import { buildBreadcrumbJsonLd, getSiteUrl, safeJsonLd } from "@/lib/seo";
+
+export const dynamic = "force-dynamic";
 
 const SITE_URL = getSiteUrl();
 
@@ -13,7 +15,8 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/kien-thuc` },
 };
 
-export default function KnowledgeHubPage() {
+export default async function KnowledgeHubPage() {
+  const guides = await getAllPublishedGuides();
   const breadcrumbLd = buildBreadcrumbJsonLd([
     { name: "Trang chủ", path: "/" },
     { name: "Cẩm nang Pet Shop & Nhập sỉ", path: "/kien-thuc" },
@@ -53,7 +56,7 @@ export default function KnowledgeHubPage() {
       </section>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {PETSHOP_GUIDES.map((g) => (
+        {guides.map((g) => (
           <Link
             key={g.slug}
             href={`/kien-thuc/${g.slug}`}

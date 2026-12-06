@@ -13,7 +13,9 @@ import {
   ShieldCheck,
   Ruler,
   Layers,
+  Grid3X3,
 } from "lucide-react";
+import { ColorSizeMatrixPicker } from "@/components/ColorSizeMatrixPicker";
 import { useCartStore } from "@/store/cart-store";
 import { useSettings } from "@/components/SettingsProvider";
 import {
@@ -90,6 +92,16 @@ export function ProductDetailClient({
   const [qty, setQty] = useState(defaultVar?.moq || 1);
   const [justAdded, setJustAdded] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"step" | "matrix">("step");
+
+  const distinctSizesCount = useMemo(
+    () =>
+      new Set(
+        product.variants.map((v) => v.size || v.variantName || "Tiêu chuẩn")
+      ).size,
+    [product.variants]
+  );
+  const supportsMatrix = colors.length >= 2 && distinctSizesCount >= 2;
 
   const sizesForColor = useMemo(() => {
     const matched = product.variants.filter(
@@ -350,7 +362,51 @@ export function ProductDetailClient({
           </div>
         )}
 
-        {/* 2-Step Color & Size Picker */}
+        {/* 2-Step Color & Size Picker OR Bulk Matrix */}
+        {supportsMatrix && (
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setPickerMode("step")}
+              className={`rounded-lg px-3 py-1.5 transition-colors ${
+                pickerMode === "step"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Chọn từng mẫu
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickerMode("matrix")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                pickerMode === "matrix"
+                  ? "bg-teal-700 text-white shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Grid3X3 className="h-3.5 w-3.5" />
+              Bảng nhập nhanh dây size
+            </button>
+          </div>
+        )}
+
+        {supportsMatrix && pickerMode === "matrix" ? (
+          <ColorSizeMatrixPicker
+            productId={product.id}
+            productCode={product.code}
+            productName={product.name}
+            productImageUrl={product.imageUrl}
+            variants={product.variants}
+            isAuthenticated={product.isAuthenticated}
+            onSelectColorImage={(imgUrl, color) => {
+              setSelectedColor(color);
+              if (!product.hideStampedPhoto && imgUrl) {
+                setActiveImage(imgUrl);
+              }
+            }}
+          />
+        ) : (
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-xs">
           {colors.length > 1 && (
             <div>
@@ -474,6 +530,7 @@ export function ProductDetailClient({
             </div>
           )}
         </div>
+        )}
 
         {/* Description & B2B Promises */}
         {product.description && (

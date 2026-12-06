@@ -11,6 +11,7 @@ import {
   Warehouse,
   Users,
   Megaphone,
+  BookOpen,
   Settings,
   ShieldCheck,
   Menu,
@@ -100,6 +101,12 @@ export function AdminSidebar({
       href: "/admin/marketing",
       label: "Voucher & Thông báo",
       icon: Megaphone,
+      permission: "marketing:manage",
+    },
+    {
+      href: "/admin/posts",
+      label: "Bài viết SEO",
+      icon: BookOpen,
       permission: "marketing:manage",
     },
     {

@@ -13,6 +13,7 @@ import { SettingsProvider } from "@/components/SettingsProvider";
 import { MotionProvider, MotionPageTransition } from "@/components/MotionProvider";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { MarketingPixels } from "@/components/MarketingPixels";
+import { CartSyncManager } from "@/components/CartSyncManager";
 import {
   DEFAULT_WHOLESALE_SETTINGS,
   getWholesaleSettings,
@@ -139,6 +140,10 @@ export default async function RootLayout({
                 allowBelowMinOrder={
                   !user || user.role !== "CUSTOMER" || Boolean(user.allowBelowMinOrder)
                 }
+              />
+              <CartSyncManager
+                isAuthenticated={canAccessWholesale(user)}
+                userId={user?.id}
               />
               <MobileBottomNav
                 user={user}
