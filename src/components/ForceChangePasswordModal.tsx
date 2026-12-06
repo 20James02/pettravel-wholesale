@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useCartStore } from "@/store/cart-store";
 import {
   KeyRound,
   Eye,
@@ -92,6 +93,7 @@ export function ForceChangePasswordModal({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    useCartStore.getState().clearCart();
     router.push("/login");
     router.refresh();
   };

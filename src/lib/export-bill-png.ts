@@ -159,7 +159,7 @@ export function getBillPaymentInfo(order: BillOrderData) {
       : order.paymentStatus === "DEPOSIT_PAID"
         ? `Đã nhận cọc (${formatVnd(paidAmount)})`
         : order.paymentStatus === "AWAITING_CONFIRMATION"
-          ? "Chờ xác nhận chuyển khoản"
+          ? "Chờ chốt giao dịch qua Zalo"
           : "Chưa thanh toán";
 
   const statusLabel =

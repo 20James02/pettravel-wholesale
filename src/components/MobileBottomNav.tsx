@@ -9,6 +9,8 @@ import {
   ClipboardList,
   User as UserIcon,
   ShieldCheck,
+  BadgeCheck,
+  BookOpen,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { isAdminPortalRole } from "@/lib/rbac";
@@ -90,29 +92,59 @@ export function MobileBottomNav({
             <span className="truncate max-w-[80px]">{dict.nav.catalog}</span>
           </Link>
 
-          <Link
-            href="/quick-order"
-            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
-              pathname === "/quick-order"
-                ? "text-teal-700"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Zap className="h-5 w-5" />
-            <span className="truncate max-w-[80px]">Đặt nhanh</span>
-          </Link>
+          {user ? (
+            <>
+              <Link
+                href="/quick-order"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                  pathname === "/quick-order"
+                    ? "text-teal-700"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Zap className="h-5 w-5" />
+                <span className="truncate max-w-[80px]">Đặt nhanh</span>
+              </Link>
 
-          <Link
-            href={user ? "/orders" : "/login?next=/orders"}
-            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
-              pathname.startsWith("/orders")
-                ? "text-teal-700"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <ClipboardList className="h-5 w-5" />
-            <span className="truncate max-w-[80px]">{dict.nav.orders}</span>
-          </Link>
+              <Link
+                href="/orders"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                  pathname.startsWith("/orders")
+                    ? "text-teal-700"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <ClipboardList className="h-5 w-5" />
+                <span className="truncate max-w-[80px]">{dict.nav.orders}</span>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/chinh-sach-si"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                  pathname.startsWith("/chinh-sach-si")
+                    ? "text-teal-700"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <BadgeCheck className="h-5 w-5" />
+                <span className="truncate max-w-[80px]">Chính sách sỉ</span>
+              </Link>
+
+              <Link
+                href="/kien-thuc"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                  pathname.startsWith("/kien-thuc")
+                    ? "text-teal-700"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <BookOpen className="h-5 w-5" />
+                <span className="truncate max-w-[80px]">Cẩm nang</span>
+              </Link>
+            </>
+          )}
 
           {isAdminPortalRole(user?.role) ? (
             <Link

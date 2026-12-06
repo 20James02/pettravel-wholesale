@@ -32,11 +32,13 @@ function parseImagesJson(raw: string | null | undefined, fallback: string): stri
   return fallback ? [fallback] : [];
 }
 
-export async function queryCatalog(
-  params: CatalogQueryParams,
-  isAuthenticated: boolean,
-  locale: Locale = DEFAULT_LOCALE
-): Promise<CatalogResponseDTO> {
+const CATALOG_CACHE_TTL_MS = 15_000;
+let rawCatalogCache: {
+  at: number;
+  data: Awaited<ReturnType<typeof fetchRawCatalog>>;
+} | null = null;
+
+async function fetchRawCatalog() {
   const [rawProducts, dbTags] = await Promise.all([
     prisma.product.findMany({
       where: { isActive: true },
@@ -45,7 +47,7 @@ export async function queryCatalog(
         brand: true,
         variants: {
           where: { isActive: true },
-          orderBy: isAuthenticated ? { wholesalePrice: "asc" } : { sku: "asc" },
+          orderBy: { sku: "asc" },
         },
       },
       orderBy: [{ category: { sortOrder: "asc" } }, { code: "asc" }],
@@ -55,6 +57,24 @@ export async function queryCatalog(
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
   ]);
+  return { rawProducts, dbTags };
+}
+
+export async function queryCatalog(
+  params: CatalogQueryParams,
+  isAuthenticated: boolean,
+  locale: Locale = DEFAULT_LOCALE
+): Promise<CatalogResponseDTO> {
+  const now = Date.now();
+  const cached =
+    rawCatalogCache && now - rawCatalogCache.at < CATALOG_CACHE_TTL_MS
+      ? rawCatalogCache.data
+      : null;
+
+  const { rawProducts, dbTags } = cached ?? (await fetchRawCatalog());
+  if (!cached) {
+    rawCatalogCache = { at: now, data: { rawProducts, dbTags } };
+  }
 
   const normalizedQuery = params.q ? normalizeVietnamese(params.q) : "";
   const queryTokens = normalizedQuery ? normalizedQuery.split(" ").filter(Boolean) : [];

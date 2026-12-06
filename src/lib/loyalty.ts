@@ -5,6 +5,8 @@ export interface LoyaltyTierMeta {
   key: LoyaltyTierKey;
   label: string;
   minSpent: number;
+  discountPercent: number;
+  perkSummary: string;
   badgeClass: string;
   barColor: string;
 }
@@ -14,6 +16,8 @@ export const LOYALTY_TIERS: LoyaltyTierMeta[] = [
     key: "STANDARD",
     label: "Thành viên",
     minSpent: 0,
+    discountPercent: 0,
+    perkSummary: "Giá sỉ tận kho từ đơn 2 triệu",
     badgeClass: "border-slate-200 bg-slate-100 text-slate-700",
     barColor: "#64748b",
   },
@@ -21,6 +25,8 @@ export const LOYALTY_TIERS: LoyaltyTierMeta[] = [
     key: "SILVER",
     label: "Hạng Bạc",
     minSpent: 10_000_000,
+    discountPercent: 1,
+    perkSummary: "Chiết khấu tự động 1% mọi đơn sỉ",
     badgeClass: "border-sky-200 bg-sky-50 text-sky-800",
     barColor: "#0284c7",
   },
@@ -28,6 +34,8 @@ export const LOYALTY_TIERS: LoyaltyTierMeta[] = [
     key: "GOLD",
     label: "Hạng Vàng",
     minSpent: 30_000_000,
+    discountPercent: 2,
+    perkSummary: "Chiết khấu tự động 2% mọi đơn sỉ",
     badgeClass: "border-amber-300 bg-amber-50 text-amber-800",
     barColor: "#d97706",
   },
@@ -35,6 +43,8 @@ export const LOYALTY_TIERS: LoyaltyTierMeta[] = [
     key: "DIAMOND",
     label: "Kim cương",
     minSpent: 80_000_000,
+    discountPercent: 3.5,
+    perkSummary: "Chiết khấu tự động 3.5% + ưu tiên giữ kho",
     badgeClass: "border-teal-300 bg-teal-50 text-teal-800",
     barColor: "#0f766e",
   },
@@ -42,6 +52,8 @@ export const LOYALTY_TIERS: LoyaltyTierMeta[] = [
     key: "VIP",
     label: "Đối tác VIP",
     minSpent: 200_000_000,
+    discountPercent: 5,
+    perkSummary: "Chiết khấu tự động 5% + ưu tiên hàng mới",
     badgeClass: "border-violet-300 bg-violet-100 text-violet-900",
     barColor: "#7c3aed",
   },

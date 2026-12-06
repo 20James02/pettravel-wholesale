@@ -84,7 +84,9 @@ export const useCartStore = create<CartState>()(
           return {
             items: state.items.map((i) => {
               if (i.variantId !== variantId) return i;
-              const clamped = Math.min(i.stockQty, Math.max(1, qty));
+              const normalized = normalizeOrderQuantity(qty, i.moq, i.packSize);
+              const clamped =
+                i.stockQty > 0 ? Math.min(i.stockQty, normalized) : Math.max(1, qty);
               return { ...i, quantity: clamped };
             }),
           };
@@ -150,6 +152,7 @@ export function computeCartSummary(items: CartItem[]) {
   let totalSavings = 0;
 
   for (const item of items) {
+    if (item.stockQty <= 0) continue;
     const effectivePrice = getEffectiveUnitPrice(
       item.basePrice,
       item.tierPrices,

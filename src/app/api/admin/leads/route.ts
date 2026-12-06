@@ -6,6 +6,7 @@ import {
   generateTempPassword,
   getClientMeta,
   hashPassword,
+  normalizePhone,
 } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
@@ -79,20 +80,28 @@ export async function PATCH(request: Request) {
     }
 
     // CONVERT_TO_CUSTOMER: create account + auto-link any prior assignedPhone orders
+    const normPhone = normalizePhone(lead.phone);
     const existingUser = await prisma.user.findUnique({
-      where: { phone: lead.phone },
+      where: { phone: normPhone },
       select: { id: true, shopName: true, phone: true },
     });
     if (existingUser) {
-      const updatedLead = await prisma.wholesaleLead.update({
-        where: { id },
-        data: { status: "CONVERTED", convertedUserId: existingUser.id },
-      });
+      const [linkedExisting, updatedLead] = await prisma.$transaction([
+        prisma.order.updateMany({
+          where: { userId: null, assignedPhone: normPhone },
+          data: { userId: existingUser.id },
+        }),
+        prisma.wholesaleLead.update({
+          where: { id },
+          data: { status: "CONVERTED", convertedUserId: existingUser.id },
+        }),
+      ]);
       return NextResponse.json({
         ok: true,
         alreadyExists: true,
+        linkedOrdersCount: linkedExisting.count,
         lead: updatedLead,
-        message: `SĐT ${lead.phone} đã có tài khoản (${existingUser.shopName}). Đã đánh dấu đã chuyển đổi.`,
+        message: `SĐT ${normPhone} đã có tài khoản (${existingUser.shopName}).${linkedExisting.count > 0 ? ` Đã tự động gắn ${linkedExisting.count} đơn hàng cũ.` : ""}`,
       });
     }
 
@@ -103,8 +112,8 @@ export async function PATCH(request: Request) {
       await prisma.$transaction(async (tx) => {
         const user = await tx.user.create({
           data: {
-            phone: lead.phone,
-            zaloPhone: lead.phone,
+            phone: normPhone,
+            zaloPhone: normPhone,
             passwordHash,
             fullName: lead.contactName || lead.shopName,
             shopName: lead.shopName,
@@ -134,7 +143,7 @@ export async function PATCH(request: Request) {
         });
 
         const linked = await tx.order.updateMany({
-          where: { userId: null, assignedPhone: lead.phone },
+          where: { userId: null, assignedPhone: normPhone },
           data: { userId: user.id },
         });
 

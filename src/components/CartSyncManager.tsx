@@ -4,6 +4,9 @@ import { useEffect, useRef } from "react";
 import { useCartStore } from "@/store/cart-store";
 import type { CartItem } from "@/types/wholesale";
 
+const CART_OWNER_KEY = "lyepet-cart-owner-v1";
+const CART_LOCAL_TS_KEY = "lyepet-cart-local-ts-v1";
+
 function serializeCompact(items: CartItem[]): string {
   return JSON.stringify(
     items.map((i) => ({
@@ -60,22 +63,49 @@ export function CartSyncManager({
       }
     };
 
-    // 1. Initial pull & merge from server
+    // 1. Initial pull & merge from server (scoped per userId + timestamp-aware)
     (async () => {
       try {
+        const prevOwner =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(CART_OWNER_KEY)
+            : null;
+        if (prevOwner && prevOwner !== userId) {
+          useCartStore.getState().clearCart();
+        }
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(CART_OWNER_KEY, userId);
+        }
+
         const res = await fetch("/api/account/cart", { cache: "no-store" });
         if (!res.ok || cancelled) return;
         const json = await res.json();
         const serverItems: CartItem[] = Array.isArray(json.items)
           ? json.items
           : [];
+        const serverUpdatedMs = json.updatedAt
+          ? new Date(json.updatedAt).getTime()
+          : 0;
+        const localUpdatedMs =
+          typeof window !== "undefined"
+            ? Number(window.localStorage.getItem(CART_LOCAL_TS_KEY) || "0")
+            : 0;
         const localItems = useCartStore.getState().items;
 
-        if (serverItems.length > 0 && localItems.length === 0) {
+        // If server was updated more recently (including an intentional clear on another device), trust server
+        if (serverUpdatedMs > 0 && serverUpdatedMs >= localUpdatedMs) {
+          lastPushedRef.current = serializeCompact(serverItems);
+          useCartStore.setState({ items: serverItems });
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(
+              CART_LOCAL_TS_KEY,
+              String(serverUpdatedMs)
+            );
+          }
+        } else if (serverItems.length > 0 && localItems.length === 0) {
           lastPushedRef.current = serializeCompact(serverItems);
           useCartStore.setState({ items: serverItems });
         } else if (serverItems.length > 0 && localItems.length > 0) {
-          // Merge by variantId (prefer local qty if same SKU, keep server items missing locally)
           const mergedMap = new Map<string, CartItem>();
           for (const si of serverItems) mergedMap.set(si.variantId, si);
           for (const li of localItems) mergedMap.set(li.variantId, li);
@@ -95,6 +125,9 @@ export function CartSyncManager({
     // 2. Subscribe to Zustand cart updates (debounced 900ms)
     const unsub = useCartStore.subscribe((state) => {
       if (!hydratedRef.current || cancelled) return;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(CART_LOCAL_TS_KEY, String(Date.now()));
+      }
       if (pushTimer) clearTimeout(pushTimer);
       pushTimer = setTimeout(() => {
         pushToServer(state.items);

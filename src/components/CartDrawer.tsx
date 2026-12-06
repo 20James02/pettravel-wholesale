@@ -177,6 +177,20 @@ export function CartDrawer({
                 style={{ width: `${progressPct}%` }}
               />
             </div>
+            {summary.remainingForFreeship > 0 && (
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">
+                  Ghép thêm mã chạy để tối ưu chi phí vận chuyển:
+                </span>
+                <Link
+                  href="/?sort=popular"
+                  onClick={closeCart}
+                  className="shrink-0 rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-700 hover:bg-teal-50"
+                >
+                  Xem mã bán chạy →
+                </Link>
+              </div>
+            )}
           </div>
         )}
 

@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="PTPET-BaoCaoDonHang-${days}ngay.csv"`,
+      "Content-Disposition": `attachment; filename="lyepet-bao-cao-don-hang-${days}ngay.csv"`,
       "Cache-Control": "private, no-store",
     },
   });

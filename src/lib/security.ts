@@ -18,10 +18,12 @@ export const DUMMY_PASSWORD_HASH =
 export function normalizePhone(raw: string): string {
   const digits = raw.replace(/[^\d+]/g, "").trim();
   if (digits.startsWith("+84")) {
-    return "0" + digits.slice(3).replace(/\D/g, "");
+    const rest = digits.slice(3).replace(/\D/g, "").replace(/^0+/, "");
+    return "0" + rest;
   }
-  if (digits.startsWith("84") && digits.length >= 10 && digits.length <= 12) {
-    return "0" + digits.slice(2).replace(/\D/g, "");
+  if (digits.startsWith("84") && digits.length >= 10 && digits.length <= 13) {
+    const rest = digits.slice(2).replace(/\D/g, "").replace(/^0+/, "");
+    return "0" + rest;
   }
   return digits.replace(/\D/g, "");
 }

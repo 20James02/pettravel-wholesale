@@ -16,22 +16,30 @@ declare global {
 }
 
 export function firePixelEvent(
-  eventName: "Lead" | "ViewContent" | "AddToCart",
-  params?: Record<string, string | number>
+  eventName: "Lead" | "ViewContent" | "AddToCart" | "Purchase",
+  params?: Record<string, string | number | string[] | undefined>
 ) {
   if (typeof window === "undefined") return;
   try {
+    const cleanParams: Record<string, unknown> = {};
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined) cleanParams[k] = v;
+      }
+    }
     if (window.gtag) {
       const gaEvent =
         eventName === "Lead"
           ? "generate_lead"
           : eventName === "AddToCart"
             ? "add_to_cart"
-            : "view_item";
-      window.gtag("event", gaEvent, params || {});
+            : eventName === "Purchase"
+              ? "purchase"
+              : "view_item";
+      window.gtag("event", gaEvent, cleanParams);
     }
     if (window.fbq) {
-      window.fbq("track", eventName, params || {});
+      window.fbq("track", eventName, cleanParams);
     }
     if (window.ttq?.track) {
       const ttEvent =
@@ -39,8 +47,10 @@ export function firePixelEvent(
           ? "SubmitForm"
           : eventName === "AddToCart"
             ? "AddToCart"
-            : "ViewContent";
-      window.ttq.track(ttEvent, params || {});
+            : eventName === "Purchase"
+              ? "CompletePayment"
+              : "ViewContent";
+      window.ttq.track(ttEvent, cleanParams);
     }
   } catch {
     // Non-blocking

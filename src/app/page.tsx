@@ -1,11 +1,19 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { queryCatalog } from "@/lib/catalog";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { CatalogBrowser } from "@/components/CatalogBrowser";
+import { getSiteUrl } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: `${getSiteUrl()}/`,
+  },
+};
 
 interface HomePageProps {
   searchParams: Promise<{

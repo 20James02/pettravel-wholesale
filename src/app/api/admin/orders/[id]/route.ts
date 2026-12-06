@@ -221,9 +221,48 @@ export async function PATCH(
       const discountAmount = parsed.data.discountAmount ?? existing.discountAmount;
 
       if (parsed.data.items && !shouldRestoreAllStock) {
-        // Compute stock delta per variantId
+        const txOrder = await tx.order.findUnique({
+          where: { id },
+          include: { items: true },
+        });
+        if (!txOrder || txOrder.status === "CANCELLED") {
+          throw new Error(
+            "CONCURRENT_CANCELLED:Đơn hàng vừa bị hủy bởi thao tác khác, không thể chỉnh sửa sản phẩm."
+          );
+        }
+
+        // Preserve snapshotted unitCost from existing items & load costPrice for any new variants
+        const oldCostByVariantId = new Map<string, number>();
+        const oldCostBySku = new Map<string, number>();
+        for (const oi of txOrder.items) {
+          if (oi.variantId && oi.unitCost > 0) {
+            oldCostByVariantId.set(oi.variantId, oi.unitCost);
+          }
+          if (oi.sku && oi.unitCost > 0) {
+            oldCostBySku.set(oi.sku, oi.unitCost);
+          }
+        }
+        const incomingVariantIds = Array.from(
+          new Set(
+            parsed.data.items
+              .map((i) => i.variantId)
+              .filter((vid): vid is string => Boolean(vid))
+          )
+        );
+        const variantCostMap = new Map<string, number>();
+        if (incomingVariantIds.length > 0) {
+          const vs = await tx.productVariant.findMany({
+            where: { id: { in: incomingVariantIds } },
+            select: { id: true, costPrice: true },
+          });
+          for (const v of vs) {
+            variantCostMap.set(v.id, v.costPrice ?? 0);
+          }
+        }
+
+        // Compute stock delta per variantId using fresh txOrder.items
         const oldQtyMap = new Map<string, number>();
-        for (const oldItem of existing.items) {
+        for (const oldItem of txOrder.items) {
           if (oldItem.variantId) {
             oldQtyMap.set(
               oldItem.variantId,
@@ -296,19 +335,27 @@ export async function PATCH(
         }
 
         await tx.orderItem.deleteMany({ where: { orderId: id } });
-        const createdItems = parsed.data.items.map((item) => ({
-          orderId: id,
-          variantId: item.variantId || null,
-          sku: item.sku,
-          productName: item.productName,
-          variantName: item.variantName,
-          imageUrl: item.imageUrl || "",
-          packUnit: item.packUnit,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          lineTotal: item.quantity * item.unitPrice,
-          note: item.note || "",
-        }));
+        const createdItems = parsed.data.items.map((item) => {
+          const preservedCost =
+            (item.variantId ? oldCostByVariantId.get(item.variantId) : undefined) ??
+            oldCostBySku.get(item.sku) ??
+            (item.variantId ? variantCostMap.get(item.variantId) : undefined) ??
+            0;
+          return {
+            orderId: id,
+            variantId: item.variantId || null,
+            sku: item.sku,
+            productName: item.productName,
+            variantName: item.variantName,
+            imageUrl: item.imageUrl || "",
+            packUnit: item.packUnit,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            unitCost: preservedCost,
+            lineTotal: item.quantity * item.unitPrice,
+            note: item.note || "",
+          };
+        });
         await tx.orderItem.createMany({ data: createdItems });
         subtotal = createdItems.reduce((sum, i) => sum + i.lineTotal, 0);
       }
@@ -329,6 +376,18 @@ export async function PATCH(
         parsed.data.shippingConfirmedByAdmin === true ||
         parsed.data.status === "CONFIRMED" ||
         hasCommercialEdit;
+
+      if (!shouldRestoreAllStock) {
+        const guard = await tx.order.findUnique({
+          where: { id },
+          select: { status: true },
+        });
+        if (!guard || guard.status === "CANCELLED") {
+          throw new Error(
+            "CONCURRENT_CANCELLED:Đơn hàng đã bị hủy trước đó, không thể cập nhật."
+          );
+        }
+      }
 
       return tx.order.update({
         where: { id },

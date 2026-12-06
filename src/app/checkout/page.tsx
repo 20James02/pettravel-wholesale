@@ -29,6 +29,7 @@ import {
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
 import { getAttributionParams } from "@/lib/analytics-client";
+import { firePixelEvent } from "@/components/MarketingPixels";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 
 interface VoucherDTO {
@@ -200,6 +201,11 @@ function CheckoutContent() {
         return;
       }
 
+      firePixelEvent("Purchase", {
+        value: data.order?.totalAmount ?? totalAmount,
+        currency: "VND",
+        content_ids: items.map((i) => i.sku),
+      });
       clearCart();
       router.push(`/orders/${data.order.id}?created=1`);
       router.refresh();
@@ -485,7 +491,7 @@ function CheckoutContent() {
                 type="text"
                 value={voucherCode}
                 onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
-                placeholder="Nhập mã (vd: CHAO50K, PTPET100K)..."
+                placeholder="Nhập mã (vd: CHAO50K, LYEPET100K)..."
                 className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold uppercase text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
               />
               {vouchers.length > 0 && (
@@ -570,8 +576,8 @@ function CheckoutContent() {
             )}
 
             <p className="rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-[11px] leading-relaxed text-teal-900">
-              {settings.zaloName} (Zalo <strong>{settings.zaloPhone}</strong>) sẽ
-              liên hệ trực tiếp qua Zalo của bạn để chốt đơn &amp; thông báo chi tiết.
+              Mọi giao dịch chốt đơn &amp; thanh toán được xử lý trực tiếp qua Zalo{" "}
+              <strong>{settings.zaloName} ({settings.zaloPhone})</strong> — không cần chuyển khoản QR trên web.
             </p>
 
             {error && (

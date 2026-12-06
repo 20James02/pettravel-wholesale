@@ -11,8 +11,12 @@ import {
 export async function POST(request: Request) {
   try {
     const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     if (
-      !user ||
+      user.status !== "ACTIVE" ||
+      user.mustChangePassword ||
       (!hasPermission(user.role, "products:manage") &&
         !hasPermission(user.role, "settings:manage"))
     ) {

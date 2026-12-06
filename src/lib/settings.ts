@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import {
   DEFAULT_WHOLESALE_SETTINGS,
@@ -7,22 +8,39 @@ import {
 export { DEFAULT_WHOLESALE_SETTINGS, type WholesaleSettings };
 
 const SETTINGS_KEY = "wholesale_config";
+const SETTINGS_TTL_MS = 60_000;
 
-export async function getWholesaleSettings(): Promise<WholesaleSettings> {
-  try {
-    const row = await prisma.systemSetting.findUnique({
-      where: { key: SETTINGS_KEY },
-    });
-    if (!row) return DEFAULT_WHOLESALE_SETTINGS;
-    const parsed = JSON.parse(row.valueJson) as Partial<WholesaleSettings>;
-    return {
-      ...DEFAULT_WHOLESALE_SETTINGS,
-      ...parsed,
-    };
-  } catch {
-    return DEFAULT_WHOLESALE_SETTINGS;
+let cachedSettings: WholesaleSettings | null = null;
+let cachedSettingsAt = 0;
+
+export const getWholesaleSettings = cache(
+  async (): Promise<WholesaleSettings> => {
+    const now = Date.now();
+    if (cachedSettings && now - cachedSettingsAt < SETTINGS_TTL_MS) {
+      return cachedSettings;
+    }
+    try {
+      const row = await prisma.systemSetting.findUnique({
+        where: { key: SETTINGS_KEY },
+      });
+      if (!row) {
+        cachedSettings = DEFAULT_WHOLESALE_SETTINGS;
+        cachedSettingsAt = now;
+        return DEFAULT_WHOLESALE_SETTINGS;
+      }
+      const parsed = JSON.parse(row.valueJson) as Partial<WholesaleSettings>;
+      const merged: WholesaleSettings = {
+        ...DEFAULT_WHOLESALE_SETTINGS,
+        ...parsed,
+      };
+      cachedSettings = merged;
+      cachedSettingsAt = now;
+      return merged;
+    } catch {
+      return cachedSettings || DEFAULT_WHOLESALE_SETTINGS;
+    }
   }
-}
+);
 
 export async function saveWholesaleSettings(
   partial: Partial<WholesaleSettings>
@@ -37,5 +55,7 @@ export async function saveWholesaleSettings(
     update: { valueJson: JSON.stringify(next) },
     create: { key: SETTINGS_KEY, valueJson: JSON.stringify(next) },
   });
+  cachedSettings = next;
+  cachedSettingsAt = Date.now();
   return next;
 }

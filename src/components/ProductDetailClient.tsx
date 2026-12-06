@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Lock,
@@ -25,6 +25,7 @@ import {
   type TierPrice,
 } from "@/lib/text";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { firePixelEvent } from "@/components/MarketingPixels";
 
 export interface ProductDetailVariant {
   id: string;
@@ -94,6 +95,14 @@ export function ProductDetailClient({
   const [copiedShare, setCopiedShare] = useState(false);
   const [pickerMode, setPickerMode] = useState<"step" | "matrix">("step");
 
+  useEffect(() => {
+    firePixelEvent("ViewContent", {
+      content_name: product.name,
+      content_ids: [product.code],
+      content_category: product.categoryName,
+    });
+  }, [product.code, product.name, product.categoryName]);
+
   const distinctSizesCount = useMemo(
     () =>
       new Set(
@@ -161,6 +170,12 @@ export function ProductDetailClient({
       productCode: product.code,
       sku: activeVariant.sku,
       value: safeQty,
+    });
+    firePixelEvent("AddToCart", {
+      content_name: product.name,
+      content_ids: [activeVariant.sku],
+      value: effectivePrice ? effectivePrice * safeQty : undefined,
+      currency: "VND",
     });
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1500);

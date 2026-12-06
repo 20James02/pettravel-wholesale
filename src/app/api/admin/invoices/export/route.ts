@@ -51,7 +51,7 @@ export async function GET() {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="PTPET-BangKeHoaDonDienTu.csv"`,
+      "Content-Disposition": `attachment; filename="lyepet-bang-ke-hoa-don-dien-tu.csv"`,
       "Cache-Control": "private, no-store",
     },
   });

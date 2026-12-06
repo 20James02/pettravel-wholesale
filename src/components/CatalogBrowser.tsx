@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   LayoutGrid,
@@ -34,6 +34,7 @@ import {
   normalizeOrderQuantity,
 } from "@/lib/text";
 import { QuickViewDrawer } from "@/components/QuickViewDrawer";
+import { QuickLeadModal } from "@/components/QuickLeadModal";
 import { useI18n } from "@/components/I18nProvider";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
@@ -58,6 +59,7 @@ function getProductOptions(product: CatalogProductDTO) {
 
 export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { dict, tCategory } = useI18n();
   const { items: cartItems, addItem, addManyItems, updateQuantity, openCart } =
@@ -75,6 +77,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [quickViewProduct, setQuickViewProduct] =
     useState<CatalogProductDTO | null>(null);
+  const [quickLeadOpen, setQuickLeadOpen] = useState(false);
   const [flippingCardId, setFlippingCardId] = useState<string | null>(null);
   const [inlineQty, setInlineQty] = useState<Record<string, number>>({});
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
@@ -171,13 +174,23 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
       next.set(key, value);
     }
     setVisibleCount(PAGE_SIZE);
+    const isCategoryRoute = pathname.startsWith("/danh-muc/");
+    const targetPath = isCategoryRoute && key !== "category" ? pathname : "/";
+    if (isCategoryRoute && key === "category") {
+      next.delete("category");
+      if (value) {
+        const qs = next.toString();
+        router.push(qs ? `/danh-muc/${encodeURIComponent(value)}?${qs}` : `/danh-muc/${encodeURIComponent(value)}`);
+        return;
+      }
+    }
     const qs = next.toString();
-    router.push(qs ? `/?${qs}` : "/");
+    router.push(qs ? `${targetPath}?${qs}` : targetPath);
   };
 
   const clearAllFilters = () => {
     setVisibleCount(PAGE_SIZE);
-    router.push("/");
+    router.push(pathname.startsWith("/danh-muc/") ? pathname : "/");
   };
 
   const getActiveVariant = (product: CatalogProductDTO): CatalogVariantDTO => {
@@ -254,7 +267,13 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
       }
     });
 
-    const interval = setInterval(syncLiveStock, 15_000);
+    if (!initialData.isAuthenticated) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const interval = setInterval(syncLiveStock, 30_000);
     const onFocusOrVisible = () => {
       if (document.visibilityState === "visible") {
         syncLiveStock();
@@ -434,12 +453,21 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
               )}
             </div>
           </div>
-          <Link
-            href="/login"
-            className="inline-flex min-h-[40px] items-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
-          >
-            {dict.catalog.loginToSeePrice}
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setQuickLeadOpen(true)}
+              className="inline-flex min-h-[40px] items-center rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-800"
+            >
+              Đăng ký mở TK sỉ (30s)
+            </button>
+            <Link
+              href="/login"
+              className="inline-flex min-h-[40px] items-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              {dict.catalog.loginToSeePrice}
+            </Link>
+          </div>
         </div>
       )}
 
@@ -814,12 +842,17 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                   const isFlipping = flippingCardId === product.id;
 
                   return (
-                    <button
+                    <Link
                       key={product.id}
-                      type="button"
-                      onClick={() => handleOpenMobileCard(product)}
+                      href={`/san-pham/${product.slug}`}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                          e.preventDefault();
+                          handleOpenMobileCard(product);
+                        }
+                      }}
                       aria-label={`Xem chi tiết ${product.code} - ${product.name}`}
-                      className={`liquid-glass-card group relative aspect-square w-full overflow-hidden p-0 text-left focus:outline-none ${
+                      className={`liquid-glass-card group relative block aspect-square w-full overflow-hidden p-0 text-left focus:outline-none ${
                         isFlipping ? "animate-card-tap-flip" : ""
                       }`}
                     >
@@ -842,7 +875,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                       <span className="liquid-glass-pill absolute right-2 top-2 z-10 rounded-full border border-white/45 bg-slate-900/75 px-2 py-0.5 font-mono text-[10px] font-extrabold leading-tight text-white">
                         {product.code}
                       </span>
-                    </button>
+                    </Link>
                   );
                 })}
               </div>
@@ -888,9 +921,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                             >
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
-                                  <button
-                                    type="button"
-                                    onClick={() => setQuickViewProduct(product)}
+                                  <Link
+                                    href={`/san-pham/${product.slug}`}
+                                    onClick={(e) => {
+                                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                                        e.preventDefault();
+                                        setQuickViewProduct(product);
+                                      }
+                                    }}
                                     className="relative shrink-0"
                                     aria-label={`Xem ảnh ${product.name}`}
                                   >
@@ -901,7 +939,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       decoding="async"
                                       className="h-12 w-12 rounded-lg border border-slate-200 bg-slate-50 object-cover transition-transform hover:scale-105"
                                     />
-                                  </button>
+                                  </Link>
                                   <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800">
@@ -916,15 +954,18 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                         </span>
                                       )}
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setQuickViewProduct(product)
-                                      }
+                                    <Link
+                                      href={`/san-pham/${product.slug}`}
+                                      onClick={(e) => {
+                                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                                          e.preventDefault();
+                                          setQuickViewProduct(product);
+                                        }
+                                      }}
                                       className="mt-0.5 block max-w-xs truncate text-left text-xs font-bold text-slate-900 hover:text-teal-700"
                                     >
                                       {product.name}
-                                    </button>
+                                    </Link>
                                     {cleanDimensionText(activeVar.dimensions) && (
                                       <div className="mt-0.5 text-[10px] text-slate-500">
                                         KT: {cleanDimensionText(activeVar.dimensions)} · Tổng kho:{" "}
@@ -1166,10 +1207,15 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                         key={product.id}
                         className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs transition-all hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"
                       >
-                        <button
-                          type="button"
-                          onClick={() => setQuickViewProduct(product)}
-                          className="relative aspect-square w-full overflow-hidden border-b border-slate-100 bg-slate-50"
+                        <Link
+                          href={`/san-pham/${product.slug}`}
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                              e.preventDefault();
+                              setQuickViewProduct(product);
+                            }
+                          }}
+                          className="relative block aspect-square w-full overflow-hidden border-b border-slate-100 bg-slate-50"
                         >
                           <img
                             src={activeVar.imageUrl || product.imageUrl}
@@ -1199,19 +1245,24 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                               ? "Hết"
                               : `Kho ${activeVar.stockQty}`}
                           </span>
-                        </button>
+                        </Link>
 
                         <div className="flex flex-1 flex-col p-2.5">
                           <div className="truncate text-[10px] font-semibold text-teal-700">
                             {product.category.name}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setQuickViewProduct(product)}
+                          <Link
+                            href={`/san-pham/${product.slug}`}
+                            onClick={(e) => {
+                              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                                e.preventDefault();
+                                setQuickViewProduct(product);
+                              }
+                            }}
                             className="mt-0.5 line-clamp-2 text-left text-xs font-bold leading-snug text-slate-900 hover:text-teal-700"
                           >
                             {product.name}
-                          </button>
+                          </Link>
 
                           {sizes.length > 1 && (
                             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1499,6 +1550,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
         product={activeQuickViewProduct}
         isAuthenticated={initialData.isAuthenticated}
         onClose={() => setQuickViewProduct(null)}
+      />
+      <QuickLeadModal
+        open={quickLeadOpen}
+        onClose={() => setQuickLeadOpen(false)}
       />
     </div>
   );

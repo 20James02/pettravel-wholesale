@@ -331,8 +331,9 @@ export default function OrderDetailPage({
     accountNo: settings.bankAccountNumber,
     accountName: settings.bankAccountName,
   });
-  // Payment & deposit details are temporarily closed on web and handled directly via Zalo
+  // Tạm tắt chức năng chuyển khoản VietQR — mọi giao dịch xử lý trực tiếp qua Zalo
   const showPaymentBox = false;
+  const zaloDirectUrl = `https://zalo.me/${(settings.zaloPhone || "").replace(/\D/g, "")}`;
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -454,10 +455,10 @@ export default function OrderDetailPage({
             : order.status === "PENDING"
             ? {
                 tone: "border-teal-200 bg-teal-50/80 text-teal-950",
-                badge: "Bước tiếp theo",
+                badge: "Giao dịch qua Zalo",
                 badgeClass: "bg-teal-700 text-white",
-                title: "Chờ Admin liên hệ qua Zalo để chốt màu & phí vận chuyển",
-                desc: "Bạn có thể chủ động bấm nút bên cạnh để copy mã đơn và nhắn trực tiếp Zalo Admin cho nhanh.",
+                title: "Mọi giao dịch chốt đơn & thanh toán được xử lý trực tiếp qua Zalo",
+                desc: `Admin ${settings.zaloName} (Zalo ${settings.zaloPhone}) sẽ liên hệ trực tiếp để xác nhận tồn kho, báo phí vận chuyển và hướng dẫn thanh toán. Bạn có thể bấm nút bên cạnh để nhắn ngay cho nhanh.`,
               }
             : order.status === "CONFIRMED" || order.status === "PACKING"
             ? {
@@ -589,6 +590,46 @@ export default function OrderDetailPage({
           })}
         </div>
       </div>
+
+      {/* Direct Zalo Payment & Confirmation Card (VietQR temporarily disabled) */}
+      {order.status !== "CANCELLED" && order.status !== "COMPLETED" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 print:hidden">
+          <div className="space-y-0.5">
+            <div className="font-bold text-blue-900">
+              Thanh toán &amp; xác nhận giao dịch trực tiếp qua Zalo ({settings.zaloPhone})
+            </div>
+            <p className="text-[11px] text-blue-800/90">
+              Hệ thống tạm tắt chuyển khoản VietQR trên web. Mọi giao dịch chốt đơn, cọc/thanh toán và phí chành xe được xử lý trực tiếp qua Zalo <b>{settings.zaloName}</b>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => copyText("orderCode", order.orderCode)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-bold text-blue-900 hover:bg-blue-50"
+            >
+              {copiedKey === "orderCode" ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" /> Đã copy {order.orderCode}
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" /> Copy mã đơn
+                </>
+              )}
+            </button>
+            <a
+              href={zaloDirectUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Nhắn Zalo chốt đơn ngay
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* Payment QR & Transfer Confirmation Box */}
       {showPaymentBox && (
@@ -789,7 +830,7 @@ export default function OrderDetailPage({
                   {order.shippingFee > 0
                     ? formatVnd(order.shippingFee)
                     : order.subtotal >= settings.freeshipThreshold
-                      ? "Miễn phí (Đơn ≥ 5tr)"
+                      ? `Miễn phí (Đơn ≥ ${formatVnd(settings.freeshipThreshold)})`
                       : order.shippingConfirmedByAdmin
                         ? "Miễn phí (Admin chốt)"
                         : "Báo theo thực tế qua Zalo"}

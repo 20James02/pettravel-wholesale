@@ -10,6 +10,7 @@ import {
   getResolvedUserTier,
   isVoucherEligibleForUser,
 } from "@/lib/voucher-eligibility";
+import { LOYALTY_TIER_MAP } from "@/lib/loyalty";
 import {
   formatVnd,
   getEffectiveUnitPrice,
@@ -223,8 +224,16 @@ export async function POST(request: Request) {
       );
     }
 
+    // Resolve dealer loyalty tier for automatic tier discount & voucher eligibility
+    const userTierKey = await getResolvedUserTier(user.id);
+    const tierMeta = LOYALTY_TIER_MAP[userTierKey];
+    const tierDiscount =
+      tierMeta && tierMeta.discountPercent > 0
+        ? Math.round((subtotal * tierMeta.discountPercent) / 100)
+        : 0;
+
     // Evaluate optional voucher server-side (with total & per-user usage limits)
-    let discountAmount = 0;
+    let voucherDiscount = 0;
     let appliedVoucherId = "";
     let appliedVoucherCode = "";
     let appliedVoucherUsageLimit: number | null = null;
@@ -249,7 +258,6 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      const userTierKey = await getResolvedUserTier(user.id);
       if (!isVoucherEligibleForUser(voucher, user.id, userTierKey)) {
         return NextResponse.json(
           { error: `Mã voucher ${voucher.code} không áp dụng cho tài khoản của bạn` },
@@ -286,17 +294,19 @@ export async function POST(request: Request) {
       appliedVoucherPerUserLimit = voucher.perUserLimit;
       if (voucher.discountType === "FREESHIP") {
         isFreeshipVoucher = true;
-        discountAmount = 0;
+        voucherDiscount = 0;
       } else if (voucher.discountType === "PERCENT") {
         const safePct = Math.min(100, Math.max(0, voucher.discountValue));
         const pctDiscount = Math.round((subtotal * safePct) / 100);
-        discountAmount = voucher.maxDiscount
+        voucherDiscount = voucher.maxDiscount
           ? Math.min(pctDiscount, voucher.maxDiscount)
           : pctDiscount;
       } else {
-        discountAmount = Math.min(subtotal, Math.max(0, voucher.discountValue));
+        voucherDiscount = Math.min(subtotal, Math.max(0, voucher.discountValue));
       }
     }
+
+    const discountAmount = Math.min(subtotal, voucherDiscount + tierDiscount);
 
     // Phí vận chuyển & thanh toán sẽ được Admin thông báo trực tiếp qua Zalo
     const shippingFee = 0;
@@ -309,17 +319,29 @@ export async function POST(request: Request) {
     const now = new Date();
     const orderCode = generateOrderCode(now);
 
+    const discountNotes: string[] = [];
+    if (tierDiscount > 0 && tierMeta) {
+      discountNotes.push(
+        `Chiết khấu tự động ${tierMeta.label} (-${tierMeta.discountPercent}% = -${formatVnd(tierDiscount)})`
+      );
+    }
+    if (isFreeshipVoucher) {
+      discountNotes.push(`Mã Miễn phí vận chuyển (${appliedVoucherCode})`);
+    } else if (voucherDiscount > 0) {
+      discountNotes.push(
+        `Mã giảm giá ${appliedVoucherCode} (-${formatVnd(voucherDiscount)})`
+      );
+    }
+
     const initialTimeline: TimelineEvent[] = [
       {
         status: "PENDING",
         label: isFirstOrder
-          ? `Đại lý gửi đơn lần đầu (Cọc trước ${formatVnd(settings.firstOrderDepositAmount)})`
+          ? "Đại lý gửi đơn đặt hàng sỉ lần đầu"
           : "Đại lý đã gửi đơn đặt hàng sỉ",
         at: now.toISOString(),
         actor: user.shopName || user.fullName,
-        note: isFreeshipVoucher
-          ? `Áp dụng mã Miễn phí vận chuyển (${appliedVoucherCode}). Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`
-          : `Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & màu sắc`,
+        note: `${discountNotes.length > 0 ? `${discountNotes.join(" · ")}. ` : ""}Admin LyePet WholeSale sẽ liên hệ Zalo ${zaloPhone} để chốt đơn & xử lý thanh toán trực tiếp`,
       },
     ];
 
@@ -340,25 +362,36 @@ export async function POST(request: Request) {
             );
           }
         }
+        const nowTx = new Date();
         if (appliedVoucherUsageLimit !== null) {
           const claimed = await tx.voucher.updateMany({
             where: {
               id: appliedVoucherId,
               isActive: true,
               usedCount: { lt: appliedVoucherUsageLimit },
+              expiresAt: { gt: nowTx },
             },
             data: { usedCount: { increment: 1 } },
           });
           if (claimed.count === 0) {
             throw new OutOfStockError(
-              `Mã voucher ${appliedVoucherCode} vừa hết lượt sử dụng`
+              `Mã voucher ${appliedVoucherCode} vừa hết lượt hoặc đã hết hạn`
             );
           }
         } else {
-          await tx.voucher.update({
-            where: { id: appliedVoucherId },
+          const claimed = await tx.voucher.updateMany({
+            where: {
+              id: appliedVoucherId,
+              isActive: true,
+              expiresAt: { gt: nowTx },
+            },
             data: { usedCount: { increment: 1 } },
           });
+          if (claimed.count === 0) {
+            throw new OutOfStockError(
+              `Mã voucher ${appliedVoucherCode} không còn hiệu lực`
+            );
+          }
         }
       }
 

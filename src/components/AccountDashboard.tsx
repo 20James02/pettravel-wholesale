@@ -301,6 +301,7 @@ export function AccountDashboard({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    useCartStore.getState().clearCart();
     router.push("/");
     router.refresh();
   };
