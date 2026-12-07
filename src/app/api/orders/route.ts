@@ -116,7 +116,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = createOrderSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -180,7 +180,23 @@ export async function POST(request: Request) {
         );
       }
 
-      const qty = normalizeOrderQuantity(reqItem.quantity, v.moq, v.packSize);
+      if (v.stockQty <= 0) {
+        return NextResponse.json(
+          { error: `SKU ${v.sku} vừa hết hàng trong kho` },
+          { status: 400 }
+        );
+      }
+
+      const normalizedQty = normalizeOrderQuantity(
+        reqItem.quantity,
+        v.moq,
+        v.packSize
+      );
+      // Allow remainder-lot purchase when remaining stock < moq or not a pack multiple (matching CartStore & Reorder)
+      const qty =
+        reqItem.quantity <= v.stockQty && normalizedQty > v.stockQty
+          ? v.stockQty
+          : normalizedQty;
       if (qty > v.stockQty) {
         return NextResponse.json(
           {
@@ -193,6 +209,12 @@ export async function POST(request: Request) {
       const tiers = parseTierPrices(v.tierPricesJson);
       const unitPrice = getEffectiveUnitPrice(v.wholesalePrice, tiers, qty);
       const lineTotal = unitPrice * qty;
+      if (lineTotal > 2_000_000_000) {
+        return NextResponse.json(
+          { error: `Giá trị dòng hàng SKU ${v.sku} vượt giới hạn 2 tỷ VNĐ` },
+          { status: 400 }
+        );
+      }
 
       orderItemsData.push({
         variantId: v.id,
@@ -210,6 +232,12 @@ export async function POST(request: Request) {
     }
 
     const subtotal = orderItemsData.reduce((sum, item) => sum + item.lineTotal, 0);
+    if (subtotal > 2_000_000_000) {
+      return NextResponse.json(
+        { error: "Tổng giá trị đơn hàng vượt giới hạn 2 tỷ VNĐ trên 1 đơn. Vui lòng tách thành nhiều đơn." },
+        { status: 400 }
+      );
+    }
     const settings = await getWholesaleSettings();
     const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
 
@@ -362,9 +390,10 @@ export async function POST(request: Request) {
     ];
 
     const txResult = await prisma.$transaction(async (tx) => {
-      // Atomically claim voucher usage inside transaction to prevent concurrent reuse bypass
+      // Atomically claim voucher usage inside transaction with per-user row lock to prevent concurrent reuse bypass
       if (appliedVoucherId) {
         if (appliedVoucherPerUserLimit > 0) {
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
           const myUsesTx = await tx.order.count({
             where: {
               userId: user.id,
@@ -513,6 +542,8 @@ export async function POST(request: Request) {
           },
         },
       });
+      // Atomically clear server-synced cart so ordered items never resurrect on other devices
+      await tx.userCart.deleteMany({ where: { userId: user.id } });
       return { order, lowStockTriggered };
     }, { timeout: 15000 });
 

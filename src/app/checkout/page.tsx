@@ -60,6 +60,8 @@ function CheckoutContent() {
   const [vouchers, setVouchers] = useState<VoucherDTO[]>([]);
   const [voucherCode, setVoucherCode] = useState(voucherFromUrl.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
+  const [orderSubmitted, setOrderSubmitted] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState("");
   const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
   const [allowBelowMinOrder, setAllowBelowMinOrder] = useState(false);
@@ -71,6 +73,7 @@ function CheckoutContent() {
   } | null>(null);
 
   useEffect(() => {
+    setHydrated(true);
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((data) => {
@@ -171,14 +174,20 @@ function CheckoutContent() {
     setError("");
     try {
       const attr = getAttributionParams();
+      const activeItems = items.filter((i) => i.stockQty > 0);
+      if (activeItems.length === 0) {
+        setError("Các sản phẩm trong giỏ vừa hết hàng, vui lòng kiểm tra lại giỏ hàng.");
+        return;
+      }
+      const resolvedPhone = (zaloPhone || shippingPhone).trim();
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           shippingMethod,
           shippingName: shippingName.trim(),
-          shippingPhone: shippingPhone.trim(),
-          zaloPhone: (zaloPhone || shippingPhone).trim(),
+          shippingPhone: resolvedPhone,
+          zaloPhone: resolvedPhone,
           shippingAddress: shippingAddress.trim(),
           paymentMethod: "COD",
           contactChannel: contact.channel,
@@ -191,7 +200,7 @@ function CheckoutContent() {
           utmSource: attr.utmSource || attr.referrer || "",
           utmCampaign: attr.utmCampaign || "",
           note: note.trim(),
-          items: items.map((i) => ({
+          items: activeItems.map((i) => ({
             variantId: i.variantId,
             quantity: i.quantity,
             note: i.note || "",
@@ -209,6 +218,7 @@ function CheckoutContent() {
         currency: "VND",
         content_ids: items.map((i) => i.sku),
       });
+      setOrderSubmitted(true);
       clearCart();
       router.push(`/orders/${data.order.id}?created=1`);
       router.refresh();
@@ -218,6 +228,20 @@ function CheckoutContent() {
       setSubmitting(false);
     }
   };
+
+  if (!hydrated || orderSubmitted) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs font-medium text-slate-500">
+        {orderSubmitted
+          ? locale === "vi"
+            ? "Đang chuyển tới trang xác nhận đơn hàng..."
+            : "Redirecting to order confirmation..."
+          : locale === "vi"
+            ? "Đang tải thông tin giỏ hàng..."
+            : "Loading your wholesale cart..."}
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (
@@ -350,7 +374,7 @@ function CheckoutContent() {
                   value={zaloPhone}
                   onChange={(e) => {
                     setZaloPhone(e.target.value);
-                    if (!shippingPhone) setShippingPhone(e.target.value);
+                    setShippingPhone(e.target.value);
                   }}
                   placeholder={
                     contact.isWhatsApp

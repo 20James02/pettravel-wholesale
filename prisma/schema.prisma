@@ -48,6 +48,7 @@ model User {
   targetAuditLogs       AuditLog[]     @relation("AuditTarget")
 
   @@index([assignedStaffId])
+  @@index([role, isActive, status])
 }
 
 model UserSession {
@@ -128,6 +129,7 @@ model Notification {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+  @@index([userId, isRead])
 }
 
 model Voucher {
@@ -246,6 +248,7 @@ model ProductVariant {
 
   @@index([productId])
   @@index([sku])
+  @@index([isActive, stockStatus])
 }
 
 model Order {
@@ -307,6 +310,10 @@ model Order {
   updatedAt               DateTime    @updatedAt
 
   @@index([userId])
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@index([paymentStatus])
+  @@index([voucherCode])
   @@index([assignedPhone])
   @@index([createdAt])
   @@index([invoiceStatus])
@@ -331,6 +338,7 @@ model OrderItem {
   note        String          @default("")
 
   @@index([orderId])
+  @@index([variantId])
 }
 
 model WholesaleLead {

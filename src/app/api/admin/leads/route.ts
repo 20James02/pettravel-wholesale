@@ -52,7 +52,7 @@ export async function PATCH(request: Request) {
     if (auth.response) return auth.response;
     const admin = auth.user;
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = patchLeadSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -115,6 +115,14 @@ export async function PATCH(request: Request) {
 
     const { created, linkedOrdersCount, updatedLead } =
       await prisma.$transaction(async (tx) => {
+        const claimed = await tx.wholesaleLead.updateMany({
+          where: { id, status: { not: "CONVERTED" } },
+          data: { status: "CONVERTED" },
+        });
+        if (claimed.count === 0) {
+          throw new Error("LEAD_ALREADY_CONVERTED");
+        }
+
         const user = await tx.user.create({
           data: {
             phone: normPhone,
@@ -187,6 +195,12 @@ export async function PATCH(request: Request) {
       lead: updatedLead,
     });
   } catch (err) {
+    if (err instanceof Error && err.message === "LEAD_ALREADY_CONVERTED") {
+      return NextResponse.json(
+        { error: "Yêu cầu đăng ký này đã được duyệt mở tài khoản trước đó" },
+        { status: 409 }
+      );
+    }
     console.error("PATCH /api/admin/leads error:", err);
     return NextResponse.json(
       { error: "Không thể xử lý yêu cầu đăng ký" },

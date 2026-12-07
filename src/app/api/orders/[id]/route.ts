@@ -109,7 +109,7 @@ export async function PATCH(
     const user = auth.user;
 
     const { id } = await context.params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = customerActionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Yêu cầu không hợp lệ" }, { status: 400 });
@@ -205,18 +205,29 @@ export async function PATCH(
         );
       }
 
-      for (const item of order.items) {
+      const freshItems = await tx.orderItem.findMany({
+        where: { orderId: id },
+      });
+      for (const item of freshItems) {
         if (!item.variantId) continue;
-        const v = await tx.productVariant.update({
+        const inc = await tx.productVariant.updateMany({
           where: { id: item.variantId },
           data: { stockQty: { increment: item.quantity } },
         });
-        await tx.productVariant.update({
-          where: { id: item.variantId },
-          data: {
-            stockStatus: v.stockQty < 10 ? "LOW_STOCK" : "IN_STOCK",
-          },
-        });
+        if (inc.count > 0) {
+          const v = await tx.productVariant.findUnique({
+            where: { id: item.variantId },
+            select: { stockQty: true },
+          });
+          if (v) {
+            await tx.productVariant.update({
+              where: { id: item.variantId },
+              data: {
+                stockStatus: v.stockQty <= 10 ? "LOW_STOCK" : "IN_STOCK",
+              },
+            });
+          }
+        }
       }
 
       if (order.voucherCode) {

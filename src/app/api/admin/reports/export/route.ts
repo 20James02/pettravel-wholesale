@@ -4,8 +4,9 @@ import { requireAdminPermission } from "@/lib/auth";
 import { escapeCsvCell } from "@/lib/security";
 
 export async function GET(request: NextRequest) {
-  const auth = await requireAdminPermission("dashboard:view");
-  if (auth.response) return auth.response;
+  try {
+    const auth = await requireAdminPermission("orders:view");
+    if (auth.response) return auth.response;
 
   const sp = request.nextUrl.searchParams;
   const rawDays = Number(sp.get("days") || 30);
@@ -70,12 +71,19 @@ export async function GET(request: NextRequest) {
 
   const csv = "\uFEFF" + [headers.map(escapeCsvCell).join(","), ...rows].join("\r\n");
 
-  return new NextResponse(csv, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="lyepet-bao-cao-don-hang-${days}ngay.csv"`,
-      "Cache-Control": "private, no-store",
-    },
-  });
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="lyepet-bao-cao-don-hang-${days}ngay.csv"`,
+        "Cache-Control": "private, no-store",
+      },
+    });
+  } catch (err) {
+    console.error("GET /api/admin/reports/export error:", err);
+    return NextResponse.json(
+      { error: "Không thể xuất báo cáo đơn hàng" },
+      { status: 500 }
+    );
+  }
 }

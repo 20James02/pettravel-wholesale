@@ -100,7 +100,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const [user, cookieStore, headerStore, rawSettings] = await Promise.all([
-    getSessionUser(),
+    getSessionUser().catch(() => null),
     cookies(),
     headers(),
     getWholesaleSettings(),
@@ -118,9 +118,11 @@ export default async function RootLayout({
   );
 
   const unreadNotifications = user
-    ? await prisma.notification.count({
-        where: { userId: user.id, isRead: false },
-      })
+    ? await prisma.notification
+        .count({
+          where: { userId: user.id, isRead: false },
+        })
+        .catch(() => 0)
     : 0;
 
   return (

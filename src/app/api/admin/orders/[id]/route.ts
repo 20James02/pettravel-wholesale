@@ -26,10 +26,10 @@ const updateOrderSchema = z.object({
     .optional(),
   shippingMethod: z.enum(["DELIVERY", "BUS_CARGO"]).optional(),
   shippingConfirmedByAdmin: z.boolean().optional(),
-  depositAmount: z.number().int().min(0).optional(),
+  depositAmount: z.number().int().min(0).max(1_000_000_000).optional(),
   trackingNote: z.string().max(300).optional(),
-  shippingFee: z.number().int().min(0).optional(),
-  discountAmount: z.number().int().min(0).optional(),
+  shippingFee: z.number().int().min(0).max(100_000_000).optional(),
+  discountAmount: z.number().int().min(0).max(1_000_000_000).optional(),
   note: z.string().max(500).optional(),
   items: z
     .array(
@@ -40,12 +40,13 @@ const updateOrderSchema = z.object({
         variantName: z.string().min(1),
         imageUrl: z.string().max(500).optional().default(""),
         packUnit: z.string().default("Cái"),
-        quantity: z.number().int().positive(),
-        unitPrice: z.number().int().min(0),
+        quantity: z.number().int().positive().max(100_000),
+        unitPrice: z.number().int().min(0).max(500_000_000),
         note: z.string().max(200).optional().default(""),
       })
     )
     .min(1)
+    .max(200)
     .optional(),
 });
 
@@ -59,7 +60,7 @@ export async function PATCH(
     const user = auth.user;
 
     const { id } = await context.params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = updateOrderSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Dữ liệu cập nhật không hợp lệ" }, { status: 400 });
@@ -185,6 +186,9 @@ export async function PATCH(
       parsed.data.status === "CANCELLED" && existing.status !== "CANCELLED";
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Acquire exclusive row lock on Order to serialize concurrent edits/cancellations
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`;
+
       if (shouldRestoreAllStock) {
         // Atomically claim non-CANCELLED -> CANCELLED to prevent double stock/voucher restoration
         const claimed = await tx.order.updateMany({
@@ -197,16 +201,29 @@ export async function PATCH(
           );
         }
 
-        for (const item of existing.items) {
+        const freshItems = await tx.orderItem.findMany({
+          where: { orderId: id },
+        });
+        for (const item of freshItems) {
           if (!item.variantId) continue;
-          const v = await tx.productVariant.update({
+          const inc = await tx.productVariant.updateMany({
             where: { id: item.variantId },
             data: { stockQty: { increment: item.quantity } },
           });
-          await tx.productVariant.update({
-            where: { id: item.variantId },
-            data: { stockStatus: v.stockQty < 10 ? "LOW_STOCK" : "IN_STOCK" },
-          });
+          if (inc.count > 0) {
+            const v = await tx.productVariant.findUnique({
+              where: { id: item.variantId },
+              select: { stockQty: true },
+            });
+            if (v) {
+              await tx.productVariant.update({
+                where: { id: item.variantId },
+                data: {
+                  stockStatus: v.stockQty <= 10 ? "LOW_STOCK" : "IN_STOCK",
+                },
+              });
+            }
+          }
         }
         if (existing.voucherCode) {
           await tx.voucher.updateMany({
@@ -316,21 +333,29 @@ export async function PATCH(
               });
             }
           } else if (delta < 0) {
-            const v = await tx.productVariant.update({
+            const inc = await tx.productVariant.updateMany({
               where: { id: vid },
               data: { stockQty: { increment: Math.abs(delta) } },
             });
-            await tx.productVariant.update({
-              where: { id: vid },
-              data: {
-                stockStatus:
-                  v.stockQty <= 0
-                    ? "OUT_OF_STOCK"
-                    : v.stockQty < 10
-                      ? "LOW_STOCK"
-                      : "IN_STOCK",
-              },
-            });
+            if (inc.count > 0) {
+              const v = await tx.productVariant.findUnique({
+                where: { id: vid },
+                select: { stockQty: true },
+              });
+              if (v) {
+                await tx.productVariant.update({
+                  where: { id: vid },
+                  data: {
+                    stockStatus:
+                      v.stockQty <= 0
+                        ? "OUT_OF_STOCK"
+                        : v.stockQty <= 10
+                          ? "LOW_STOCK"
+                          : "IN_STOCK",
+                  },
+                });
+              }
+            }
           }
         }
 
@@ -358,19 +383,25 @@ export async function PATCH(
         });
         await tx.orderItem.createMany({ data: createdItems });
         subtotal = createdItems.reduce((sum, i) => sum + i.lineTotal, 0);
+        if (subtotal > 2_000_000_000) {
+          throw new Error(
+            "INSUFFICIENT_STOCK:Tổng giá trị đơn vượt giới hạn cho phép trên 1 đơn (2 tỷ VNĐ). Vui lòng tách đơn."
+          );
+        }
       }
 
-      const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
-      const computed = computeDepositAndCod(
-        totalAmount,
-        existing.paymentMethod as PaymentMethod,
-        existing.isFirstOrder
-      );
+      const clampedDiscount = Math.min(subtotal, Math.max(0, discountAmount));
+      const totalAmount = Math.max(0, subtotal - clampedDiscount + shippingFee);
+      const effectivePaymentStatus =
+        parsed.data.paymentStatus ?? existing.paymentStatus;
       const depositAmount =
         parsed.data.depositAmount !== undefined
           ? Math.min(totalAmount, Math.max(0, parsed.data.depositAmount))
-          : computed.depositAmount;
-      const codAmount = Math.max(0, totalAmount - depositAmount);
+          : Math.min(totalAmount, Math.max(0, existing.depositAmount));
+      const codAmount =
+        effectivePaymentStatus === "PAID"
+          ? 0
+          : Math.max(0, totalAmount - depositAmount);
 
       const isAdminConfirming =
         parsed.data.shippingConfirmedByAdmin === true ||

@@ -16,8 +16,8 @@ const variantUpsertSchema = z.object({
   packUnit: z.string().trim().min(1).max(30).optional().default("Cái"),
   packSize: z.number().int().positive().max(1000).optional().default(1),
   moq: z.number().int().positive().max(10000).optional().default(1),
-  wholesalePrice: z.number().int().positive(),
-  stockQty: z.number().int().min(0).default(0),
+  wholesalePrice: z.number().int().positive().max(500_000_000),
+  stockQty: z.number().int().min(0).max(1_000_000).optional(),
   stockStatus: z
     .enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK", "INCOMING"])
     .optional(),
@@ -188,7 +188,19 @@ export async function PATCH(
             (a, b) => a.minQty - b.minQty
           );
 
-          const payload = {
+          const matchedExisting = v.id
+            ? existing.variants.find((ev) => ev.id === v.id)
+            : existing.variants.find(
+                (ev) => ev.sku.toUpperCase() === cleanSku
+              );
+          const effectiveQty =
+            v.stockQty !== undefined
+              ? v.stockQty
+              : matchedExisting
+                ? matchedExisting.stockQty
+                : 0;
+
+          const basePayload = {
             sku: cleanSku,
             variantName,
             color,
@@ -200,21 +212,31 @@ export async function PATCH(
             moq: v.moq || 1,
             wholesalePrice: v.wholesalePrice,
             tierPricesJson: JSON.stringify(sortedTiers),
-            stockQty: v.stockQty,
-            stockStatus: autoStockStatus(v.stockQty, v.stockStatus),
             isActive: true,
           };
 
-          if (v.id && existing.variants.some((ev) => ev.id === v.id)) {
+          if (matchedExisting) {
             await tx.productVariant.update({
-              where: { id: v.id },
-              data: payload,
+              where: { id: matchedExisting.id },
+              data: {
+                ...basePayload,
+                ...(v.stockQty !== undefined
+                  ? {
+                      stockQty: effectiveQty,
+                      stockStatus: autoStockStatus(effectiveQty, v.stockStatus),
+                    }
+                  : v.stockStatus === "INCOMING"
+                    ? { stockStatus: "INCOMING" }
+                    : {}),
+              },
             });
           } else {
             await tx.productVariant.create({
               data: {
                 productId: id,
-                ...payload,
+                ...basePayload,
+                stockQty: effectiveQty,
+                stockStatus: autoStockStatus(effectiveQty, v.stockStatus),
               },
             });
           }
@@ -278,9 +300,17 @@ export async function PATCH(
       product: sanitizeProductForRole(updated, auth.user.role),
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Không thể cập nhật sản phẩm";
     console.error("PATCH /api/admin/products/[id] error:", err);
-    return NextResponse.json({ error: msg }, { status: 400 });
+    const rawMsg = err instanceof Error ? err.message : "";
+    const isP2002 = rawMsg.includes("Unique constraint");
+    return NextResponse.json(
+      {
+        error: isP2002
+          ? "Mã sản phẩm hoặc mã SKU đã tồn tại trên sản phẩm khác"
+          : "Không thể cập nhật sản phẩm",
+      },
+      { status: isP2002 ? 409 : 400 }
+    );
   }
 }
 

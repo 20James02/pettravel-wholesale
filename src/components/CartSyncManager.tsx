@@ -113,8 +113,13 @@ export function CartSyncManager({
             );
           }
         } else if (serverItems.length > 0 && localItems.length === 0) {
-          lastPushedRef.current = serializeCompact(serverItems);
-          useCartStore.setState({ items: serverItems });
+          if (localUpdatedMs > serverUpdatedMs) {
+            // Local cart was intentionally cleared more recently than server — sync empty state
+            await pushToServer([]);
+          } else {
+            lastPushedRef.current = serializeCompact(serverItems);
+            useCartStore.setState({ items: serverItems });
+          }
         } else if (serverItems.length > 0 && localItems.length > 0) {
           const mergedMap = new Map<string, CartItem>();
           for (const si of serverItems) mergedMap.set(si.variantId, si);

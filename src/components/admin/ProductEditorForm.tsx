@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -106,6 +106,13 @@ export function ProductEditorForm({
         ? [initial.imageUrl]
         : []
   );
+  const initialStockMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const v of initial.variants) {
+      if (v.id) map[v.id] = v.stockQty;
+    }
+    return map;
+  }, [initial.variants]);
   const [variants, setVariants] = useState<VariantDraft[]>(
     initial.variants.length > 0
       ? initial.variants
@@ -372,21 +379,25 @@ export function ProductEditorForm({
         isActive,
         imageUrl: primaryImage,
         images,
-        variants: variants.map((v) => ({
-          ...(v.id ? { id: v.id } : {}),
-          sku: v.sku.trim().toUpperCase(),
-          color: v.color.trim() || "Mặc định",
-          size: v.size.trim() || "Tiêu chuẩn",
-          dimensions: v.dimensions.trim() || dimensions.trim(),
-          imageUrl: v.imageUrl || primaryImage,
-          packUnit: v.packUnit.trim() || "Cái",
-          packSize: Math.max(1, v.packSize || 1),
-          moq: Math.max(1, v.moq || 1),
-          wholesalePrice: Math.max(1, v.wholesalePrice),
-          stockQty: Math.max(0, v.stockQty),
-          stockStatus: v.stockStatus,
-          tierPrices: v.tierPrices,
-        })),
+        variants: variants.map((v) => {
+          const stockEdited =
+            mode === "create" || !v.id || initialStockMap[v.id] !== v.stockQty;
+          return {
+            ...(v.id ? { id: v.id } : {}),
+            sku: v.sku.trim().toUpperCase(),
+            color: v.color.trim() || "Mặc định",
+            size: v.size.trim() || "Tiêu chuẩn",
+            dimensions: v.dimensions.trim() || dimensions.trim(),
+            imageUrl: v.imageUrl || primaryImage,
+            packUnit: v.packUnit.trim() || "Cái",
+            packSize: Math.max(1, v.packSize || 1),
+            moq: Math.max(1, v.moq || 1),
+            wholesalePrice: Math.max(1, v.wholesalePrice),
+            ...(stockEdited ? { stockQty: Math.max(0, v.stockQty) } : {}),
+            stockStatus: v.stockStatus,
+            tierPrices: v.tierPrices,
+          };
+        }),
       };
 
       const url =

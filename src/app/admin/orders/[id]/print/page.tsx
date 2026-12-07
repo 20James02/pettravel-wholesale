@@ -44,13 +44,38 @@ export default function AdminOrderPrintPage({
 }) {
   const { id } = use(params);
   const [order, setOrder] = useState<PrintOrder | null>(null);
+  const [loadErr, setLoadErr] = useState("");
   const [mode, setMode] = useState<"PICKING" | "SHIPPING">("PICKING");
 
   useEffect(() => {
-    fetch(`/api/orders/${id}`)
-      .then((r) => r.json())
-      .then((d) => setOrder(d.order || null));
+    setLoadErr("");
+    fetch(`/api/orders/${id}`, { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d?.order) {
+          setLoadErr(d?.error || "Không tìm thấy đơn hàng hoặc không thể tải phiếu in.");
+          return;
+        }
+        setOrder(d.order);
+      })
+      .catch(() => {
+        setLoadErr("Lỗi kết nối máy chủ khi tải phiếu in.");
+      });
   }, [id]);
+
+  if (loadErr) {
+    return (
+      <div className="mx-auto max-w-md space-y-3 rounded-2xl border border-rose-200 bg-white p-8 text-center">
+        <div className="text-sm font-bold text-rose-700">{loadErr}</div>
+        <Link
+          href="/admin/orders"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Quay lại danh sách đơn
+        </Link>
+      </div>
+    );
+  }
 
   if (!order) {
     return (
