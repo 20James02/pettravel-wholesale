@@ -1015,7 +1015,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       className="h-11 w-11 rounded-lg border border-slate-200 bg-slate-50 object-cover transition-transform hover:scale-105"
                                     />
                                   </Link>
-                                  <div className="min-w-0 max-w-[185px] xl:max-w-[250px] 2xl:max-w-xs">
+                                  <div className="min-w-0 max-w-[165px] xl:max-w-[215px] 2xl:max-w-xs">
                                     <div className="flex flex-wrap items-center gap-1">
                                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800">
                                         {product.code}
@@ -1067,7 +1067,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                           undefined
                                         )
                                       }
-                                      className="h-7 w-[76px] shrink-0 truncate rounded-lg border border-slate-200 bg-white px-1.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none xl:w-[86px]"
+                                      className="h-7 w-[72px] shrink-0 truncate rounded-lg border border-slate-200 bg-white px-1.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none xl:w-[80px] 2xl:w-[88px]"
                                     >
                                       {sizes.map((sz) => (
                                         <option key={sz} value={sz}>
@@ -1076,7 +1076,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       ))}
                                     </select>
                                   ) : (
-                                    <span className="inline-flex h-7 w-[76px] shrink-0 items-center justify-center truncate rounded-md bg-slate-100 px-1.5 text-[11px] font-semibold text-slate-700 xl:w-[86px]">
+                                    <span className="inline-flex h-7 w-[72px] shrink-0 items-center justify-center truncate rounded-md bg-slate-100 px-1.5 text-[11px] font-semibold text-slate-700 xl:w-[80px] 2xl:w-[88px]">
                                       {sizes[0]}
                                     </span>
                                   )}
@@ -1092,7 +1092,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                           e.target.value
                                         )
                                       }
-                                      className="h-7 w-[114px] shrink-0 truncate rounded-lg border border-slate-200 bg-white px-1.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none xl:w-[138px]"
+                                      className="h-7 w-[104px] shrink-0 truncate rounded-lg border border-slate-200 bg-white px-1.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none xl:w-[124px] 2xl:w-[140px]"
                                     >
                                       {colors.map((cl) => {
                                         const match = product.variants.find(
@@ -1227,7 +1227,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                           }));
                                         }
                                       }}
-                                      className="h-8 w-14 rounded-lg border border-slate-200 px-1.5 text-right text-xs font-bold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-teal-600 focus:outline-none disabled:bg-slate-100"
+                                      className="h-8 w-12 rounded-lg border border-slate-200 px-1.5 text-right text-xs font-bold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-teal-600 focus:outline-none disabled:bg-slate-100 xl:w-14"
                                     />
                                     <button
                                       type="button"
@@ -1238,7 +1238,8 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                           activeVar
                                         )
                                       }
-                                      className={`inline-flex h-8 min-w-[52px] items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
+                                      title={isJustAdded ? dict.catalog.added : dict.catalog.add}
+                                      className={`inline-flex h-8 min-w-[54px] items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-bold tabular-nums transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 ${
                                         isJustAdded
                                           ? "bg-emerald-600 text-white"
                                           : "bg-teal-700 text-white hover:bg-teal-800"
@@ -1251,13 +1252,9 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       )}
                                       <span>
                                         {isJustAdded
-                                          ? `${dict.catalog.added}${
-                                              (cartQtyByVariant.get(activeVar.id) || 0) > 0
-                                                ? ` (${cartQtyByVariant.get(activeVar.id)})`
-                                                : ""
-                                            }`
+                                          ? (cartQtyByVariant.get(activeVar.id) || activeVar.moq)
                                           : typedQty > 0
-                                            ? `${dict.catalog.add} ${typedQty}`
+                                            ? `${typedQty}`
                                             : `${activeVar.moq}`}
                                       </span>
                                     </button>
