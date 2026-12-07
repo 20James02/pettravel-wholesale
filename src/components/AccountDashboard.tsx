@@ -101,7 +101,8 @@ export function AccountDashboard({
 }: AccountDashboardProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { dict } = useI18n();
+  const { dict, locale, formatPrice, formatUsd } = useI18n();
+  const isVi = locale === "vi";
   const { addManyItems, openCart } = useCartStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -367,7 +368,7 @@ export function AccountDashboard({
     },
     {
       id: "security",
-      label: "Bảo mật & Mật khẩu",
+      label: isVi ? "Bảo mật & Mật khẩu" : "Security & Password",
       icon: Shield,
     },
   ];
@@ -416,15 +417,15 @@ export function AccountDashboard({
                   </span>
                   {loyaltyTier.discountPercent > 0 && (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-                      -{loyaltyTier.discountPercent}% tự động
+                      -{loyaltyTier.discountPercent}%
                     </span>
                   )}
                 </>
               ) : (
                 <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
                   {stats.orderCount === 0
-                    ? "Đại lý mới"
-                    : "Đại lý thân thiết"}
+                    ? dict.account.newDealerBadge
+                    : dict.account.loyalDealerBadge}
                 </span>
               )}
             </div>
@@ -435,31 +436,31 @@ export function AccountDashboard({
                   loyaltyTier.nextTierMinSpent &&
                   stats.totalSpent < loyaltyTier.nextTierMinSpent && (
                     <span className="ml-1.5 text-slate-500">
-                      · Cần thêm{" "}
+                      · +
                       <strong className="tabular-nums text-slate-700">
-                        {formatVnd(loyaltyTier.nextTierMinSpent - stats.totalSpent)}
+                        {formatPrice(loyaltyTier.nextTierMinSpent - stats.totalSpent)}
                       </strong>{" "}
-                      lên {loyaltyTier.nextTierLabel}
+                      → {loyaltyTier.nextTierLabel}
                     </span>
                   )}
               </p>
             )}
             <p className="mt-0.5 text-xs text-slate-600">
-              {fullName} · {initialUser.email} · Zalo:{" "}
+              {fullName} · {initialUser.email} · {isVi ? "Zalo" : "WhatsApp"}:{" "}
               <strong>{zaloPhone || phone}</strong>
             </p>
             <div className="mt-2 flex flex-wrap gap-3 text-xs">
               <span className="text-slate-600">
-                Đã đặt:{" "}
+                {dict.account.ordersPlaced}:{" "}
                 <strong className="tabular-nums text-slate-900">
-                  {stats.orderCount} đơn
+                  {stats.orderCount}
                 </strong>
               </span>
               <span className="text-slate-300">|</span>
               <span className="text-slate-600">
-                Tổng doanh số nhập:{" "}
+                {dict.account.totalSpent}:{" "}
                 <strong className="tabular-nums text-teal-700">
-                  {formatVnd(stats.totalSpent)}
+                  {formatPrice(stats.totalSpent)}
                 </strong>
               </span>
             </div>
@@ -472,7 +473,7 @@ export function AccountDashboard({
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700"
         >
           <LogOut className="h-4 w-4" />
-          Đăng xuất
+          {dict.nav.logout}
         </button>
       </div>
 
@@ -561,11 +562,10 @@ export function AccountDashboard({
             >
               <div className="mb-5 border-b border-slate-100 pb-3">
                 <h2 className="text-base font-bold text-slate-900">
-                  Thông tin tài khoản & Giao nhận mặc định
+                  {dict.account.profileTitle}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Thông tin này sẽ được tự động điền sẵn mỗi khi bạn lên đơn đặt
-                  hàng nhanh.
+                  {dict.account.profileDesc}
                 </p>
               </div>
 
@@ -592,10 +592,10 @@ export function AccountDashboard({
                 )}
                 <div className="flex-1">
                   <div className="text-xs font-bold text-slate-900">
-                    Ảnh đại diện cửa hàng / chủ shop
+                    {dict.account.avatarTitle}
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Hỗ trợ JPG, PNG, WebP (tự động nén gọn 256×256px).
+                    JPG, PNG, WebP (256×256px)
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -604,7 +604,7 @@ export function AccountDashboard({
                     onClick={() => fileInputRef.current?.click()}
                     className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:border-teal-600 hover:text-teal-700"
                   >
-                    Tải ảnh mới
+                    {dict.account.uploadAvatar}
                   </button>
                   {avatarUrl && (
                     <button
@@ -612,7 +612,7 @@ export function AccountDashboard({
                       onClick={() => setAvatarUrl("")}
                       className="min-h-[38px] rounded-xl px-2.5 text-xs font-semibold text-slate-500 hover:text-rose-600"
                     >
-                      Xóa
+                      {dict.catalog.cancel}
                     </button>
                   )}
                 </div>
@@ -621,7 +621,7 @@ export function AccountDashboard({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Họ và tên *
+                    {dict.account.fullName} *
                   </label>
                   <input
                     type="text"
@@ -633,7 +633,7 @@ export function AccountDashboard({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Tên cửa hàng / Phòng khám / Đại lý *
+                    {dict.account.shopName} *
                   </label>
                   <input
                     type="text"
@@ -645,7 +645,7 @@ export function AccountDashboard({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Số điện thoại nhận hàng *
+                    {dict.account.phone} *
                   </label>
                   <input
                     type="tel"
@@ -657,19 +657,19 @@ export function AccountDashboard({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Số Zalo liên hệ chốt đơn
+                    {isVi ? "Số Zalo liên hệ chốt đơn" : "WhatsApp Number"}
                   </label>
                   <input
                     type="tel"
                     value={zaloPhone}
                     onChange={(e) => setZaloPhone(e.target.value)}
-                    placeholder="Số Zalo Admin LyePet WholeSale nhắn chốt đơn"
+                    placeholder={isVi ? "Số Zalo Admin LyePet WholeSale nhắn chốt đơn" : "+65 9123 4567"}
                     className="min-h-[42px] w-full rounded-xl border border-teal-200 bg-teal-50/20 px-3.5 py-2 text-base text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none sm:text-sm"
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Địa chỉ giao hàng mặc định *
+                    {dict.account.defaultAddress} *
                   </label>
                   <input
                     type="text"
@@ -682,7 +682,7 @@ export function AccountDashboard({
 
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Hình thức nhận hàng mặc định
+                    {dict.account.defaultShipping}
                   </label>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
@@ -695,7 +695,7 @@ export function AccountDashboard({
                       }`}
                     >
                       <Truck className="h-4 w-4 text-teal-700" />
-                      Giao tận nơi
+                      {dict.cart.delivery}
                     </button>
                     <button
                       type="button"
@@ -707,14 +707,14 @@ export function AccountDashboard({
                       }`}
                     >
                       <Building2 className="h-4 w-4 text-teal-700" />
-                      Gửi chành xe tỉnh
+                      {dict.cart.busCargo}
                     </button>
                   </div>
                 </div>
 
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Thông tin chành xe / Ghi chú giao nhận quen thuộc
+                    {dict.account.busCargoNote}
                   </label>
                   <input
                     type="text"
@@ -835,7 +835,7 @@ export function AccountDashboard({
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
                 >
                   <Save className="h-4 w-4" />
-                  {savingProfile ? "Đang lưu..." : "Lưu thông tin hồ sơ"}
+                  {savingProfile ? dict.account.saving : dict.account.saveProfile}
                 </button>
               </div>
             </form>
@@ -902,8 +902,7 @@ export function AccountDashboard({
                           </span>
                         </div>
                         <div className="mt-1 text-xs text-slate-500">
-                          {formatDateTimeVN(o.createdAt)} ·{" "}
-                          {o.itemCount} dòng SKU
+                          {formatDateTimeVN(o.createdAt)} · {o.itemCount} SKU
                         </div>
                       </div>
 
@@ -912,6 +911,11 @@ export function AccountDashboard({
                           <div className="text-sm font-bold tabular-nums text-teal-700">
                             {formatVnd(o.totalAmount)}
                           </div>
+                          {formatUsd(o.totalAmount) && (
+                            <div className="text-[10px] font-semibold tabular-nums text-slate-500">
+                              {formatUsd(o.totalAmount)}
+                            </div>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -920,13 +924,13 @@ export function AccountDashboard({
                           className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          Đặt lại
+                          {dict.account.reorder}
                         </button>
                         <Link
                           href={`/orders/${o.id}`}
                           className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-teal-700 px-3 text-xs font-bold text-white hover:bg-teal-800"
                         >
-                          Chi tiết
+                          {dict.account.details}
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </div>
@@ -1034,10 +1038,12 @@ export function AccountDashboard({
                           </span>
                           <span className="text-[11px] font-bold text-emerald-700">
                             {v.discountType === "FREESHIP"
-                              ? "Miễn phí vận chuyển"
+                              ? isVi
+                                ? "Miễn phí vận chuyển"
+                                : "Free Shipping"
                               : v.discountType === "PERCENT"
-                                ? `Giảm ${v.discountValue}%`
-                                : `Giảm ${formatVnd(v.discountValue)}`}
+                                ? `-${v.discountValue}%`
+                                : `-${formatPrice(v.discountValue)}`}
                           </span>
                         </div>
                         <h3 className="mt-2.5 text-sm font-bold text-slate-900">
@@ -1047,12 +1053,11 @@ export function AccountDashboard({
                           {v.description}
                         </p>
                         <div className="mt-2 text-[11px] text-slate-500">
-                          Đơn tối thiểu:{" "}
+                          Min:{" "}
                           <strong className="tabular-nums text-slate-800">
-                            {formatVnd(v.minOrderValue)}
+                            {formatPrice(v.minOrderValue)}
                           </strong>{" "}
-                          · HSD:{" "}
-                          {formatDateVN(v.expiresAt)}
+                          · {formatDateVN(v.expiresAt)}
                         </div>
                       </div>
 
@@ -1065,12 +1070,12 @@ export function AccountDashboard({
                           {isCopied ? (
                             <>
                               <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              Đã sao chép
+                              {dict.account.copied}
                             </>
                           ) : (
                             <>
                               <Copy className="h-3.5 w-3.5" />
-                              Copy mã
+                              {dict.account.copyCode}
                             </>
                           )}
                         </button>
@@ -1078,7 +1083,7 @@ export function AccountDashboard({
                           href={`/checkout?voucher=${encodeURIComponent(v.code)}`}
                           className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-xl bg-teal-700 text-xs font-bold text-white hover:bg-teal-800"
                         >
-                          Dùng ngay
+                          {dict.account.useNow}
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </div>

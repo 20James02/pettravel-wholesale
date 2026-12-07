@@ -20,7 +20,7 @@ import { ForceChangePasswordModal } from "@/components/ForceChangePasswordModal"
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { dict } = useI18n();
+  const { dict, ui, locale } = useI18n();
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -102,14 +102,14 @@ function LoginFormContent() {
             {dict.login.title}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Đăng nhập bằng Số điện thoại đã được Admin cấp để xem giá sỉ & đặt hàng
+            {dict.login.subtitle}
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Số điện thoại (hoặc Email)
+              {dict.login.email}
             </label>
             <div className="relative">
               <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -118,7 +118,7 @@ function LoginFormContent() {
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="0909 123 456"
+                placeholder={locale === "vi" ? "0909 123 456" : "+65 9123 4567 / 0909 123 456"}
                 className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
               />
             </div>
@@ -140,8 +140,7 @@ function LoginFormContent() {
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                aria-label={dict.login.password}
                 className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 {showPassword ? (
@@ -164,7 +163,7 @@ function LoginFormContent() {
             disabled={loading}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
           >
-            {loading ? "Đang xác thực..." : dict.login.submit}
+            {loading ? ui.searchingStatus : dict.login.submit}
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
@@ -172,7 +171,7 @@ function LoginFormContent() {
         {/* Register CTA -> Opens Zalo Admin Popup */}
         <div className="mt-5 rounded-xl border border-teal-100 bg-teal-50/50 p-4 text-center">
           <p className="text-xs text-slate-600">
-            Bạn là đại lý / cửa hàng mới chưa có tài khoản?
+            {ui.guestBannerSub}
           </p>
           <button
             type="button"
@@ -180,7 +179,7 @@ function LoginFormContent() {
             className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-teal-600 bg-white px-4 py-2.5 text-xs font-bold text-teal-700 shadow-2xs hover:bg-teal-700 hover:text-white transition-colors"
           >
             <UserPlus className="h-4 w-4" />
-            Đăng ký tài khoản đại lý
+            {ui.register30s}
           </button>
         </div>
 
@@ -279,7 +278,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div className="mx-auto max-w-md py-12 text-center text-sm text-slate-500">
-          Đang tải trang đăng nhập...
+          ...
         </div>
       }
     >

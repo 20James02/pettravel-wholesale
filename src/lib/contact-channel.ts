@@ -55,6 +55,49 @@ export function buildWhatsAppUrl(phone: string, prefillText?: string): string {
   return `${base}?text=${encodeURIComponent(prefillText.trim())}`;
 }
 
+export function buildLocalizedRegisterSample(locale: Locale): string {
+  switch (locale) {
+    case "th":
+      return "[TH] สวัสดี LyePet WholeSale ต้องการสมัครบัญชีตัวแทนขายส่ง:\n- ชื่อร้าน / บริษัท: \n- เบอร์ WhatsApp: \n- ที่อยู่จัดส่ง: ";
+    case "id":
+      return "[ID] Halo LyePet WholeSale, saya ingin mendaftar akun agen grosir:\n- Nama Pet Shop / Perusahaan: \n- Nomor WhatsApp: \n- Negara & Alamat Pengiriman: ";
+    case "ms":
+      return "[MS] Helo LyePet WholeSale, saya ingin mendaftar akaun ejen borong:\n- Nama Pet Shop / Syarikat: \n- Nombor WhatsApp: \n- Negara & Alamat Penghantaran: ";
+    case "km":
+      return "[KM] សួស្តី LyePet WholeSale ខ្ញុំចង់ចុះឈ្មោះគណនីលក់ដុំ:\n- ឈ្មោះហាង Pet Shop: \n- លេខ WhatsApp: \n- អាសយដ្ឋានដឹកជញ្ជូន: ";
+    case "lo":
+      return "[LO] ສະບາຍດີ LyePet WholeSale ຂ້ອຍຕ້ອງການສະໝັກບັນຊີຂາຍສົ່ງ:\n- ຊື່ຮ້ານ Pet Shop: \n- ເບີ WhatsApp: \n- ທີ່ຢູ່ຈັດສົ່ງ: ";
+    case "vi":
+      return "Chào Admin LyePet WholeSale, tôi muốn đăng ký tài khoản đại lý sỉ.\n- Tên cửa hàng / Hộ kinh doanh: \n- Số điện thoại đăng nhập: \n- Địa chỉ giao hàng: ";
+    default:
+      return "Hello LyePet WholeSale, I would like to register a wholesale buyer account.\n- Shop / Company Name: \n- WhatsApp Number: \n- Country & Shipping Address: ";
+  }
+}
+
+export function buildProductInquiryMessage(params: {
+  locale: Locale;
+  code: string;
+  name: string;
+}): string {
+  const { locale, code, name } = params;
+  switch (locale) {
+    case "vi":
+      return `Chào LyePet WholeSale, shop mình muốn hỏi giá sỉ / tồn kho mẫu ${code} - ${name}.`;
+    case "th":
+      return `[TH] สวัสดี LyePet WholeSale สนใจสอบถามราคาส่งรุ่น ${code} - ${name}`;
+    case "id":
+      return `[ID] Halo LyePet WholeSale, saya tertarik dengan harga grosir untuk ${code} - ${name}`;
+    case "ms":
+      return `[MS] Helo LyePet WholeSale, saya berminat dengan harga borong untuk ${code} - ${name}`;
+    case "km":
+      return `[KM] សួស្តី LyePet WholeSale ខ្ញុំចាប់អារម្មណ៍តម្លៃដុំសម្រាប់ ${code} - ${name}`;
+    case "lo":
+      return `[LO] ສະບາຍດີ LyePet WholeSale ຂ້ອຍສົນໃຈລາຄາສົ່ງສຳລັບ ${code} - ${name}`;
+    default:
+      return `Hello LyePet WholeSale, I'm interested in wholesale pricing for ${code} - ${name}`;
+  }
+}
+
 export function buildOrderContactMessage(params: {
   orderCode: string;
   orderLocale?: string;
@@ -62,7 +105,10 @@ export function buildOrderContactMessage(params: {
   shopName?: string;
   isAdminSending?: boolean;
 }): string {
-  const isVi = !params.orderLocale || params.orderLocale === "vi";
+  const loc = (params.orderLocale || "vi").toLowerCase();
+  const isVi = loc === "vi";
+  const tot = params.totalFormatted ? ` (${params.totalFormatted})` : "";
+
   if (params.isAdminSending) {
     if (isVi) {
       return `Chào ${params.shopName || "anh/chị"}, LyePet WholeSale xác nhận đơn hàng sỉ ${params.orderCode}${params.totalFormatted ? ` (Tổng tạm tính: ${params.totalFormatted})` : ""}. Kho xin xác nhận tồn kho, phí vận chuyển và hướng dẫn thanh toán cho đơn này ạ!`;
@@ -70,10 +116,22 @@ export function buildOrderContactMessage(params: {
     return `Hello ${params.shopName || "Partner"}, this is LyePet WholeSale confirming your wholesale order ${params.orderCode}${params.totalFormatted ? ` (Estimated total: ${params.totalFormatted})` : ""}. Please let us confirm stock availability, shipping options, and payment details with you.`;
   }
 
-  if (isVi) {
-    return `Chào Admin LyePet WholeSale, mình cần chốt đơn hàng ${params.orderCode}${params.totalFormatted ? ` (${params.totalFormatted})` : ""}.`;
+  switch (loc) {
+    case "vi":
+      return `Chào Admin LyePet WholeSale, mình cần chốt đơn hàng ${params.orderCode}${tot}.`;
+    case "th":
+      return `[TH] สวัสดี LyePet WholeSale ต้องการยืนยันและชำระเงินสำหรับคำสั่งซื้อส่งรหัส ${params.orderCode}${tot}`;
+    case "id":
+      return `[ID] Halo LyePet WholeSale, saya ingin konfirmasi & pembayaran untuk pesanan grosir ${params.orderCode}${tot}.`;
+    case "ms":
+      return `[MS] Helo LyePet WholeSale, saya ingin mengesahkan & membuat bayaran untuk pesanan borong ${params.orderCode}${tot}.`;
+    case "km":
+      return `[KM] សួស្តី LyePet WholeSale ខ្ញុំចង់បញ្ជាក់ និងទូទាត់ប្រាក់សម្រាប់ការបញ្ជាទិញដុំ ${params.orderCode}${tot}។`;
+    case "lo":
+      return `[LO] ສະບາຍດີ LyePet WholeSale ຂ້ອຍຕ້ອງການຢືນຢັນ ແລະ ຊຳລະເງິນສຳລັບຄຳສັ່ງຊື້ສົ່ງ ${params.orderCode}${tot}.`;
+    default:
+      return `Hello LyePet WholeSale, I would like to confirm & arrange payment for wholesale order ${params.orderCode}${tot}.`;
   }
-  return `Hello LyePet WholeSale, I would like to confirm & arrange payment for wholesale order ${params.orderCode}${params.totalFormatted ? ` (${params.totalFormatted})` : ""}.`;
 }
 
 export function buildOrderContactUrl(params: {

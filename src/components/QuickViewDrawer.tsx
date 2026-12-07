@@ -15,6 +15,7 @@ import {
   Minus,
   Plus,
   Grid3X3,
+  MessageCircle,
 } from "lucide-react";
 import { ColorSizeMatrixPicker } from "@/components/ColorSizeMatrixPicker";
 import type { CatalogProductDTO } from "@/types/wholesale";
@@ -23,9 +24,11 @@ import {
   cleanDimensionText,
   formatVnd,
   getEffectiveUnitPrice,
+  isDefaultVariantLabel,
   normalizeOrderQuantity,
 } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
 import { firePixelEvent } from "@/components/MarketingPixels";
 
@@ -40,7 +43,8 @@ export function QuickViewDrawer({
   isAuthenticated,
   onClose,
 }: QuickViewDrawerProps) {
-  const { dict, tCategory } = useI18n();
+  const { dict, ui, tCategory, formatPrice, formatUsd } = useI18n();
+  const contact = useContactChannel();
   const { addManyItems } = useCartStore();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -102,7 +106,7 @@ export function QuickViewDrawer({
     const set = new Set(
       product.variants
         .map((v) => v.color)
-        .filter((c) => c && c !== "Mặc định")
+        .filter((c) => c && !isDefaultVariantLabel(c))
     );
     return Array.from(set);
   }, [product]);
@@ -230,7 +234,7 @@ export function QuickViewDrawer({
                 onClick={onClose}
                 className="rounded bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
               >
-                Trang chi tiết →
+                {ui.viewDetailPage}
               </Link>
               {product.stockNote && (
                 <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
@@ -244,7 +248,7 @@ export function QuickViewDrawer({
           </div>
           <button
             type="button"
-            aria-label="Đóng chi tiết sản phẩm"
+            aria-label="Close"
             onClick={onClose}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
@@ -257,12 +261,18 @@ export function QuickViewDrawer({
           {/* Gallery & Specs */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
             <div className="sm:col-span-5">
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                 <img
                   src={currentImg}
                   alt={product.name}
                   className="aspect-square w-full object-contain"
                 />
+                {!isAuthenticated && product.category.slug === "ao" && (
+                  <div className="absolute inset-x-2 bottom-2 rounded-lg border border-amber-200 bg-amber-50/95 px-2.5 py-1.5 text-center text-[10px] font-semibold text-amber-900">
+                    <Lock className="mr-1 inline h-3 w-3" />
+                    {ui.stampedPhotoNotice}
+                  </div>
+                )}
               </div>
               {images.length > 1 && (
                 <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap">
@@ -283,7 +293,7 @@ export function QuickViewDrawer({
                     >
                       <img
                         src={src}
-                        alt={`${product.code} ảnh ${idx + 1}`}
+                        alt={`${product.code} #${idx + 1}`}
                         className="h-full w-full object-cover"
                       />
                     </button>
@@ -297,7 +307,7 @@ export function QuickViewDrawer({
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center gap-1.5 font-bold text-slate-800">
                     <Ruler className="h-3.5 w-3.5 text-teal-700" />
-                    Kích thước ({uniqueSizes.length} phân loại)
+                    {ui.dimensionsLabel} ({uniqueSizes.length} {ui.variantsUnit})
                   </div>
                   <p className="mt-1 text-slate-700">
                     {cleanDimensionText(product.dimensions)}
@@ -308,7 +318,7 @@ export function QuickViewDrawer({
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center gap-1.5 font-bold text-slate-800">
                     <Palette className="h-3.5 w-3.5 text-teal-700" />
-                    Màu sắc ({uniqueColors.length} màu — bấm màu để xem ảnh)
+                    {ui.colorCol} ({uniqueColors.length} {ui.colorsUnit} — {ui.tapColorForPhoto})
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {uniqueColors.map((c) => {
@@ -358,7 +368,7 @@ export function QuickViewDrawer({
                     }`}
                   >
                     <Palette className="h-3.5 w-3.5 text-teal-700" />
-                    Chọn từng mẫu
+                    {ui.selectOneByOne}
                   </button>
                   <button
                     type="button"
@@ -370,7 +380,7 @@ export function QuickViewDrawer({
                     }`}
                   >
                     <Grid3X3 className="h-3.5 w-3.5" />
-                    Bảng nhập nhanh dây size
+                    {ui.bulkMatrixTab}
                   </button>
                 </div>
               )}
@@ -397,10 +407,10 @@ export function QuickViewDrawer({
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                     <Palette className="h-4 w-4 text-teal-700" />
-                    1. Chọn màu sắc ({uniqueColors.length} màu)
+                    {ui.colorStep} ({uniqueColors.length} {ui.colorsUnit})
                   </h3>
                   <span className="text-[11px] font-semibold text-teal-700">
-                    Đang chọn: {activeColor}
+                    {ui.currentlySelected}: {activeColor}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -451,7 +461,7 @@ export function QuickViewDrawer({
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                     <Ruler className="h-4 w-4 text-teal-700" />
-                    2. Chọn size — Màu {activeColor} ({activeColorVariants.length} size)
+                    {ui.sizeStep} — {activeColor} ({activeColorVariants.length})
                   </h3>
                   {isAuthenticated && activeColorVariants.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1">
@@ -474,7 +484,7 @@ export function QuickViewDrawer({
                           }}
                           className="rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-700 hover:text-white active:scale-95"
                         >
-                          Đủ size +{step}
+                          +{step}
                         </button>
                       ))}
                       {selectedEntries.length > 0 && (
@@ -483,7 +493,7 @@ export function QuickViewDrawer({
                           onClick={() => setQuantities({})}
                           className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
                         >
-                          Xóa SL
+                          {ui.clearQty}
                         </button>
                       )}
                     </div>
@@ -513,12 +523,17 @@ export function QuickViewDrawer({
                             </div>
                           </div>
                           {isAuthenticated && v.wholesalePrice !== null ? (
-                            <div className="text-xs font-bold tabular-nums text-teal-700">
-                              {formatVnd(v.wholesalePrice)}
+                            <div className="text-right text-xs font-bold tabular-nums text-teal-700">
+                              <div>{formatVnd(v.wholesalePrice)}</div>
+                              {formatUsd(v.wholesalePrice) && (
+                                <div className="text-[10px] font-semibold text-teal-600">
+                                  {formatUsd(v.wholesalePrice)}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                              <Lock className="h-2.5 w-2.5" /> Ẩn giá
+                              <Lock className="h-2.5 w-2.5" /> {ui.hiddenPriceBadge}
                             </span>
                           )}
                         </div>
@@ -533,7 +548,7 @@ export function QuickViewDrawer({
                                   : "bg-emerald-50 text-emerald-700"
                             }`}
                           >
-                            {outOfStock ? "Hết" : `Còn ${v.stockQty}`}
+                            {outOfStock ? ui.outOfStockShort : `${ui.inStockPrefix} ${v.stockQty}`}
                           </span>
 
                           {isAuthenticated && !outOfStock && (
@@ -596,7 +611,7 @@ export function QuickViewDrawer({
                 {/* Selected summary pills across colors */}
                 {selectedEntries.length > 0 && (
                   <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 text-[11px] text-teal-900">
-                    <span className="font-bold">Đã chọn: </span>
+                    <span className="font-bold">{ui.selectedLabel}: </span>
                     {selectedEntries
                       .map(
                         ({ variant, qty }) =>
@@ -633,7 +648,7 @@ export function QuickViewDrawer({
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
                   }`}
                 >
-                  Tất cả ({product.variants.length})
+                  {ui.stockAll} ({product.variants.length})
                 </button>
                 {uniqueSizes.map((s) => (
                   <button
@@ -648,7 +663,7 @@ export function QuickViewDrawer({
                   >
                     {s.size}{" "}
                     <span className="text-[10px] text-slate-500">
-                      (Kho {s.totalStock})
+                      ({ui.stockShortLabel} {s.totalStock})
                     </span>
                   </button>
                 ))}
@@ -659,7 +674,7 @@ export function QuickViewDrawer({
             {isAuthenticated && displayedVariants.length > 1 && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2">
                 <span className="text-[11px] font-bold text-teal-900">
-                  Đặt nhanh đủ phân loại ({displayedVariants.filter((v) => v.stockQty > 0).length} sẵn kho):
+                  {ui.matrixTitle} ({displayedVariants.filter((v) => v.stockQty > 0).length} {ui.inStock}):
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {[1, 2, 5, 10].map((step) => (
@@ -681,7 +696,7 @@ export function QuickViewDrawer({
                       }}
                       className="min-h-[30px] rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 shadow-2xs transition-colors hover:bg-teal-700 hover:text-white active:scale-95"
                     >
-                      Mỗi loại +{step}
+                      +{step}
                     </button>
                   ))}
                   {selectedEntries.length > 0 && (
@@ -690,7 +705,7 @@ export function QuickViewDrawer({
                       onClick={() => setQuantities({})}
                       className="min-h-[30px] rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
                     >
-                      Xóa SL
+                      {ui.clearQty}
                     </button>
                   )}
                 </div>
@@ -725,7 +740,7 @@ export function QuickViewDrawer({
                         />
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {v.color && v.color !== "Mặc định" && (
+                            {v.color && !isDefaultVariantLabel(v.color) && (
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-800">
                                 {v.color}
                               </span>
@@ -743,12 +758,17 @@ export function QuickViewDrawer({
                         </div>
                       </div>
                       {isAuthenticated && v.wholesalePrice !== null ? (
-                        <div className="text-sm font-bold tabular-nums text-teal-700">
-                          {formatVnd(v.wholesalePrice)}
+                        <div className="text-right text-sm font-bold tabular-nums text-teal-700">
+                          <div>{formatVnd(v.wholesalePrice)}</div>
+                          {formatUsd(v.wholesalePrice) && (
+                            <div className="text-[10px] font-semibold text-teal-600">
+                              {formatUsd(v.wholesalePrice)}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                          Ẩn giá
+                          {ui.hiddenPriceBadge}
                         </span>
                       )}
                     </div>
@@ -766,9 +786,9 @@ export function QuickViewDrawer({
                         >
                           {outOfStock
                             ? v.stockStatus === "INCOMING"
-                              ? "Đang về"
-                              : "Tạm hết"
-                            : `Còn ${v.stockQty} ${v.packUnit}`}
+                              ? ui.incomingShort
+                              : ui.outOfStock
+                            : `${ui.inStockPrefix} ${v.stockQty} ${v.packUnit}`}
                         </span>
 
                         {!outOfStock && (
@@ -834,11 +854,11 @@ export function QuickViewDrawer({
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                   <tr>
-                    <th className="px-3.5 py-2.5">Màu sắc</th>
-                    <th className="px-3 py-2.5">Kích thước / Mã</th>
-                    <th className="px-3 py-2.5">Giá sỉ</th>
-                    <th className="px-3 py-2.5 text-right">Tồn kho riêng</th>
-                    <th className="px-3.5 py-2.5 text-right">Số lượng đặt</th>
+                    <th className="px-3.5 py-2.5">{ui.colorCol}</th>
+                    <th className="px-3 py-2.5">{ui.sizeSkuCol}</th>
+                    <th className="px-3 py-2.5">{ui.wholesalePriceCol}</th>
+                    <th className="px-3 py-2.5 text-right">{ui.variantStockCol}</th>
+                    <th className="px-3.5 py-2.5 text-right">{ui.orderQtyCol}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -877,7 +897,7 @@ export function QuickViewDrawer({
                                   : "bg-slate-100 text-slate-800 group-hover:bg-teal-50 group-hover:text-teal-800"
                               }`}
                             >
-                              {v.color || "Mặc định"}
+                              {v.color || v.variantName}
                             </span>
                           </button>
                         </td>
@@ -895,11 +915,16 @@ export function QuickViewDrawer({
                         <td className="px-3 py-2.5">
                           {isAuthenticated && v.wholesalePrice !== null ? (
                             <div className="font-bold tabular-nums text-teal-700">
-                              {formatVnd(v.wholesalePrice)}
+                              <div>{formatVnd(v.wholesalePrice)}</div>
+                              {formatUsd(v.wholesalePrice) && (
+                                <div className="text-[10px] font-semibold text-teal-600">
+                                  {formatUsd(v.wholesalePrice)}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
-                              <Lock className="h-3 w-3" /> Ẩn giá
+                              <Lock className="h-3 w-3" /> {ui.hiddenPriceBadge}
                             </span>
                           )}
                         </td>
@@ -907,8 +932,8 @@ export function QuickViewDrawer({
                           {outOfStock ? (
                             <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                               {v.stockStatus === "INCOMING"
-                                ? "Đang về"
-                                : "Tạm hết"}
+                                ? ui.incomingShort
+                                : ui.outOfStock}
                             </span>
                           ) : (
                             <span
@@ -918,7 +943,7 @@ export function QuickViewDrawer({
                                   : "bg-emerald-50 text-emerald-700"
                               }`}
                             >
-                              Còn {v.stockQty}
+                              {ui.inStockPrefix} {v.stockQty}
                             </span>
                           )}
                         </td>
@@ -1001,46 +1026,83 @@ export function QuickViewDrawer({
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs text-slate-600">
-                  Đã chọn{" "}
+                  {ui.selectedLabel}:{" "}
                   <strong className="text-slate-900">
-                    {selectedEntries.length} màu/size
+                    {selectedEntries.length} {ui.variantsUnit}
                   </strong>{" "}
-                  ({selectedEntries.reduce((s, e) => s + e.qty, 0)} cái)
+                  ({selectedEntries.reduce((s, e) => s + e.qty, 0)} {ui.pcsUnit})
                 </div>
                 <div className="text-base font-bold tabular-nums text-teal-700">
-                  {formatVnd(previewTotal)}
+                  {formatPrice(previewTotal)}
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={selectedEntries.length === 0}
-                onClick={handleAddAll}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-              >
-                {addedFeedback ? (
-                  <>
-                    <Check className="h-4 w-4" /> {dict.catalog.added}
-                  </>
-                ) : (
-                  <>
-                    <ShoppingCart className="h-4 w-4" /> {dict.quickView.addToCart}
-                  </>
-                )}
-              </button>
+              <div className="flex items-center gap-2">
+                <a
+                  href={contact.buildProductChatUrl(product.code, product.name)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+                    contact.isWhatsApp
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                      : "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                  }`}
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span className="hidden sm:inline">{ui.askModelChat}</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={selectedEntries.length === 0}
+                  onClick={handleAddAll}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  {addedFeedback ? (
+                    <>
+                      <Check className="h-4 w-4" /> {dict.catalog.added}
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingCart className="h-4 w-4" /> {dict.quickView.addToCart}
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-slate-600">
-                <PackageCheck className="h-4 w-4 text-teal-700" />
-                Đăng nhập đại lý để xem giá sỉ và lên đơn.
+                <PackageCheck className="h-4 w-4 shrink-0 text-teal-700" />
+                <span>{ui.guestBannerSub}</span>
               </div>
-              <Link
-                href="/login"
-                onClick={onClose}
-                className="inline-flex min-h-[44px] items-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
-              >
-                Đăng nhập
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={contact.buildProductChatUrl(product.code, product.name)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white ${
+                    contact.isWhatsApp
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-blue-600 hover:bg-blue-700"
+                  }`}
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  {ui.askModelChat}
+                </a>
+                <Link
+                  href="/chinh-sach-si"
+                  onClick={onClose}
+                  className="inline-flex min-h-[40px] items-center rounded-xl border border-teal-700 bg-white px-3.5 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50"
+                >
+                  {ui.register30s}
+                </Link>
+                <Link
+                  href="/login"
+                  onClick={onClose}
+                  className="inline-flex min-h-[40px] items-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  {ui.loginNow}
+                </Link>
+              </div>
             </div>
           )}
         </div>

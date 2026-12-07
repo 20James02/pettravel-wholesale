@@ -330,7 +330,7 @@ export function AdminSettingsClient({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block font-semibold text-slate-700">
-              Số WhatsApp Admin (kèm mã quốc gia, VD: +84901888999)
+              Số WhatsApp Admin (kèm mã quốc gia, VD: +84868247625)
             </label>
             <input
               type="text"
@@ -338,7 +338,7 @@ export function AdminSettingsClient({
               onChange={(e) =>
                 setForm({ ...form, whatsappPhone: e.target.value })
               }
-              placeholder="+84901888999"
+              placeholder="+84868247625"
               className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
             />
           </div>
@@ -356,7 +356,7 @@ export function AdminSettingsClient({
               className="w-full rounded-xl border border-slate-200 px-3 py-2"
             />
           </div>
-          <div className="sm:col-span-2">
+          <div>
             <label className="mb-1 block font-semibold text-slate-700">
               Liên kết Nhóm sỉ WhatsApp (tùy chọn)
             </label>
@@ -367,6 +367,25 @@ export function AdminSettingsClient({
                 setForm({ ...form, whatsappGroupUrl: e.target.value })
               }
               placeholder="https://chat.whatsapp.com/..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">
+              Tỷ giá quy đổi USD tham khảo (1 USD = ? VNĐ cho khách quốc tế)
+            </label>
+            <input
+              type="number"
+              min={10000}
+              max={100000}
+              step={100}
+              value={form.usdExchangeRate ?? 25500}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  usdExchangeRate: Math.max(10000, Number(e.target.value || 25500)),
+                })
+              }
               className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
             />
           </div>

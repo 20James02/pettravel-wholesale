@@ -12,7 +12,9 @@ import {
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
 import {
+  buildLocalizedRegisterSample,
   buildOrderContactUrl,
+  buildProductInquiryMessage,
   buildWhatsAppUrl,
   buildZaloUrl,
   normalizeWhatsAppDigits,
@@ -32,6 +34,7 @@ interface ContactChannelContextValue {
   groupUrl: string;
   sampleMessage: string;
   buildChatUrl: (prefillText?: string) => string;
+  buildProductChatUrl: (code: string, name: string) => string;
   buildOrderUrl: (orderCode: string, totalFormatted?: string) => string;
 }
 
@@ -82,7 +85,9 @@ export function ContactChannelProvider({
       ? (settings.whatsappGroupUrl || "").trim()
       : (settings.zaloGroupUrl || "").trim();
     const sampleMessage = isWhatsApp
-      ? settings.whatsappSampleMessage?.trim() || settings.zaloSampleMessage
+      ? locale === "en"
+        ? settings.whatsappSampleMessage?.trim() || buildLocalizedRegisterSample("en")
+        : buildLocalizedRegisterSample(locale)
       : settings.zaloSampleMessage;
 
     return {
@@ -98,8 +103,14 @@ export function ContactChannelProvider({
       sampleMessage,
       buildChatUrl: (prefillText?: string) =>
         isWhatsApp
-          ? buildWhatsAppUrl(adminPhone, prefillText)
+          ? buildWhatsAppUrl(adminPhone, prefillText ?? sampleMessage)
           : buildZaloUrl(settings.zaloPhone),
+      buildProductChatUrl: (code: string, name: string) => {
+        const msg = buildProductInquiryMessage({ locale, code, name });
+        return isWhatsApp
+          ? buildWhatsAppUrl(adminPhone, msg)
+          : buildZaloUrl(settings.zaloPhone);
+      },
       buildOrderUrl: (orderCode: string, totalFormatted?: string) =>
         buildOrderContactUrl({
           channel,

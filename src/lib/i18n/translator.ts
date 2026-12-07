@@ -498,3 +498,45 @@ export async function prewarmAllLocales(texts: string[]): Promise<void> {
     )
   );
 }
+
+/**
+ * Translates stored OrderItem / QuickOrder line items (productName, variantName, packUnit)
+ * using GLOSSARY + TranslationCache when locale !== "vi".
+ */
+export async function localizeLineItems<
+  T extends { productName: string; variantName: string; packUnit: string },
+>(items: T[], locale: Locale): Promise<T[]> {
+  if (locale === "vi" || items.length === 0) return items;
+
+  const texts: string[] = [];
+  for (const it of items) {
+    if (it.productName) texts.push(it.productName);
+    if (it.packUnit) texts.push(it.packUnit);
+    if (it.variantName) {
+      const parts = it.variantName.split("·").map((s) => s.trim()).filter(Boolean);
+      if (parts.length > 1) {
+        texts.push(...parts);
+      } else {
+        texts.push(it.variantName);
+      }
+    }
+  }
+
+  const tMap = await translateTexts(texts, locale);
+  const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
+
+  return items.map((it) => {
+    let nextVariantName = it.variantName;
+    if (it.variantName) {
+      const parts = it.variantName.split("·").map((s) => s.trim()).filter(Boolean);
+      nextVariantName =
+        parts.length > 1 ? parts.map(tr).join(" · ") : tr(it.variantName);
+    }
+    return {
+      ...it,
+      productName: tr(it.productName),
+      variantName: nextVariantName,
+      packUnit: tr(it.packUnit),
+    };
+  });
+}

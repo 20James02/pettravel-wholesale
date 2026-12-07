@@ -10,6 +10,13 @@ import {
 } from "@/lib/i18n/config";
 import { DICTIONARIES, type Dictionary } from "@/lib/i18n/dictionaries";
 import { getUiStrings, type UiStrings } from "@/lib/i18n/ui-strings";
+import { useSettings } from "@/components/SettingsProvider";
+import {
+  DEFAULT_USD_RATE,
+  formatPriceByLocale,
+  formatUsdApprox,
+  formatVnd,
+} from "@/lib/text";
 
 interface I18nContextValue {
   locale: Locale;
@@ -17,6 +24,9 @@ interface I18nContextValue {
   dict: Dictionary;
   ui: UiStrings;
   tCategory: (slug: string, fallback: string) => string;
+  usdRate: number;
+  formatPrice: (vndAmount: number) => string;
+  formatUsd: (vndAmount: number) => string | null;
 }
 
 const I18nContext = createContext<I18nContextValue>({
@@ -25,6 +35,9 @@ const I18nContext = createContext<I18nContextValue>({
   dict: DICTIONARIES[DEFAULT_LOCALE],
   ui: getUiStrings(DEFAULT_LOCALE),
   tCategory: (_slug, fallback) => fallback,
+  usdRate: DEFAULT_USD_RATE,
+  formatPrice: (amt) => formatVnd(amt),
+  formatUsd: () => null,
 });
 
 export function I18nProvider({
@@ -35,7 +48,9 @@ export function I18nProvider({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const settings = useSettings();
   const [locale, setLocaleState] = useState<Locale>(initialLocale);
+  const usdRate = settings.usdExchangeRate || DEFAULT_USD_RATE;
 
   useEffect(() => {
     try {
@@ -79,9 +94,13 @@ export function I18nProvider({
       ui,
       tCategory: (slug: string, fallback: string) =>
         dict.categories[slug] || fallback,
+      usdRate,
+      formatPrice: (amt: number) => formatPriceByLocale(amt, locale, usdRate),
+      formatUsd: (amt: number) =>
+        locale === "vi" ? null : formatUsdApprox(amt, usdRate),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locale]);
+  }, [locale, usdRate]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

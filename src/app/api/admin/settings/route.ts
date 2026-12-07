@@ -32,6 +32,7 @@ const settingsSchema = z.object({
   firstOrderDepositAmount: z.number().int().min(0),
   minOrderAmount: z.number().int().min(0).optional(),
   freeshipThreshold: z.number().int().min(0),
+  usdExchangeRate: z.number().int().min(10000).max(100000).optional(),
   supportHotline: z.string().trim().min(8).max(25),
   ogTitle: z.string().trim().min(2).max(160).optional(),
   ogDescription: z.string().trim().min(2).max(360).optional(),

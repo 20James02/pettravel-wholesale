@@ -23,6 +23,7 @@ import {
   cleanDimensionText,
   formatVnd,
   getEffectiveUnitPrice,
+  isDefaultVariantLabel,
   type TierPrice,
 } from "@/lib/text";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
@@ -69,25 +70,29 @@ export function ProductDetailClient({
   product: ProductDetailDTO;
 }) {
   const contact = useContactChannel();
-  const { ui } = useI18n();
+  const { ui, formatPrice, formatUsd } = useI18n();
   const addItem = useCartStore((s) => s.addItem);
+
+  const fallbackColor = product.variants[0]?.color || "Standard";
+  const fallbackSize =
+    product.variants[0]?.size || product.variants[0]?.variantName || "Standard";
 
   const colors = useMemo(
     () =>
       Array.from(
-        new Set(product.variants.map((v) => v.color || "Mặc định"))
+        new Set(product.variants.map((v) => v.color || fallbackColor))
       ),
-    [product.variants]
+    [product.variants, fallbackColor]
   );
 
   const defaultVar =
     product.variants.find((v) => v.stockQty > 0) || product.variants[0];
 
   const [selectedColor, setSelectedColor] = useState(
-    defaultVar?.color || "Mặc định"
+    defaultVar?.color || fallbackColor
   );
   const [selectedSize, setSelectedSize] = useState(
-    defaultVar?.size || defaultVar?.variantName || "Tiêu chuẩn"
+    defaultVar?.size || defaultVar?.variantName || fallbackSize
   );
   const [activeImage, setActiveImage] = useState(
     product.images[0] || product.imageUrl || "/brand-logo.png"
@@ -105,28 +110,41 @@ export function ProductDetailClient({
     });
   }, [product.code, product.name, product.categoryName]);
 
+  useEffect(() => {
+    const dv =
+      product.variants.find((v) => v.stockQty > 0) || product.variants[0];
+    if (dv) {
+      setSelectedColor(dv.color || fallbackColor);
+      setSelectedSize(dv.size || dv.variantName || fallbackSize);
+    }
+  }, [product.variants, fallbackColor, fallbackSize]);
+
   const distinctSizesCount = useMemo(
     () =>
       new Set(
-        product.variants.map((v) => v.size || v.variantName || "Tiêu chuẩn")
+        product.variants.map((v) => v.size || v.variantName || fallbackSize)
       ).size,
-    [product.variants]
+    [product.variants, fallbackSize]
   );
-  const supportsMatrix = colors.length >= 2 && distinctSizesCount >= 2;
+  const nonDefaultColorsCount = useMemo(
+    () => colors.filter((c) => !isDefaultVariantLabel(c)).length,
+    [colors]
+  );
+  const supportsMatrix = nonDefaultColorsCount >= 2 && distinctSizesCount >= 2;
 
   const sizesForColor = useMemo(() => {
     const matched = product.variants.filter(
-      (v) => (v.color || "Mặc định") === selectedColor
+      (v) => (v.color || fallbackColor) === selectedColor
     );
     return matched.length > 0 ? matched : product.variants;
-  }, [product.variants, selectedColor]);
+  }, [product.variants, selectedColor, fallbackColor]);
 
   const activeVariant = useMemo(() => {
     const exact = sizesForColor.find(
-      (v) => (v.size || v.variantName || "Tiêu chuẩn") === selectedSize
+      (v) => (v.size || v.variantName || fallbackSize) === selectedSize
     );
     return exact || sizesForColor[0] || product.variants[0];
-  }, [sizesForColor, selectedSize, product.variants]);
+  }, [sizesForColor, selectedSize, product.variants, fallbackSize]);
 
   const effectivePrice =
     product.isAuthenticated &&
@@ -186,16 +204,15 @@ export function ProductDetailClient({
   const handleShare = () => {
     if (typeof window === "undefined") return;
     const url = window.location.href;
-    const text = `${product.code} - ${product.name} (${product.categoryName}) — Nguồn sỉ tận kho LyePet WholeSale:\n${url}`;
+    const text = `${product.code} - ${product.name} (${product.categoryName}) — ${ui.shareClipboardSuffix}:\n${url}`;
     navigator.clipboard?.writeText(text);
     setCopiedShare(true);
     setTimeout(() => setCopiedShare(false), 1800);
   };
 
-  const directChatHref = contact.buildChatUrl(
-    contact.isWhatsApp
-      ? `Hello LyePet WholeSale, I'm interested in wholesale pricing for ${product.code} - ${product.name}`
-      : undefined
+  const directChatHref = contact.buildProductChatUrl(
+    product.code,
+    product.name
   );
   const cleanDim = cleanDimensionText(
     activeVariant?.dimensions || product.dimensions
@@ -215,6 +232,19 @@ export function ProductDetailClient({
             <div className="absolute inset-x-3 bottom-3 rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-2 text-center text-[11px] font-semibold text-amber-900 shadow-xs">
               <Lock className="mr-1 inline h-3.5 w-3.5" />
               {ui.stampedPhotoNotice}
+              <a
+                href={directChatHref}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                  contact.isWhatsApp
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                }`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {ui.askModelChat}
+              </a>
             </div>
           )}
         </div>
@@ -234,7 +264,7 @@ export function ProductDetailClient({
               >
                 <img
                   src={img}
-                  alt={`${product.name} ảnh ${i + 1}`}
+                  alt={`${product.name} #${i + 1}`}
                   loading="lazy"
                   className="h-full w-full object-cover"
                 />
@@ -313,9 +343,16 @@ export function ProductDetailClient({
                 <div className="text-[11px] font-bold uppercase text-teal-800">
                   {ui.dealerPrice}
                 </div>
-                <div className="mt-0.5 text-2xl font-bold tabular-nums text-teal-700">
-                  {formatVnd(effectivePrice)}
-                  <span className="ml-1 text-xs font-normal text-slate-500">
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                  <span className="text-2xl font-bold tabular-nums text-teal-700">
+                    {formatVnd(effectivePrice)}
+                  </span>
+                  {formatUsd(effectivePrice) && (
+                    <span className="rounded-md bg-teal-100/80 px-2 py-0.5 font-mono text-xs font-bold text-teal-900">
+                      {formatUsd(effectivePrice)}
+                    </span>
+                  )}
+                  <span className="text-xs font-normal text-slate-500">
                     /{activeVariant.packUnit}
                   </span>
                 </div>
@@ -339,7 +376,7 @@ export function ProductDetailClient({
                     key={tp.minQty}
                     className="rounded-lg bg-white px-2 py-1 font-semibold text-teal-900 shadow-2xs"
                   >
-                    Từ {tp.minQty}+: <b>{formatVnd(tp.price)}</b>
+                    {ui.tierFromPrefix} {tp.minQty}+: <b>{formatPrice(tp.price)}</b>
                   </span>
                 ))}
               </div>
@@ -380,7 +417,7 @@ export function ProductDetailClient({
                     }`}
                   >
                     <MessageCircle className="h-3.5 w-3.5" />{" "}
-                    {contact.isWhatsApp ? "Chat WhatsApp" : "Nhắn Zalo"}
+                    {ui.askModelChat}
                   </a>
                 </div>
               </div>
@@ -448,11 +485,11 @@ export function ProductDetailClient({
                     onClick={() => {
                       setSelectedColor(cl);
                       const firstForColor = product.variants.find(
-                        (v) => (v.color || "Mặc định") === cl
+                        (v) => (v.color || fallbackColor) === cl
                       );
                       if (firstForColor) {
                         setSelectedSize(
-                          firstForColor.size || firstForColor.variantName || "Tiêu chuẩn"
+                          firstForColor.size || firstForColor.variantName || fallbackSize
                         );
                         if (!product.hideStampedPhoto && firstForColor.imageUrl) {
                           setActiveImage(firstForColor.imageUrl);
@@ -469,6 +506,19 @@ export function ProductDetailClient({
                   </button>
                 ))}
               </div>
+              <a
+                href={directChatHref}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                  contact.isWhatsApp
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                }`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {ui.askModelChat}
+              </a>
             </div>
           )}
 
@@ -481,7 +531,7 @@ export function ProductDetailClient({
             </div>
             <div className="flex flex-wrap gap-1.5">
               {sizesForColor.map((v) => {
-                const szLabel = v.size || v.variantName || "Tiêu chuẩn";
+                const szLabel = v.size || v.variantName || fallbackSize;
                 const isSelected = activeVariant?.id === v.id;
                 return (
                   <button
@@ -553,6 +603,19 @@ export function ProductDetailClient({
                   </>
                 )}
               </button>
+              <a
+                href={directChatHref}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                  contact.isWhatsApp
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                }`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {ui.askModelChat}
+              </a>
             </div>
           )}
         </div>

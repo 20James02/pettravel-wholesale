@@ -7,6 +7,9 @@ import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { queryCatalog } from "@/lib/catalog";
 import { getServerLocale } from "@/lib/i18n/server-locale";
+import { DICTIONARIES } from "@/lib/i18n/dictionaries";
+import { getUiStrings } from "@/lib/i18n/ui-strings";
+import { translateTexts } from "@/lib/i18n/translator";
 import { CatalogBrowser } from "@/components/CatalogBrowser";
 import {
   buildBreadcrumbJsonLd,
@@ -24,7 +27,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
+  const [{ slug }, locale] = await Promise.all([params, getServerLocale()]);
   const category = await prisma.category.findUnique({
     where: { slug },
     select: {
@@ -41,7 +44,7 @@ export async function generateMetadata({
   });
 
   if (!category) {
-    return { title: "Không tìm thấy danh mục | LyePet WholeSale" };
+    return { title: "LyePet WholeSale" };
   }
 
   const copy = getCategorySeoCopy(
@@ -49,6 +52,13 @@ export async function generateMetadata({
     category.slug,
     category._count.products
   );
+  let headline = copy.headline;
+  let intro = copy.intro;
+  if (locale !== "vi") {
+    const tMap = await translateTexts([copy.headline, copy.intro], locale);
+    headline = tMap.get(copy.headline.trim()) || copy.headline;
+    intro = tMap.get(copy.intro.trim()) || copy.intro;
+  }
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/danh-muc/${category.slug}`;
   const ogImg = toAbsoluteUrl(
@@ -56,8 +66,8 @@ export async function generateMetadata({
   );
 
   return {
-    title: `${copy.headline} | LyePet WholeSale`,
-    description: copy.intro,
+    title: `${headline} | LyePet WholeSale`,
+    description: intro,
     alternates: { canonical },
     openGraph: {
       type: "website",
@@ -119,16 +129,35 @@ export default async function CategorySeoPage({
     category.slug,
     catalogData.products.length
   );
+  const ui = getUiStrings(locale);
+  const catDict = DICTIONARIES[locale]?.categories || {};
+  const tCategoryName =
+    locale === "vi" ? category.name : catDict[category.slug] || category.name;
+
+  let tHeadline = copy.headline;
+  let tIntro = copy.intro;
+  let tFaqs = copy.faqs;
+  if (locale !== "vi") {
+    const texts = [copy.headline, copy.intro];
+    for (const f of copy.faqs) {
+      texts.push(f.q, f.a);
+    }
+    const tMap = await translateTexts(texts, locale);
+    const tr = (s: string) => tMap.get(s.trim()) || s;
+    tHeadline = tr(copy.headline);
+    tIntro = tr(copy.intro);
+    tFaqs = copy.faqs.map((f) => ({ q: tr(f.q), a: tr(f.a) }));
+  }
 
   const breadcrumbLd = buildBreadcrumbJsonLd([
-    { name: "Trang chủ", path: "/" },
-    { name: category.name, path: `/danh-muc/${category.slug}` },
+    { name: ui.home, path: "/" },
+    { name: tCategoryName, path: `/danh-muc/${category.slug}` },
   ]);
 
   const faqLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: copy.faqs.map((f) => ({
+    mainEntity: tFaqs.map((f) => ({
       "@type": "Question",
       name: f.q,
       acceptedAnswer: {
@@ -156,28 +185,28 @@ export default async function CategorySeoPage({
           className="flex flex-wrap items-center gap-1 text-xs text-slate-500"
         >
           <Link href="/" className="font-semibold hover:text-teal-700">
-            Trang chủ
+            {ui.home}
           </Link>
           <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-          <span className="font-bold text-teal-800">{category.name}</span>
+          <span className="font-bold text-teal-800">{tCategoryName}</span>
         </nav>
 
         <h1 className="mt-2 text-lg font-bold text-slate-900 sm:text-xl">
-          {copy.headline}
+          {tHeadline}
         </h1>
         <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-slate-600 sm:text-sm">
-          {copy.intro}
+          {tIntro}
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-teal-800">
           <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1">
-            <Layers className="h-3.5 w-3.5" /> Trộn màu &amp; size linh hoạt
+            <Layers className="h-3.5 w-3.5" /> {ui.promiseMix2m}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1">
-            <Truck className="h-3.5 w-3.5" /> Gửi chành xe toàn quốc
+            <Truck className="h-3.5 w-3.5" /> {ui.promiseCargo}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1">
-            <ShieldCheck className="h-3.5 w-3.5" /> Giá sỉ bảo mật cho Pet Shop
+            <ShieldCheck className="h-3.5 w-3.5" /> {ui.promiseEinvoice}
           </span>
         </div>
 
@@ -185,19 +214,23 @@ export default async function CategorySeoPage({
         <div className="mt-3.5 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">
           {allCategories
             .filter((c) => c._count.products > 0)
-            .map((c) => (
-              <Link
-                key={c.id}
-                href={`/danh-muc/${c.slug}`}
-                className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
-                  c.slug === category.slug
-                    ? "bg-teal-700 text-white"
-                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600 hover:text-teal-700"
-                }`}
-              >
-                {c.name} ({c._count.products})
-              </Link>
-            ))}
+            .map((c) => {
+              const cName =
+                locale === "vi" ? c.name : catDict[c.slug] || c.name;
+              return (
+                <Link
+                  key={c.id}
+                  href={`/danh-muc/${c.slug}`}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
+                    c.slug === category.slug
+                      ? "bg-teal-700 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                  }`}
+                >
+                  {cName} ({c._count.products})
+                </Link>
+              );
+            })}
         </div>
       </section>
 
@@ -205,7 +238,7 @@ export default async function CategorySeoPage({
       <Suspense
         fallback={
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
-            Đang tải danh mục sản phẩm...
+            {ui.searchingStatus}
           </div>
         }
       >
@@ -215,10 +248,10 @@ export default async function CategorySeoPage({
       {/* Pet Shop Wholesale FAQ */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <h2 className="text-sm font-bold text-slate-900">
-          Câu hỏi thường gặp khi nhập sỉ {category.name} tại LyePet WholeSale
+          {ui.faqTitle} — {tCategoryName}
         </h2>
         <div className="mt-3 divide-y divide-slate-100">
-          {copy.faqs.map((faq, idx) => (
+          {tFaqs.map((faq, idx) => (
             <div key={idx} className="py-3 first:pt-0 last:pb-0">
               <h3 className="text-xs font-bold text-slate-900 sm:text-sm">
                 {faq.q}

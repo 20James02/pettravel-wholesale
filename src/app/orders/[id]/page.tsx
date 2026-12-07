@@ -127,7 +127,8 @@ export default function OrderDetailPage({
   const { addManyItems, openCart } = useCartStore();
   const settings = useSettings();
   const contact = useContactChannel();
-  const { locale } = useI18n();
+  const { locale, dict, ui, formatPrice, formatUsd } = useI18n();
+  const isVi = locale === "vi";
   const cleanAdminZalo = settings.zaloPhone.replace(/\D/g, "") || "0868247625";
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -198,7 +199,7 @@ export default function OrderDetailPage({
   useEffect(() => {
     fetchOrder();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, locale]);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard?.writeText(text);
@@ -233,7 +234,9 @@ export default function OrderDetailPage({
   const handleCancelOrder = async () => {
     if (
       !window.confirm(
-        "Bạn chắc chắn muốn hủy đơn hàng này? Tồn kho sẽ được hoàn lại tự động."
+        isVi
+          ? "Bạn chắc chắn muốn hủy đơn hàng này? Tồn kho sẽ được hoàn lại tự động."
+          : "Cancel this order? Reserved stock will be restored automatically."
       )
     ) {
       return;
@@ -328,7 +331,7 @@ export default function OrderDetailPage({
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-        Đang tải chi tiết quy trình đơn hàng...
+        {ui.searchingStatus}
       </div>
     );
   }
@@ -337,19 +340,32 @@ export default function OrderDetailPage({
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center">
         <p className="text-sm font-bold text-rose-700">
-          {error || "Không tìm thấy đơn hàng"}
+          {error || (isVi ? "Không tìm thấy đơn hàng" : "Order not found")}
         </p>
         <Link
           href="/orders"
           className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Quay lại danh sách đơn
+          <ArrowLeft className="h-3.5 w-3.5" /> {dict.nav.orders}
         </Link>
       </div>
     );
   }
 
   const statusMeta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.PENDING;
+  const EN_STATUS_BADGE: Record<OrderStatus, string> = {
+    PENDING: isOrderWhatsAppLocal(order.contactChannel, contact.isWhatsApp)
+      ? "Awaiting WhatsApp Confirmation"
+      : "Awaiting Zalo Confirmation",
+    CONFIRMED: "Confirmed",
+    PACKING: "Packing",
+    SHIPPED: "Shipped",
+    COMPLETED: "Completed",
+    CANCELLED: "Cancelled",
+  };
+  function isOrderWhatsAppLocal(ch?: string, fallbackWa?: boolean) {
+    return ch === "WHATSAPP" || Boolean(fallbackWa);
+  }
   const currentStepIdx = getStepIndex(order.status);
   const timeline = parseTimeline(order.timelineJson);
   const effectiveOrderChannel: "ZALO" | "WHATSAPP" =
@@ -367,8 +383,8 @@ export default function OrderDetailPage({
     channel: effectiveOrderChannel,
     phone: directContactPhone,
     orderCode: order.orderCode,
-    orderLocale: order.orderLocale || (isOrderWhatsApp ? "en" : "vi"),
-    totalFormatted: formatVnd(order.totalAmount),
+    orderLocale: locale !== "vi" ? locale : order.orderLocale || (isOrderWhatsApp ? "en" : "vi"),
+    totalFormatted: formatPrice(order.totalAmount),
   });
   const directGroupUrl = isOrderWhatsApp
     ? (settings.whatsappGroupUrl || "").trim()
@@ -393,9 +409,11 @@ export default function OrderDetailPage({
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.badgeClass}`}
               >
-                {isOrderWhatsApp && order.status === "PENDING"
-                  ? "Awaiting WhatsApp Confirmation"
-                  : statusMeta.label}
+                {isVi
+                  ? isOrderWhatsApp && order.status === "PENDING"
+                    ? "Chờ WhatsApp chốt đơn"
+                    : statusMeta.label
+                  : EN_STATUS_BADGE[order.status] || statusMeta.label}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -480,10 +498,14 @@ export default function OrderDetailPage({
           order.invoiceStatus === "DRAFT_SENT"
             ? {
                 tone: "border-blue-300 bg-blue-50/90 text-blue-950",
-                badge: "Cần xác nhận HĐĐT",
+                badge: isVi ? "Cần xác nhận HĐĐT" : "Confirm Draft Invoice",
                 badgeClass: "bg-blue-700 text-white",
-                title: "Admin đã gửi bản nháp Hóa đơn điện tử — Vui lòng kiểm tra & xác nhận",
-                desc: "Kéo xuống mục Hóa đơn điện tử để xem file PDF nháp. Nếu đúng thông tin hãy bấm Xác nhận để Admin xuất hóa đơn chính thức.",
+                title: isVi
+                  ? "Admin đã gửi bản nháp Hóa đơn điện tử — Vui lòng kiểm tra & xác nhận"
+                  : "Draft E-Invoice Ready — Please Review & Confirm",
+                desc: isVi
+                  ? "Kéo xuống mục Hóa đơn điện tử để xem file PDF nháp. Nếu đúng thông tin hãy bấm Xác nhận để Admin xuất hóa đơn chính thức."
+                  : "Review the draft PDF in the E-Invoice card below and click Confirm to issue the official VAT invoice.",
               }
             : order.status === "PENDING"
             ? {
@@ -504,29 +526,39 @@ export default function OrderDetailPage({
             : order.status === "CONFIRMED" || order.status === "PACKING"
             ? {
                 tone: "border-teal-200 bg-teal-50/70 text-teal-950",
-                badge: "Đang xử lý tại kho",
+                badge: isVi ? "Đang xử lý tại kho" : "Warehouse Packing",
                 badgeClass: "bg-teal-700 text-white",
-                title: "Đơn hàng đã được chốt — Kho đang soạn & đóng gói",
+                title: isVi
+                  ? "Đơn hàng đã được chốt — Kho đang soạn & đóng gói"
+                  : "Order Confirmed — Warehouse is Preparing Shipment",
                 desc: order.trackingNote
-                  ? `Ghi chú vận chuyển: ${order.trackingNote}`
-                  : "Mã vận đơn / thông tin chành xe sẽ được cập nhật ngay khi bàn giao vận chuyển.",
+                  ? `${isVi ? "Ghi chú vận chuyển" : "Tracking"}: ${order.trackingNote}`
+                  : isVi
+                    ? "Mã vận đơn / thông tin chành xe sẽ được cập nhật ngay khi bàn giao vận chuyển."
+                    : "Tracking / forwarder details will be updated once dispatched.",
               }
             : order.status === "SHIPPED"
             ? {
                 tone: "border-emerald-200 bg-emerald-50/80 text-emerald-950",
-                badge: "Đang giao hàng",
+                badge: isVi ? "Đang giao hàng" : "In Transit",
                 badgeClass: "bg-emerald-700 text-white",
-                title: "Đơn hàng đang trên đường giao đến bạn",
+                title: isVi
+                  ? "Đơn hàng đang trên đường giao đến bạn"
+                  : "Your Wholesale Order is On the Way",
                 desc: order.trackingNote
-                  ? `Thông tin vận chuyển: ${order.trackingNote}`
-                  : "Vui lòng chú ý điện thoại khi nhà xe / đơn vị vận chuyển liên hệ.",
+                  ? `${isVi ? "Thông tin vận chuyển" : "Tracking"}: ${order.trackingNote}`
+                  : isVi
+                    ? "Vui lòng chú ý điện thoại khi nhà xe / đơn vị vận chuyển liên hệ."
+                    : "Please watch for carrier / forwarder delivery notifications.",
               }
             : {
                 tone: "border-emerald-200 bg-emerald-50/70 text-emerald-950",
-                badge: "Hoàn thành",
+                badge: isVi ? "Hoàn thành" : "Completed",
                 badgeClass: "bg-emerald-700 text-white",
-                title: "Đơn hàng đã hoàn thành!",
-                desc: "Cảm ơn đại lý đã nhập hàng tại LyePet WholeSale. Bạn có thể yêu cầu xuất Hóa đơn điện tử hoặc bấm Đặt lại 1-Click bất cứ lúc nào.",
+                title: isVi ? "Đơn hàng đã hoàn thành!" : "Order Completed!",
+                desc: isVi
+                  ? "Cảm ơn đại lý đã nhập hàng tại LyePet WholeSale. Bạn có thể yêu cầu xuất Hóa đơn điện tử hoặc bấm Đặt lại 1-Click bất cứ lúc nào."
+                  : "Thank you for partnering with LyePet WholeSale. You can request an E-Invoice or use 1-Click Reorder anytime.",
               };
 
         return (
@@ -550,7 +582,7 @@ export default function OrderDetailPage({
               type="button"
               onClick={() => {
                 const msg = isOrderWhatsApp
-                  ? `Hello LyePet WholeSale, I need confirmation for order ${order.orderCode} (Total ${formatVnd(order.totalAmount)}).`
+                  ? `Hello LyePet WholeSale, I need confirmation for order ${order.orderCode} (Total ${formatPrice(order.totalAmount)}).`
                   : `Xin chào LyePet WholeSale, shop cần hỗ trợ/xác nhận đơn hàng ${order.orderCode} (Tổng ${formatVnd(order.totalAmount)}).`;
                 navigator.clipboard.writeText(msg).catch(() => {});
                 setZaloCopied(true);
@@ -765,7 +797,9 @@ export default function OrderDetailPage({
         <div className="space-y-4 lg:col-span-8">
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-600">
-              Chi tiết hàng đặt ({order.items.length} SKU)
+              {isVi
+                ? `Chi tiết hàng đặt (${order.items.length} SKU)`
+                : `Ordered Items (${order.items.length} SKU)`}
             </div>
             <div className="divide-y divide-slate-100 px-5">
               {order.items.map((item) => (
@@ -793,12 +827,12 @@ export default function OrderDetailPage({
                         {item.productName}
                       </span>
                       <div className="mt-0.5 text-[11px] text-slate-500">
-                        {item.variantName} · {formatVnd(item.unitPrice)}/
+                        {item.variantName} · {formatPrice(item.unitPrice)}/
                         {item.packUnit}
                       </div>
                       {item.note && (
                         <div className="mt-0.5 text-[11px] italic text-teal-700">
-                          Ghi chú SKU: {item.note}
+                          {isVi ? "Ghi chú SKU" : "SKU Note"}: {item.note}
                         </div>
                       )}
                     </div>
@@ -807,6 +841,11 @@ export default function OrderDetailPage({
                     <div className="font-bold text-slate-900">
                       {formatVnd(item.lineTotal)}
                     </div>
+                    {formatUsd(item.lineTotal) && (
+                      <div className="text-[10px] font-semibold text-slate-500">
+                        {formatUsd(item.lineTotal)}
+                      </div>
+                    )}
                     <div className="text-[11px] text-slate-500">
                       × {item.quantity} {item.packUnit}
                     </div>
@@ -816,48 +855,53 @@ export default function OrderDetailPage({
             </div>
             <div className="space-y-1.5 border-t border-slate-200 bg-slate-50 px-5 py-4 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>{locale === "vi" ? "Tạm tính" : "Subtotal"}</span>
+                <span>{dict.cart.subtotal}</span>
                 <span className="font-semibold tabular-nums text-slate-900">
-                  {formatVnd(order.subtotal)}
+                  {formatPrice(order.subtotal)}
                 </span>
               </div>
               {order.discountAmount > 0 && (
                 <div className="flex justify-between text-emerald-700">
                   <span>
-                    {locale === "vi" ? "Chiết khấu / Voucher" : "Discount / Voucher"}
+                    {dict.cart.voucherDiscount}
                     {order.voucherCode ? ` (${order.voucherCode})` : ""}
                   </span>
                   <span className="font-bold tabular-nums">
-                    -{formatVnd(order.discountAmount)}
+                    -{formatPrice(order.discountAmount)}
                   </span>
                 </div>
               )}
               <div className="flex justify-between text-slate-600">
-                <span>{locale === "vi" ? "Phí vận chuyển" : "Shipping Fee"}</span>
+                <span>{dict.cart.shipping}</span>
                 <span className="font-semibold tabular-nums text-slate-900">
                   {order.shippingFee > 0
-                    ? formatVnd(order.shippingFee)
+                    ? formatPrice(order.shippingFee)
                     : order.subtotal >= settings.freeshipThreshold
-                      ? locale === "vi"
+                      ? isVi
                         ? `Miễn phí (Đơn ≥ ${formatVnd(settings.freeshipThreshold)})`
-                        : `Free (Orders ≥ ${formatVnd(settings.freeshipThreshold)})`
+                        : `Free (Orders ≥ ${formatPrice(settings.freeshipThreshold)})`
                       : order.shippingConfirmedByAdmin
-                        ? locale === "vi"
+                        ? isVi
                           ? "Miễn phí (Admin chốt)"
                           : "Free (Confirmed by Admin)"
                         : isOrderWhatsApp
-                          ? locale === "vi"
+                          ? isVi
                             ? "Báo theo thực tế qua WhatsApp"
                             : "Quoted via WhatsApp"
-                          : "Báo theo thực tế qua Zalo"}
+                          : dict.cart.shippingByZalo}
                 </span>
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                <span>{locale === "vi" ? "Tổng giá trị đơn" : "Order Total"}</span>
+                <span>{dict.cart.estimatedTotal}</span>
                 <span className="tabular-nums text-teal-700">
-                  {formatVnd(order.totalAmount)}
+                  {formatPrice(order.totalAmount)}
                 </span>
               </div>
+              {!isVi && (
+                <p className="pt-1 text-[10px] leading-snug text-slate-400">
+                  {ui.usdApproxNote}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -869,31 +913,31 @@ export default function OrderDetailPage({
             <h3 className="mb-3 flex items-center justify-between font-bold text-slate-900">
               <span className="flex items-center gap-1.5">
                 <FileText className="h-4 w-4 text-teal-700" />
-                Hóa đơn điện tử (VAT)
+                {isVi ? "Hóa đơn điện tử (VAT)" : "E-Invoice (VAT)"}
               </span>
               {order.invoiceStatus === "ISSUED" && (
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                  Đã phát hành
+                  {isVi ? "Đã phát hành" : "Issued"}
                 </span>
               )}
               {order.invoiceStatus === "REQUESTED" && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  Đang tạo bản nháp
+                  {isVi ? "Đang tạo bản nháp" : "Preparing Draft"}
                 </span>
               )}
               {order.invoiceStatus === "DRAFT_SENT" && (
                 <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
-                  Chờ bạn xác nhận
+                  {isVi ? "Chờ bạn xác nhận" : "Awaiting Review"}
                 </span>
               )}
               {order.invoiceStatus === "CUSTOMER_CONFIRMED" && (
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                  Đã xác nhận nháp
+                  {isVi ? "Đã xác nhận nháp" : "Draft Confirmed"}
                 </span>
               )}
               {order.invoiceStatus === "CUSTOMER_REJECTED" && (
                 <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">
-                  Đang chỉnh sửa
+                  {isVi ? "Đang chỉnh sửa" : "Revising"}
                 </span>
               )}
             </h3>
@@ -1062,8 +1106,9 @@ export default function OrderDetailPage({
             ) : order.status !== "CANCELLED" ? (
               <div className="space-y-2.5">
                 <p className="text-slate-600">
-                  Cần xuất Hóa đơn điện tử cho Hộ kinh doanh / Công ty? Bấm nút
-                  bên dưới để gửi yêu cầu cho Admin.
+                  {isVi
+                    ? "Cần xuất Hóa đơn điện tử cho Hộ kinh doanh / Công ty? Bấm nút bên dưới để gửi yêu cầu cho Admin."
+                    : "Need an electronic VAT invoice for your business? Submit an invoice request below."}
                 </p>
                 <button
                   type="button"
@@ -1071,12 +1116,14 @@ export default function OrderDetailPage({
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-600 bg-teal-50/60 px-3.5 py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-700 hover:text-white transition-colors"
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  Yêu cầu xuất Hóa đơn điện tử
+                  {isVi ? "Yêu cầu xuất Hóa đơn điện tử" : "Request E-Invoice (VAT)"}
                 </button>
               </div>
             ) : (
               <p className="text-slate-400">
-                Đơn hàng đã hủy không thể yêu cầu xuất hóa đơn.
+                {isVi
+                  ? "Đơn hàng đã hủy không thể yêu cầu xuất hóa đơn."
+                  : "Cancelled orders are not eligible for invoicing."}
               </p>
             )}
           </div>
@@ -1085,16 +1132,16 @@ export default function OrderDetailPage({
             <h3 className="mb-3 flex items-center justify-between font-bold text-slate-900">
               <span className="flex items-center gap-1.5">
                 <Truck className="h-4 w-4 text-teal-700" />
-                Thông tin giao nhận
+                {isVi ? "Thông tin giao nhận" : "Shipping Information"}
               </span>
               {order.shippingConfirmedByAdmin ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700">
                   <ShieldCheck className="h-3 w-3" />
-                  Admin đã xác nhận
+                  {isVi ? "Admin đã xác nhận" : "Confirmed"}
                 </span>
               ) : (
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
-                  Chờ Admin liên hệ
+                  {isVi ? "Chờ Admin liên hệ" : "Pending Confirmation"}
                 </span>
               )}
             </h3>
@@ -1102,8 +1149,8 @@ export default function OrderDetailPage({
               <div>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
                   {order.shippingMethod === "BUS_CARGO"
-                    ? "Gửi chành xe / Nhà xe"
-                    : "Giao tận nơi"}
+                    ? dict.cart.busCargo
+                    : dict.cart.delivery}
                 </span>
               </div>
               <div className="font-bold text-slate-900">
@@ -1112,13 +1159,13 @@ export default function OrderDetailPage({
               <div>{order.shippingAddress}</div>
               {order.note && (
                 <div className="rounded-lg bg-slate-50 p-2 italic text-slate-600">
-                  Ghi chú: {order.note}
+                  {order.note}
                 </div>
               )}
               {order.trackingNote && (
                 <div className="rounded-lg border border-teal-200 bg-teal-50 p-2.5 text-teal-900">
                   <div className="text-[10px] font-bold uppercase text-teal-700">
-                    Thông tin vận đơn / Chành xe
+                    {isVi ? "Thông tin vận đơn / Chành xe" : "Tracking / Forwarder"}
                   </div>
                   <div className="mt-0.5 font-semibold">
                     {order.trackingNote}
@@ -1131,10 +1178,12 @@ export default function OrderDetailPage({
           <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs">
             <h3 className="mb-3 flex items-center gap-1.5 font-bold text-slate-900">
               <Clock className="h-4 w-4 text-teal-700" />
-              Nhật ký xử lý đơn
+              {isVi ? "Nhật ký xử lý đơn" : "Order Activity Log"}
             </h3>
             {timeline.length === 0 ? (
-              <p className="text-slate-400">Chưa có lịch sử cập nhật.</p>
+              <p className="text-slate-400">
+                {isVi ? "Chưa có lịch sử cập nhật." : "No activity recorded yet."}
+              </p>
             ) : (
               <ol className="space-y-3 border-l-2 border-slate-200 pl-3.5">
                 {[...timeline].reverse().map((ev, i) => (

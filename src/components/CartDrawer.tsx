@@ -29,7 +29,7 @@ export function CartDrawer({
   isAuthenticated: boolean;
   allowBelowMinOrder?: boolean;
 }) {
-  const { dict, ui } = useI18n();
+  const { dict, ui, locale, formatPrice, formatUsd } = useI18n();
   const settings = useSettings();
   const contact = useContactChannel();
   const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
@@ -83,14 +83,14 @@ export function CartDrawer({
   const handleCopyZaloQuote = () => {
     const lines = items.map((it, idx) => {
       const unit = getEffectiveUnitPrice(it.basePrice, it.tierPrices, it.quantity);
-      return `${idx + 1}. [${it.sku}] ${it.productName} (${it.variantName}) x ${it.quantity} ${it.packUnit} = ${formatVnd(unit * it.quantity)}`;
+      return `${idx + 1}. [${it.sku}] ${it.productName} (${it.variantName}) x ${it.quantity} ${it.packUnit} = ${formatPrice(unit * it.quantity)}`;
     });
     const text = [
-      `BÁO GIÁ ĐƠN SỈ LYEPET WHOLESALE (${summary.skuCount} SKU · ${summary.totalUnits} SP):`,
+      `${ui.quoteHeaderTitle} (${summary.skuCount} SKU · ${summary.totalUnits} ${ui.pcsUnit}):`,
       ...lines,
-      `Tạm tính: ${formatVnd(summary.subtotal)}`,
+      `${ui.estimatedTotal}: ${formatPrice(summary.subtotal)}`,
       contact.isWhatsApp
-        ? `(Shipping confirmed directly via WhatsApp ${contact.adminPhone})`
+        ? `(WhatsApp: ${contact.adminPhone})`
         : `(Phí ship xác nhận theo thực tế qua Zalo ${contact.adminPhone})`,
     ].join("\n");
     navigator.clipboard.writeText(text);
@@ -144,7 +144,7 @@ export function CartDrawer({
             <button
               onClick={closeCart}
               className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label="Đóng giỏ hàng"
+              aria-label={dict.catalog.cancel}
             >
               <X className="h-5 w-5" />
             </button>
@@ -159,15 +159,15 @@ export function CartDrawer({
                 <Truck className="h-3.5 w-3.5 text-teal-600" />
                 {summary.remainingForFreeship === 0 ? (
                   <span className="text-emerald-700">
-                    Đơn hàng đã đạt miễn phí vận chuyển!
+                    {ui.freeshipReached}
                   </span>
                 ) : (
                   <span>
-                    Thêm{" "}
+                    {ui.addMoreForFreeship}{" "}
                     <strong className="tabular-nums text-teal-700">
-                      {formatVnd(summary.remainingForFreeship)}
+                      {formatPrice(summary.remainingForFreeship)}
                     </strong>{" "}
-                    để Freeship
+                    {ui.forFreeshipSuffix}
                   </span>
                 )}
               </span>
@@ -206,18 +206,17 @@ export function CartDrawer({
                 <ShoppingCart className="h-7 w-7" />
               </div>
               <p className="text-sm font-semibold text-slate-800">
-                Chưa có sản phẩm nào trong đơn
+                {ui.emptyCartTitle}
               </p>
               <p className="mt-1 max-w-xs text-xs text-slate-500">
-                Nhập số lượng trực tiếp trên bảng giá sỉ hoặc dùng Đặt nhanh theo
-                mã SKU.
+                {ui.emptyCartSub}
               </p>
               <Link
                 href="/quick-order"
                 onClick={closeCart}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
-                Mở Đặt nhanh theo SKU
+                {dict.catalog.openQuickOrder}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -248,13 +247,14 @@ export function CartDrawer({
                           {item.productName}
                         </h3>
                         <p className="text-[11px] text-slate-500">
-                          {item.variantName} · MOQ {item.moq} · Bước {item.packSize}
+                          {item.variantName} · MOQ {item.moq}
+                          {item.packSize > 1 ? ` · ×${item.packSize}` : ""}
                         </p>
                       </div>
                       <button
                         onClick={() => removeItem(item.variantId)}
                         className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Xóa dòng"
+                        title={dict.catalog.cancel}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -308,22 +308,29 @@ export function CartDrawer({
                           <>
                             <div className="text-xs font-bold tabular-nums text-slate-900">
                               {formatVnd(lineTotal)}
+                              {formatUsd(lineTotal) && (
+                                <span className="ml-1 text-[10px] font-semibold text-slate-500">
+                                  ({formatUsd(lineTotal)})
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] tabular-nums text-slate-500">
                               {isDiscounted ? (
                                 <span className="font-medium text-emerald-700">
-                                  {formatVnd(effectivePrice)}/{item.packUnit} (bậc sỉ)
+                                  {formatVnd(effectivePrice)}/{item.packUnit}
+                                  {formatUsd(effectivePrice) ? ` (${formatUsd(effectivePrice)})` : ""}
                                 </span>
                               ) : (
                                 <span>
                                   {formatVnd(effectivePrice)}/{item.packUnit}
+                                  {formatUsd(effectivePrice) ? ` (${formatUsd(effectivePrice)})` : ""}
                                 </span>
                               )}
                             </div>
                           </>
                         ) : (
                           <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                            Đăng nhập xem giá
+                            {ui.loginToSeePrice}
                           </span>
                         )}
                       </div>
@@ -343,8 +350,8 @@ export function CartDrawer({
                       return (
                         <div className="mt-1.5 flex items-center justify-between rounded-md bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-900">
                           <span>
-                            Thêm <strong>+{diff}</strong> nữa giảm còn{" "}
-                            <strong>{formatVnd(nextTier.price)}</strong>/{item.packUnit}
+                            {ui.tierUpsellPrefix} <strong>+{diff}</strong> {ui.tierUpsellMid}{" "}
+                            <strong>{formatPrice(nextTier.price)}</strong>/{item.packUnit}
                           </span>
                           <button
                             type="button"
@@ -370,10 +377,10 @@ export function CartDrawer({
               <div className="mb-2 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
                 <span className="flex items-center gap-1 font-medium">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Tiết kiệm nhờ bậc giá sỉ
+                  {ui.tierSavedLabel}
                 </span>
                 <span className="font-bold tabular-nums">
-                  -{formatVnd(summary.totalSavings)}
+                  -{formatPrice(summary.totalSavings)}
                 </span>
               </div>
             )}
@@ -382,34 +389,41 @@ export function CartDrawer({
                 <div className="flex justify-between">
                   <span>{dict.cart.subtotal} ({summary.totalUnits})</span>
                   <span className="font-semibold tabular-nums text-slate-900">
-                    {formatVnd(summary.subtotal)}
+                    {formatPrice(summary.subtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>{dict.cart.shipping}</span>
                   <span className="font-medium text-teal-700">
                     {contact.isWhatsApp
-                      ? "Confirmed via WhatsApp"
+                      ? "WhatsApp"
                       : dict.cart.shippingByZalo}
                   </span>
                 </div>
                 <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
                   <span>{dict.cart.estimatedTotal}</span>
                   <span className="tabular-nums text-teal-700">
-                    {formatVnd(summary.subtotal)}
+                    {formatPrice(summary.subtotal)}
                   </span>
                 </div>
+                {locale !== "vi" && (
+                  <p className="pt-1 text-[10px] leading-snug text-slate-400">
+                    {ui.usdApproxNote}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                Vui lòng đăng nhập tài khoản đại lý để xem giá sỉ và đặt đơn.
+                {ui.guestPriceDesc}
               </div>
             )}
 
             {isBelowMinOrder && (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 <div className="flex items-center justify-between font-bold">
-                  <span>Đơn tối thiểu {formatVnd(minOrderAmount)}</span>
+                  <span>
+                    {ui.minOrderLabel}: {formatPrice(minOrderAmount)}
+                  </span>
                   <span className="tabular-nums">{minOrderProgressPct}%</span>
                 </div>
                 <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-amber-200/70">
@@ -419,7 +433,8 @@ export function CartDrawer({
                   />
                 </div>
                 <p className="mt-1.5 text-[11px]">
-                  Cần chọn thêm <strong>{formatVnd(remainingForMinOrder)}</strong> để bấm xác nhận đơn hàng.
+                  {ui.minOrderNeedMore}{" "}
+                  <strong>{formatPrice(remainingForMinOrder)}</strong>
                 </p>
               </div>
             )}
@@ -432,7 +447,7 @@ export function CartDrawer({
                     disabled
                     className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-300 px-4 py-3 text-xs font-bold text-slate-600"
                   >
-                    Cần thêm {formatVnd(remainingForMinOrder)} (tối thiểu {formatVnd(minOrderAmount)})
+                    {ui.minOrderBtnBlocked}: +{formatPrice(remainingForMinOrder)} ({ui.minOrderLabel} {formatVnd(minOrderAmount)})
                   </button>
                 ) : (
                   <Link
@@ -452,16 +467,12 @@ export function CartDrawer({
                   {copiedQuote ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      {contact.isWhatsApp
-                        ? "Quote copied for WhatsApp!"
-                        : "Đã copy báo giá để gửi Zalo!"}
+                      {ui.copiedQuoteBtn}
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-teal-700" />
-                      {contact.isWhatsApp
-                        ? "Copy Quote for WhatsApp"
-                        : "Copy báo giá gửi Zalo"}
+                      {ui.copyQuoteBtn}
                     </>
                   )}
                 </button>

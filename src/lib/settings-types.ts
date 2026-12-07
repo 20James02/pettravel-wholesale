@@ -16,6 +16,7 @@ export interface WholesaleSettings {
   firstOrderDepositAmount: number;
   minOrderAmount: number;
   freeshipThreshold: number;
+  usdExchangeRate: number;
   supportHotline: string;
   ogTitle: string;
   ogDescription: string;
@@ -50,6 +51,7 @@ export const DEFAULT_WHOLESALE_SETTINGS: WholesaleSettings = {
   firstOrderDepositAmount: 300000,
   minOrderAmount: 2000000,
   freeshipThreshold: 5000000,
+  usdExchangeRate: 25500,
   supportHotline: ADMIN_ZALO_PHONE,
   ogTitle: "LyePet WholeSale - Tổng kho Phụ Kiện Thú Cưng",
   ogDescription:

@@ -27,30 +27,55 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = await prisma.product.findUnique({
-    where: { slug },
-    select: {
-      code: true,
-      name: true,
-      slug: true,
-      description: true,
-      imageUrl: true,
-      dimensions: true,
-      isActive: true,
-      category: { select: { name: true, slug: true } },
-    },
-  });
+  const [locale, product] = await Promise.all([
+    getServerLocale(),
+    prisma.product.findUnique({
+      where: { slug },
+      select: {
+        code: true,
+        name: true,
+        slug: true,
+        description: true,
+        imageUrl: true,
+        dimensions: true,
+        isActive: true,
+        category: { select: { name: true, slug: true } },
+      },
+    }),
+  ]);
 
   if (!product || !product.isActive) {
-    return { title: "Không tìm thấy sản phẩm | LyePet WholeSale" };
+    return { title: "LyePet WholeSale" };
   }
 
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/san-pham/${product.slug}`;
-  const title = `[${product.code}] ${product.name} — Sỉ ${product.category.name} | LyePet WholeSale`;
+  const catName =
+    locale === "vi"
+      ? product.category.name
+      : DICTIONARIES[locale]?.categories?.[product.category.slug] ||
+        product.category.name;
+  let metaName = product.name;
+  let metaDesc = product.description?.trim() || "";
+  if (locale !== "vi") {
+    const mMap = await translateTexts(
+      [product.name, ...(metaDesc ? [metaDesc.slice(0, 220)] : [])],
+      locale
+    );
+    metaName = mMap.get(product.name.trim()) || product.name;
+    if (metaDesc) {
+      metaDesc = mMap.get(metaDesc.slice(0, 220).trim()) || metaDesc;
+    }
+  }
+  const title =
+    locale === "vi"
+      ? `[${product.code}] ${metaName} — Sỉ ${catName} | LyePet WholeSale`
+      : `[${product.code}] ${metaName} — ${catName} Wholesale | LyePet WholeSale`;
   const description =
-    product.description?.trim().slice(0, 155) ||
-    `Nguồn sỉ ${product.name} (${product.code}) thuộc nhóm ${product.category.name} tại Tổng kho LyePet WholeSale. Sẵn kho số lượng lớn cho Pet Shop & Spa thú cưng.`;
+    metaDesc.slice(0, 155) ||
+    (locale === "vi"
+      ? `Nguồn sỉ ${metaName} (${product.code}) thuộc nhóm ${catName} tại Tổng kho LyePet WholeSale.`
+      : `Direct factory wholesale for ${metaName} (${product.code}) in ${catName} at LyePet WholeSale.`);
 
   // Strictly mask price-stamped category photos from OG scrapers & search engines
   const safeImg = toAbsoluteUrl(
@@ -173,6 +198,7 @@ export default async function ProductDetailPage({
   const catDict = DICTIONARIES[locale]?.categories || {};
   let tProductName = product.name;
   let tProductDesc = product.description;
+  let tProductDim = product.dimensions;
   const tCategoryName = catDict[product.category.slug] || product.category.name;
   let tRelated = related;
   let tVariants = product.variants.map((v) => ({
@@ -184,24 +210,29 @@ export default async function ProductDetailPage({
   if (locale !== "vi") {
     const texts: string[] = [product.name];
     if (product.description) texts.push(product.description);
+    if (product.dimensions) texts.push(product.dimensions);
     for (const r of related) texts.push(r.name);
     for (const v of tVariants) {
       texts.push(v.color, v.size, v.packUnit);
+      if (v.dimensions) texts.push(v.dimensions);
     }
     const tMap = await translateTexts(texts, locale);
     const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
     tProductName = tr(product.name);
     tProductDesc = product.description ? tr(product.description) : "";
+    tProductDim = product.dimensions ? tr(product.dimensions) : "";
     tRelated = related.map((r) => ({ ...r, name: tr(r.name) }));
     tVariants = tVariants.map((v) => {
       const tc = tr(v.color);
       const ts = tr(v.size);
       const tu = tr(v.packUnit);
+      const td = v.dimensions ? tr(v.dimensions) : "";
       const isDefColor = !v.color || v.color === "Mặc định";
       return {
         ...v,
         color: tc,
         size: ts,
+        dimensions: td,
         packUnit: tu,
         variantName: isDefColor
           ? ts
@@ -280,7 +311,7 @@ export default async function ProductDetailPage({
           description: tProductDesc,
           imageUrl: hideStampedPhoto ? "/brand-logo.png" : product.imageUrl,
           images: parsedImages,
-          dimensions: product.dimensions,
+          dimensions: tProductDim,
           categoryName: tCategoryName,
           categorySlug: product.category.slug,
           brandName: product.brand.name,

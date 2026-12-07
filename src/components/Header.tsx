@@ -23,7 +23,7 @@ import {
 import type { SessionUser } from "@/lib/auth";
 import type { CatalogProductDTO } from "@/types/wholesale";
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
-import { formatVnd, normalizeVietnamese } from "@/lib/text";
+import { formatVnd, isDefaultVariantLabel, normalizeVietnamese } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { isAdminPortalRole } from "@/lib/rbac";
@@ -37,12 +37,41 @@ export function Header({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { dict, ui } = useI18n();
+  const { dict, ui, locale, formatPrice, formatUsd } = useI18n();
   const { items, openCart, addItem } = useCartStore();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     setHydrated(true);
   }, []);
+
+  // Globally sync persisted cart item names/units whenever locale changes on any route
+  useEffect(() => {
+    if (useCartStore.getState().items.length === 0) return;
+    let cancelled = false;
+    fetch("/api/products")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { products?: CatalogProductDTO[] } | null) => {
+        if (cancelled || !data?.products?.length) return;
+        const localizedMap: Record<
+          string,
+          { productName: string; variantName: string; packUnit: string }
+        > = {};
+        for (const p of data.products) {
+          for (const v of p.variants) {
+            localizedMap[v.id] = {
+              productName: p.name,
+              variantName: v.variantName,
+              packUnit: v.packUnit,
+            };
+          }
+        }
+        useCartStore.getState().syncLocaleNames(localizedMap);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
   const summary = computeCartSummary(hydrated ? items : []);
 
   // Instant Omni-Search state
@@ -205,7 +234,7 @@ export function Header({
             {query ? (
               <button
                 type="button"
-                aria-label="Xóa từ khóa tìm kiếm"
+                aria-label={ui.clearQty}
                 onClick={() => {
                   setQuery("");
                   setResults([]);
@@ -228,19 +257,19 @@ export function Header({
               <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2 text-[11px] font-medium text-slate-500">
                 <span>
                   {isSearching
-                    ? "Đang tìm kiếm..."
-                    : `Tìm thấy ${results.length} sản phẩm phù hợp`}
+                    ? ui.searchingStatus
+                    : `${results.length} ${ui.foundProductsCount}`}
                 </span>
                 <button
                   onClick={handleSearchSubmit}
                   className="font-semibold text-teal-700 hover:underline"
                 >
-                  Xem toàn bộ kết quả ↵
+                  {ui.viewAllResults}
                 </button>
               </div>
               {results.length === 0 && !isSearching ? (
                 <div className="px-4 py-6 text-center text-xs text-slate-500">
-                  Không tìm thấy SKU hoặc sản phẩm khớp với &ldquo;{query}&rdquo;
+                  {ui.noSearchMatch} &ldquo;{query}&rdquo;
                 </div>
               ) : (
                 <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
@@ -274,14 +303,14 @@ export function Header({
                             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
                               {activeVar.sku}
                             </span>
-                            {activeVar.color && activeVar.color !== "Mặc định" && (
+                            {activeVar.color && !isDefaultVariantLabel(activeVar.color) && (
                               <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
                                 {activeVar.color}
                               </span>
                             )}
                             {product.variants.length > 1 && (
                               <span className="text-[10px] font-medium text-slate-500">
-                                +{product.variants.length - 1} phân loại
+                                +{product.variants.length - 1} {ui.variantsUnit}
                               </span>
                             )}
                           </div>
@@ -299,13 +328,18 @@ export function Header({
                             {activeVar.wholesalePrice !== null ? (
                               <span className="font-bold tabular-nums text-teal-700">
                                 {formatVnd(activeVar.wholesalePrice)}/{activeVar.packUnit}
+                                {formatUsd(activeVar.wholesalePrice) && (
+                                  <span className="ml-1 font-semibold text-slate-500">
+                                    ({formatUsd(activeVar.wholesalePrice)})
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               <span className="text-amber-700">
-                                Đăng nhập để xem giá sỉ
+                                {ui.loginToSeePrice}
                               </span>
                             )}{" "}
-                            · Kho: {activeVar.stockQty} · MOQ: {activeVar.moq}
+                            · {ui.stockShortLabel}: {activeVar.stockQty} · MOQ: {activeVar.moq}
                           </div>
                         </div>
 
@@ -321,7 +355,7 @@ export function Header({
                           >
                             {isAdded ? (
                               <>
-                                <Check className="h-3.5 w-3.5" /> Đã thêm
+                                <Check className="h-3.5 w-3.5" /> {dict.catalog.added}
                               </>
                             ) : (
                               <>
@@ -381,7 +415,7 @@ export function Header({
           >
             <ShoppingCart className="h-4 w-4 text-teal-400" />
             <span className="hidden xl:inline tabular-nums">
-              {user && summary.subtotal > 0 ? formatVnd(summary.subtotal) : dict.nav.cart}
+              {user && summary.subtotal > 0 ? formatPrice(summary.subtotal) : dict.nav.cart}
             </span>
             {summary.skuCount > 0 && (
               <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-600 px-1.5 text-[10px] font-bold text-white">

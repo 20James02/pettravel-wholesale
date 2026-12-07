@@ -6,6 +6,8 @@ import { hasPermission } from "@/lib/rbac";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
 import { sanitizeOrderForRole } from "@/lib/security";
 import { notifyOrderCancelledTelegram } from "@/lib/telegram";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { localizeLineItems } from "@/lib/i18n/translator";
 
 class OrderStateConflictError extends Error {
   constructor(message: string) {
@@ -92,7 +94,18 @@ export async function GET(
       }),
     };
 
-    return NextResponse.json({ order: normalizedOrder });
+    const locale = await getServerLocale();
+    const localizedItems =
+      locale !== "vi"
+        ? await localizeLineItems(normalizedOrder.items, locale)
+        : normalizedOrder.items;
+
+    return NextResponse.json({
+      order: {
+        ...normalizedOrder,
+        items: localizedItems,
+      },
+    });
   } catch (err) {
     console.error("GET /api/orders/[id] error:", err);
     return NextResponse.json({ error: "Lỗi tải chi tiết đơn hàng" }, { status: 500 });

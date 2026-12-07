@@ -18,6 +18,7 @@ import {
 import type { CatalogProductDTO, QuickLookupMatch } from "@/types/wholesale";
 import { useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice, normalizeVietnamese } from "@/lib/text";
+import { useI18n } from "@/components/I18nProvider";
 
 interface SkuOption {
   sku: string;
@@ -43,6 +44,8 @@ H01, 10`;
 
 export default function QuickOrderPage() {
   const { addManyItems, openCart } = useCartStore();
+  const { dict, ui, locale, formatPrice } = useI18n();
+  const isVi = locale === "vi";
   const [tab, setTab] = useState<"paste" | "rows">("paste");
   const [pasteText, setPasteText] = useState("");
   const [rows, setRows] = useState<PadRow[]>([
@@ -82,7 +85,7 @@ export default function QuickOrderPage() {
         setSkuOptions(flat);
       })
       .catch(() => {});
-  }, []);
+  }, [locale]);
 
   const getSuggestions = useMemo(() => {
     return (query: string): SkuOption[] => {
@@ -141,7 +144,11 @@ export default function QuickOrderPage() {
             .filter((r) => r.sku.length > 0 && r.qty > 0);
 
     if (lines.length === 0) {
-      setError("Vui lòng nhập ít nhất 1 dòng mã SKU và số lượng hợp lệ.");
+      setError(
+        isVi
+          ? "Vui lòng nhập ít nhất 1 dòng mã SKU và số lượng hợp lệ."
+          : "Please enter at least 1 valid SKU and quantity line."
+      );
       return;
     }
 
@@ -204,18 +211,17 @@ export default function QuickOrderPage() {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">
             <Zap className="h-5 w-5 text-amber-500" />
-            Đặt hàng nhanh theo mã SKU (Quick Order Pad)
+            {dict.nav.quickOrder}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Dán trực tiếp từ Excel, Google Sheets, tin nhắn Zalo hoặc nhập nhanh
-            từng mã SKU để hệ thống tự tính bậc giá sỉ & kiểm tra tồn kho.
+            {dict.catalog.quickOrderCardDesc}
           </p>
         </div>
         <Link
           href="/"
           className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
         >
-          ← Quay lại Bảng giá sỉ
+          ← {dict.nav.catalog}
         </Link>
       </div>
 
@@ -233,7 +239,7 @@ export default function QuickOrderPage() {
               }`}
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
-              Dán từ Excel / Zalo
+              {isVi ? "Dán từ Excel / Zalo" : "Paste from Excel / WhatsApp"}
             </button>
             <button
               type="button"
@@ -245,7 +251,7 @@ export default function QuickOrderPage() {
               }`}
             >
               <Table2 className="h-3.5 w-3.5" />
-              Nhập từng dòng SKU
+              {isVi ? "Nhập từng dòng SKU" : "Enter SKU Rows"}
             </button>
           </div>
 
@@ -256,7 +262,7 @@ export default function QuickOrderPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50/60 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Chèn danh sách SKU mẫu để thử
+              {isVi ? "Chèn danh sách SKU mẫu để thử" : "Insert Sample SKUs"}
             </button>
           )}
         </div>
@@ -264,21 +270,22 @@ export default function QuickOrderPage() {
         {tab === "paste" ? (
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Mỗi dòng 1 mã SKU và số lượng (ngăn cách bằng dấu phẩy, tab hoặc
-              dấu cách)
+              {isVi
+                ? "Mỗi dòng 1 mã SKU và số lượng (ngăn cách bằng dấu phẩy, tab hoặc dấu cách)"
+                : "1 SKU and quantity per line (separated by comma, tab, or space)"}
             </label>
             <textarea
               rows={7}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder={`Ví dụ:\nS01-HONG, 5\nS02-XANHR\t3\nH01 10`}
+              placeholder={`S01-HONG, 5\nS02-XANHR\t3\nH01 10`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/15"
             />
           </div>
         ) : (
           <div className="space-y-2">
             <p className="text-[11px] text-slate-500">
-              Gõ <strong>Mã SP</strong> (vd: S01), <strong>Tên sản phẩm</strong> (vd: balo), hoặc <strong>Màu sắc</strong> để chọn nhanh đúng mã SKU:
+              {ui.searchShort}
             </p>
             {rows.map((row, idx) => {
               const suggestions =
@@ -307,7 +314,7 @@ export default function QuickOrderPage() {
                           )
                         );
                       }}
-                      placeholder="Nhập mã SP, tên mẫu, màu hoặc SKU (vd: S01, balo hồng)..."
+                      placeholder={ui.searchShort}
                       className="w-full rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
                     />
                     {suggestions.length > 0 && (
@@ -351,15 +358,15 @@ export default function QuickOrderPage() {
                                   }
                                 >
                                   {opt.stockQty > 0
-                                    ? `Kho: ${opt.stockQty}`
-                                    : "Hết hàng"}
+                                    ? `${ui.stockShortLabel}: ${opt.stockQty}`
+                                    : ui.outOfStock}
                                 </span>
                                 {opt.wholesalePrice !== null && (
                                   <>
                                     {" "}
                                     ·{" "}
                                     <strong className="text-teal-700">
-                                      {formatVnd(opt.wholesalePrice)}
+                                      {formatPrice(opt.wholesalePrice)}
                                     </strong>
                                   </>
                                 )}
@@ -381,7 +388,7 @@ export default function QuickOrderPage() {
                         )
                       )
                     }
-                    placeholder="SL"
+                    placeholder={ui.qtyLabel}
                     className="w-20 rounded-xl border border-slate-200 px-2.5 py-2 text-right text-xs font-bold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none sm:w-24"
                   />
                   <button
@@ -411,7 +418,7 @@ export default function QuickOrderPage() {
               }
               className="mt-2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50"
             >
-              <Plus className="h-3.5 w-3.5" /> Thêm dòng SKU
+              <Plus className="h-3.5 w-3.5" /> {isVi ? "Thêm dòng SKU" : "Add SKU Row"}
             </button>
           </div>
         )}
@@ -430,7 +437,11 @@ export default function QuickOrderPage() {
             className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
           >
             <Zap className="h-4 w-4" />
-            {loading ? "Đang đối chiếu kho..." : "Kiểm tra & Báo giá nhanh"}
+            {loading
+              ? ui.searchingStatus
+              : isVi
+                ? "Kiểm tra & Báo giá nhanh"
+                : "Check Stock & Instant Quote"}
           </button>
         </div>
       </div>
@@ -441,12 +452,14 @@ export default function QuickOrderPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Kết quả đối chiếu ({validMatches.length}/{results.length} dòng
-                hợp lệ)
+                {isVi
+                  ? `Kết quả đối chiếu (${validMatches.length}/${results.length} dòng hợp lệ)`
+                  : `Stock Match Results (${validMatches.length}/${results.length} valid SKUs)`}
               </h2>
               <p className="text-xs text-slate-500">
-                Hệ thống tự áp dụng bậc giá sỉ và làm tròn theo MOQ / quy cách
-                đóng gói.
+                {isVi
+                  ? "Hệ thống tự áp dụng bậc giá sỉ và làm tròn theo MOQ / quy cách đóng gói."
+                  : "Tiered wholesale pricing & MOQ pack rounding applied automatically."}
               </p>
             </div>
             <button
@@ -456,7 +469,7 @@ export default function QuickOrderPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:bg-slate-300"
             >
               <ShoppingCart className="h-4 w-4" />
-              Thêm {validMatches.length} SKU hợp lệ vào giỏ
+              {ui.addAllToCart} ({validMatches.length} SKU)
             </button>
           </div>
 
@@ -513,10 +526,10 @@ export default function QuickOrderPage() {
                   </div>
                   <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
                     <span className="text-slate-500">
-                      SL đặt: <strong className="text-slate-900">{r.normalizedQty || r.requestedQty}</strong>
+                      {ui.qtyLabel}: <strong className="text-slate-900">{r.normalizedQty || r.requestedQty}</strong>
                     </span>
                     <span className="font-bold tabular-nums text-teal-700">
-                      {unitPrice > 0 ? formatVnd(unitPrice) : "—"}
+                      {unitPrice > 0 ? formatPrice(unitPrice) : "—"}
                     </span>
                   </div>
                 </div>
@@ -528,12 +541,12 @@ export default function QuickOrderPage() {
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-white text-[11px] font-bold uppercase text-slate-500">
                 <tr>
-                  <th className="px-4 py-2.5">Dòng</th>
-                  <th className="px-3 py-2.5">SKU & Sản phẩm</th>
-                  <th className="px-3 py-2.5 text-right">SL yêu cầu</th>
-                  <th className="px-3 py-2.5 text-right">SL đặt thực tế</th>
-                  <th className="px-3 py-2.5 text-right">Đơn giá áp dụng</th>
-                  <th className="px-4 py-2.5">Trạng thái</th>
+                  <th className="px-4 py-2.5">#</th>
+                  <th className="px-3 py-2.5">{dict.catalog.colProduct}</th>
+                  <th className="px-3 py-2.5 text-right">{ui.qtyLabel}</th>
+                  <th className="px-3 py-2.5 text-right">{ui.orderQtyCol}</th>
+                  <th className="px-3 py-2.5 text-right">{ui.wholesalePriceCol}</th>
+                  <th className="px-4 py-2.5">{ui.stockStatusTitle}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -579,13 +592,13 @@ export default function QuickOrderPage() {
                         {r.normalizedQty > 0 ? r.normalizedQty : "—"}
                       </td>
                       <td className="px-3 py-3 text-right font-bold tabular-nums text-teal-700">
-                        {unitPrice > 0 ? formatVnd(unitPrice) : "—"}
+                        {unitPrice > 0 ? formatPrice(unitPrice) : "—"}
                       </td>
                       <td className="px-4 py-3">
                         {r.status === "OK" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            {r.message || "Hợp lệ"}
+                            {r.message || "OK"}
                           </span>
                         )}
                         {r.status === "EXCEEDS_STOCK" && (

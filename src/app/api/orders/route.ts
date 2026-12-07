@@ -27,6 +27,8 @@ import {
   notifyLowStockTelegram,
   notifyNewOrderTelegram,
 } from "@/lib/telegram";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { localizeLineItems } from "@/lib/i18n/translator";
 
 class OutOfStockError extends Error {
   constructor(message: string) {
@@ -94,6 +96,19 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 50,
     });
+
+    const locale = await getServerLocale();
+    if (locale !== "vi" && orders.length > 0) {
+      const flatItems = orders.flatMap((o) => o.items);
+      const localizedFlat = await localizeLineItems(flatItems, locale);
+      let cursor = 0;
+      const localizedOrders = orders.map((o) => {
+        const nextItems = localizedFlat.slice(cursor, cursor + o.items.length);
+        cursor += o.items.length;
+        return { ...o, items: nextItems };
+      });
+      return NextResponse.json({ orders: localizedOrders });
+    }
 
     return NextResponse.json({ orders });
   } catch (err) {

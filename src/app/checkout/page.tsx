@@ -40,7 +40,8 @@ interface VoucherDTO {
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { dict, locale } = useI18n();
+  const { dict, ui, locale, formatPrice, formatUsd } = useI18n();
+  const isVi = locale === "vi";
   const settings = useSettings();
   const contact = useContactChannel();
   const voucherFromUrl = searchParams.get("voucher") || "";
@@ -129,9 +130,13 @@ function CheckoutContent() {
   let voucherWarning = "";
   if (voucherCode.trim()) {
     if (!matchedVoucher) {
-      voucherWarning = "Mã voucher không tồn tại hoặc đã hết hạn";
+      voucherWarning = isVi
+        ? "Mã voucher không tồn tại hoặc đã hết hạn"
+        : "Invalid or expired voucher code";
     } else if (summary.subtotal < matchedVoucher.minOrderValue) {
-      voucherWarning = `Cần đơn tối thiểu ${formatVnd(matchedVoucher.minOrderValue)} để áp dụng mã ${matchedVoucher.code}`;
+      voucherWarning = isVi
+        ? `Cần đơn tối thiểu ${formatVnd(matchedVoucher.minOrderValue)} để áp dụng mã ${matchedVoucher.code}`
+        : `Minimum order ${formatPrice(matchedVoucher.minOrderValue)} required for ${matchedVoucher.code}`;
     } else if (matchedVoucher.discountType === "FREESHIP") {
       isFreeshipApplied = true;
       voucherDiscount = 0;
@@ -247,15 +252,15 @@ function CheckoutContent() {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-10 text-center">
         <ShoppingCart className="mx-auto mb-3 h-10 w-10 text-slate-300" />
-        <h1 className="text-lg font-bold text-slate-900">Giỏ hàng đang trống</h1>
+        <h1 className="text-lg font-bold text-slate-900">{ui.emptyCartTitle}</h1>
         <p className="mt-1 text-xs text-slate-500">
-          Hãy chọn sản phẩm từ bảng giá sỉ hoặc Đặt nhanh theo mã SKU.
+          {ui.emptyCartSub}
         </p>
         <Link
           href="/"
           className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Quay lại Bảng giá sỉ
+          <ArrowLeft className="h-3.5 w-3.5" /> {dict.cart.continueShopping}
         </Link>
       </div>
     );
@@ -269,18 +274,29 @@ function CheckoutContent() {
             {dict.cart.checkoutTitle}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            Thông tin nhận hàng đã tự điền từ{" "}
-            <Link href="/account" className="font-semibold text-teal-700 hover:underline">
-              hồ sơ tài khoản
-            </Link>{" "}
-            của bạn
+            {isVi ? (
+              <>
+                Thông tin nhận hàng đã tự điền từ{" "}
+                <Link href="/account" className="font-semibold text-teal-700 hover:underline">
+                  hồ sơ tài khoản
+                </Link>{" "}
+                của bạn
+              </>
+            ) : (
+              <>
+                Shipping details auto-filled from your{" "}
+                <Link href="/account" className="font-semibold text-teal-700 hover:underline">
+                  {dict.nav.account}
+                </Link>
+              </>
+            )}
           </p>
         </div>
         <Link
           href="/"
           className="text-xs font-semibold text-teal-700 hover:underline"
         >
-          ← Chọn thêm sản phẩm
+          ← {dict.cart.continueShopping}
         </Link>
       </div>
 
@@ -333,7 +349,7 @@ function CheckoutContent() {
                 }`}
               >
                 <Truck className="h-4 w-4 shrink-0 text-teal-700" />
-                Giao tận nơi
+                {dict.cart.delivery}
               </button>
               <button
                 type="button"
@@ -345,14 +361,14 @@ function CheckoutContent() {
                 }`}
               >
                 <Building2 className="h-4 w-4 shrink-0 text-teal-700" />
-                Gửi chành xe tỉnh
+                {dict.cart.busCargo}
               </button>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Tên người nhận / Shop *
+                  {dict.cart.receiverName} *
                 </label>
                 <input
                   type="text"
@@ -366,7 +382,7 @@ function CheckoutContent() {
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   {contact.isWhatsApp
                     ? "WhatsApp Number for Order Confirmation *"
-                    : "Số Zalo nhận thông báo chốt đơn *"}
+                    : `${dict.cart.zaloPhone} *`}
                 </label>
                 <input
                   type="tel"
@@ -378,7 +394,7 @@ function CheckoutContent() {
                   }}
                   placeholder={
                     contact.isWhatsApp
-                      ? "WhatsApp number with country code (+65, +1...)"
+                      ? "WhatsApp number (+65, +66, +60...)"
                       : "Số Zalo để Admin liên hệ"
                   }
                   className="min-h-[42px] w-full rounded-xl border border-teal-300 bg-teal-50/30 px-3 py-2 text-base font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none sm:text-sm"
@@ -386,9 +402,9 @@ function CheckoutContent() {
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  {shippingMethod === "BUS_CARGO"
+                  {shippingMethod === "BUS_CARGO" && isVi
                     ? "Tên chành xe & địa chỉ gửi hàng *"
-                    : "Địa chỉ giao hàng *"}
+                    : `${dict.cart.address} *`}
                 </label>
                 <input
                   type="text"
@@ -403,7 +419,11 @@ function CheckoutContent() {
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Ghi chú đơn (chành xe, giờ nhận hàng, yêu cầu đặc biệt...)"
+                  placeholder={
+                    isVi
+                      ? "Ghi chú đơn (chành xe, giờ nhận hàng, yêu cầu đặc biệt...)"
+                      : "Order notes (forwarder, delivery hours, special instructions...)"
+                  }
                   className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -413,8 +433,8 @@ function CheckoutContent() {
           {/* 2. Quick Inline Item Review */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-bold text-slate-900">
-              2. Hàng hóa trong đơn ({summary.skuCount} phân loại ·{" "}
-              {summary.totalUnits} cái)
+              2. {dict.cart.step3Items} ({summary.skuCount} {ui.variantsUnit} ·{" "}
+              {summary.totalUnits} {ui.pcsUnit})
             </h2>
             <div className="divide-y divide-slate-100">
               {items.map((item) => {
@@ -442,7 +462,7 @@ function CheckoutContent() {
                           <div className="text-[11px] text-slate-500">
                             {item.variantName} ·{" "}
                             <strong className="tabular-nums text-teal-700">
-                              {formatVnd(eff)}
+                              {formatPrice(eff)}
                             </strong>
                           </div>
                         </div>
@@ -478,8 +498,13 @@ function CheckoutContent() {
                             <Plus className="h-3 w-3" />
                           </button>
                         </div>
-                        <div className="w-20 text-right text-xs font-bold tabular-nums text-slate-900">
-                          {formatVnd(eff * item.quantity)}
+                        <div className="min-w-[84px] text-right text-xs font-bold tabular-nums text-slate-900">
+                          <div>{formatVnd(eff * item.quantity)}</div>
+                          {formatUsd(eff * item.quantity) && (
+                            <div className="text-[10px] font-semibold text-slate-500">
+                              {formatUsd(eff * item.quantity)}
+                            </div>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -497,7 +522,7 @@ function CheckoutContent() {
                         onChange={(e) =>
                           updateNote(item.variantId, e.target.value)
                         }
-                        placeholder="Ghi chú thêm cho phân loại này..."
+                        placeholder={isVi ? "Ghi chú thêm cho phân loại này..." : "SKU note..."}
                         className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-teal-600 focus:bg-white focus:outline-none"
                       />
                     ) : (
@@ -511,7 +536,8 @@ function CheckoutContent() {
                         }
                         className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-teal-700"
                       >
-                        <StickyNote className="h-3 w-3" />+ Ghi chú riêng cho phân loại này
+                        <StickyNote className="h-3 w-3" />
+                        {isVi ? "+ Ghi chú riêng cho phân loại này" : "+ Add SKU note"}
                       </button>
                     )}
                   </div>
@@ -528,13 +554,13 @@ function CheckoutContent() {
             <div>
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-900">
                 <Ticket className="h-4 w-4 text-teal-700" />
-                Mã Voucher ưu đãi
+                {dict.cart.voucherLabel}
               </label>
               <input
                 type="text"
                 value={voucherCode}
                 onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
-                placeholder="Nhập mã (vd: CHAO50K, LYEPET100K)..."
+                placeholder="CHAO50K, LYEPET100K..."
                 className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold uppercase text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
               />
               {vouchers.length > 0 && (
@@ -573,65 +599,74 @@ function CheckoutContent() {
 
             <div className="space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
               <div className="flex justify-between">
-                <span>Tiền hàng ({summary.totalUnits} sản phẩm)</span>
+                <span>
+                  {dict.cart.subtotal} ({summary.totalUnits} {ui.pcsUnit})
+                </span>
                 <span className="font-semibold tabular-nums text-slate-900">
-                  {formatVnd(summary.subtotal)}
+                  {formatPrice(summary.subtotal)}
                 </span>
               </div>
               {loyaltyDiscount > 0 && loyaltyTier && (
                 <div className="flex justify-between text-emerald-700">
                   <span>
-                    {locale === "vi"
+                    {isVi
                       ? `Chiết khấu hạng ${loyaltyTier.name} (-${loyaltyTier.discountPercent}%)`
-                      : `${loyaltyTier.name} Tier Discount (-${loyaltyTier.discountPercent}%)`}
+                      : `${loyaltyTier.name} Tier (-${loyaltyTier.discountPercent}%)`}
                   </span>
                   <span className="font-bold tabular-nums">
-                    -{formatVnd(loyaltyDiscount)}
+                    -{formatPrice(loyaltyDiscount)}
                   </span>
                 </div>
               )}
               {voucherDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700">
-                  <span>Giảm giá Voucher ({voucherCode})</span>
+                  <span>
+                    {dict.cart.voucherDiscount} ({voucherCode})
+                  </span>
                   <span className="font-bold tabular-nums">
-                    -{formatVnd(voucherDiscount)}
+                    -{formatPrice(voucherDiscount)}
                   </span>
                 </div>
               )}
               <div className="flex justify-between">
-                <span>{locale === "vi" ? "Phí vận chuyển" : "Shipping Fee"}</span>
+                <span>{dict.cart.shipping}</span>
                 {isFreeshipApplied ? (
                   <span className="font-bold text-emerald-700">
-                    {locale === "vi"
+                    {isVi
                       ? `Miễn phí vận chuyển (${voucherCode})`
                       : `Free shipping (${voucherCode})`}
                   </span>
                 ) : (
                   <span className="font-medium text-teal-700">
                     {contact.isWhatsApp
-                      ? locale === "vi"
+                      ? isVi
                         ? "Báo theo thực tế qua WhatsApp"
                         : "Quoted via WhatsApp"
-                      : "Báo theo thực tế qua Zalo"}
+                      : dict.cart.shippingByZalo}
                   </span>
                 )}
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900">
-                <span>Tổng tạm tính</span>
+                <span>{dict.cart.estimatedTotal}</span>
                 <span className="tabular-nums text-teal-700">
-                  {formatVnd(totalAmount)}
+                  {formatPrice(totalAmount)}
                 </span>
               </div>
+              {!isVi && (
+                <p className="text-[10px] leading-snug text-slate-400">
+                  {ui.usdApproxNote}
+                </p>
+              )}
             </div>
 
             {isBelowMinOrder && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                 <div className="font-bold">
-                  Chưa đạt giá trị đơn tối thiểu {formatVnd(minOrderAmount)}
+                  {ui.minOrderLabel}: {formatPrice(minOrderAmount)}
                 </div>
                 <p className="mt-0.5 text-[11px] leading-relaxed">
-                  Vui lòng chọn thêm{" "}
-                  <strong>{formatVnd(remainingToMinOrder)}</strong> để có thể bấm xác nhận đơn hàng.
+                  {ui.minOrderNeedMore}{" "}
+                  <strong>{formatPrice(remainingToMinOrder)}</strong>
                 </p>
               </div>
             )}
@@ -671,7 +706,7 @@ function CheckoutContent() {
               {submitting
                 ? dict.cart.placingOrder
                 : isBelowMinOrder
-                  ? `Cần thêm ${formatVnd(remainingToMinOrder)} (Đơn tối thiểu ${formatVnd(minOrderAmount)})`
+                  ? `${ui.minOrderBtnBlocked}: +${formatPrice(remainingToMinOrder)}`
                   : dict.cart.placeOrderBtn}
             </button>
           </div>
@@ -683,10 +718,10 @@ function CheckoutContent() {
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[10px] font-medium text-slate-500">
-              Tổng tạm tính ({summary.totalUnits} SP)
+              {dict.cart.estimatedTotal} ({summary.totalUnits} {ui.pcsUnit})
             </div>
             <div className="truncate text-base font-bold tabular-nums text-teal-700">
-              {formatVnd(totalAmount)}
+              {formatPrice(totalAmount)}
             </div>
           </div>
           <button
@@ -699,7 +734,7 @@ function CheckoutContent() {
             {submitting
               ? dict.cart.placingOrder
               : isBelowMinOrder
-                ? `Thiếu ${formatVnd(remainingToMinOrder)}`
+                ? `+${formatPrice(remainingToMinOrder)}`
                 : dict.cart.placeOrderBtn}
           </button>
         </div>
@@ -713,7 +748,7 @@ export default function CheckoutPage() {
     <Suspense
       fallback={
         <div className="p-10 text-center text-sm text-slate-500">
-          Đang tải trang đặt hàng...
+          ...
         </div>
       }
     >

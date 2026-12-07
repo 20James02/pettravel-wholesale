@@ -27,7 +27,7 @@ export function MobileBottomNav({
   unreadNotifications?: number;
 }) {
   const pathname = usePathname();
-  const { dict, ui } = useI18n();
+  const { dict, ui, formatPrice } = useI18n();
   const { items, openCart } = useCartStore();
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
@@ -72,7 +72,7 @@ export function MobileBottomNav({
                 </div>
               </div>
               <div className="text-sm font-bold tabular-nums">
-                {formatVnd(summary.subtotal)}
+                {formatPrice(summary.subtotal)}
               </div>
             </button>
           </motion.div>

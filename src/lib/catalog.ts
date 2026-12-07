@@ -275,15 +275,15 @@ export async function queryCatalog(
     // Prioritize translating product names, colors, sizes, stockNote first, then descriptions
     for (const p of productsOut) {
       textsToTranslate.push(p.name);
+      if (p.description) textsToTranslate.push(p.description);
+      if (p.dimensions) textsToTranslate.push(p.dimensions);
       if (p.stockNote) textsToTranslate.push(p.stockNote);
       for (const v of p.variants) {
         if (v.color) textsToTranslate.push(v.color);
         if (v.size) textsToTranslate.push(v.size);
         if (v.packUnit) textsToTranslate.push(v.packUnit);
+        if (v.dimensions) textsToTranslate.push(v.dimensions);
       }
-    }
-    for (const p of productsOut.slice(0, 40)) {
-      if (p.description) textsToTranslate.push(p.description);
     }
 
     const tMap = await translateTexts(textsToTranslate, locale);
@@ -308,6 +308,7 @@ export async function queryCatalog(
         ...p,
         name: tr(p.name),
         description: tr(p.description),
+        dimensions: tr(p.dimensions),
         stockNote: tr(p.stockNote),
         colors: translatedColors || p.colors,
         category: {
@@ -328,6 +329,7 @@ export async function queryCatalog(
             ...v,
             color: tColor,
             size: tSize,
+            dimensions: tr(v.dimensions),
             packUnit: tUnit,
             variantName: tVariantName,
           };
@@ -343,7 +345,15 @@ export async function queryCatalog(
     facets: {
       categories: Array.from(catCountMap.values())
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map(({ id, name, slug, count }) => ({ id, name, slug, count })),
+        .map(({ id, name, slug, count }) => ({
+          id,
+          name:
+            locale === "vi"
+              ? name
+              : DICTIONARIES[locale]?.categories?.[slug] || name,
+          slug,
+          count,
+        })),
       brands: Array.from(brandCountMap.values()).sort((a, b) =>
         a.name.localeCompare(b.name, "vi")
       ),

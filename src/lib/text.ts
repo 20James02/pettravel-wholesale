@@ -14,12 +14,60 @@ export function normalizeVietnamese(input: string): string {
     .trim();
 }
 
+export const DEFAULT_USD_RATE = 25500;
+
 export function formatVnd(amount: number): string {
   return new Intl.NumberFormat("vi-VN", {
     style: "currency",
     currency: "VND",
     maximumFractionDigits: 0,
   }).format(Math.round(amount));
+}
+
+export function formatUsdApprox(
+  vndAmount: number,
+  usdRate: number = DEFAULT_USD_RATE
+): string {
+  const safeRate = usdRate && usdRate >= 1000 ? usdRate : DEFAULT_USD_RATE;
+  const usd = Math.max(0, vndAmount) / safeRate;
+  if (usd === 0) return "~$0";
+  const decimals = usd < 100 ? 2 : 0;
+  const formatted = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(usd);
+  return `~${formatted}`;
+}
+
+export function formatPriceByLocale(
+  vndAmount: number,
+  locale: string | undefined | null,
+  usdRate: number = DEFAULT_USD_RATE
+): string {
+  const vnd = formatVnd(vndAmount);
+  if (!locale || locale === "vi") return vnd;
+  return `${vnd} (${formatUsdApprox(vndAmount, usdRate)})`;
+}
+
+const DEFAULT_VARIANT_LABELS = new Set([
+  "",
+  "mac dinh",
+  "tieu chuan",
+  "standard",
+  "มาตรฐาน",
+  "standar",
+  "piawai",
+  "ស្តង់ដារ",
+  "ມາດຕະຖານ",
+]);
+
+export function isDefaultVariantLabel(raw: string | null | undefined): boolean {
+  if (!raw) return true;
+  const trimmed = raw.trim().toLowerCase();
+  if (DEFAULT_VARIANT_LABELS.has(trimmed)) return true;
+  return DEFAULT_VARIANT_LABELS.has(normalizeVietnamese(trimmed));
 }
 
 export function parseTierPrices(raw: string | null | undefined): TierPrice[] {

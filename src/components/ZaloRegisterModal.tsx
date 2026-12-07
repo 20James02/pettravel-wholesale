@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { formatPhoneDisplay } from "@/lib/zalo-config";
 import { useContactChannel } from "@/components/ContactChannelProvider";
+import { useI18n } from "@/components/I18nProvider";
 
 interface ZaloRegisterModalProps {
   open: boolean;
@@ -22,6 +23,7 @@ interface ZaloRegisterModalProps {
 
 export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
   const contact = useContactChannel();
+  const { ui, dict, locale } = useI18n();
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
 
@@ -58,13 +60,11 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
             </div>
             <div>
               <h2 id="zalo-register-title" className="text-base font-bold">
-                {contact.isWhatsApp
-                  ? "Wholesale Buyer Registration"
-                  : "Đăng ký tài khoản Đại lý Sỉ"}
+                {ui.quickLeadTitle}
               </h2>
               <p className="text-xs text-teal-100">
                 {contact.isWhatsApp
-                  ? "Contact Admin via WhatsApp for instant account activation"
+                  ? `WhatsApp: ${contact.adminPhone}`
                   : "Liên hệ Admin qua Zalo để xác thực & cấp tài khoản"}
               </p>
             </div>
@@ -72,7 +72,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={dict.catalog.cancel}
             className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -84,7 +84,9 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
           {/* 3-step guide */}
           <div className="space-y-2.5 rounded-xl border border-slate-100 bg-slate-50 p-3.5 text-xs text-slate-700">
             <p className="font-bold text-slate-900">
-              Quy trình kích hoạt tài khoản B2B (chỉ 3 phút):
+              {locale === "vi"
+                ? "Quy trình kích hoạt tài khoản B2B (chỉ 3 phút):"
+                : "B2B Wholesale Account Activation (3 minutes):"}
             </p>
             <div className="flex items-start gap-2.5">
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-bold text-white">
@@ -111,10 +113,16 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
                 3
               </span>
               <p className="flex items-center gap-1">
-                <span>
-                  Quay lại web đăng nhập, <strong>đổi mật khẩu cá nhân</strong>{" "}
-                  lần đầu và xem toàn bộ bảng giá sỉ.
-                </span>
+                {locale === "vi" ? (
+                  <span>
+                    Quay lại web đăng nhập, <strong>đổi mật khẩu cá nhân</strong>{" "}
+                    lần đầu và xem toàn bộ bảng giá sỉ.
+                  </span>
+                ) : (
+                  <span>
+                    Return to sign in, set your personal password, and unlock full factory wholesale pricing.
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -177,7 +185,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
           <div className="rounded-xl border border-slate-200 p-3">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Mẫu tin nhắn gửi nhanh
+                {locale === "vi" ? "Mẫu tin nhắn gửi nhanh" : "Quick Message Template"}
               </span>
               <button
                 type="button"
@@ -187,12 +195,12 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
                 {copiedMsg ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    Đã copy mẫu
+                    {dict.account.copied}
                   </>
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    Copy mẫu
+                    {dict.account.copyCode}
                   </>
                 )}
               </button>
@@ -215,9 +223,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
               }`}
             >
               <MessageCircle className="h-4 w-4" />
-              {contact.isWhatsApp
-                ? "Open WhatsApp Admin to Register"
-                : "Mở Zalo Admin để tạo tài khoản"}
+              {ui.directSupportBtn}
               <ExternalLink className="h-4 w-4" />
             </a>
             {contact.groupUrl && (
@@ -228,9 +234,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
               >
                 <Users className="h-4 w-4" />
-                {contact.isWhatsApp
-                  ? "Join WhatsApp Wholesale Group"
-                  : "Tham gia Nhóm sỉ Zalo"}
+                {ui.joinWholesaleGroupBtn}
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
@@ -239,13 +243,13 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
               onClick={onClose}
               className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
-              Tôi đã có tài khoản — Quay lại đăng nhập
+              {dict.login.submit}
             </button>
           </div>
 
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
             <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
-            <span>Bảo mật bảng giá sỉ độc quyền cho đại lý LyePet WholeSale</span>
+            <span>LyePet WholeSale B2B</span>
             <KeyRound className="h-3 w-3 text-slate-300" />
           </div>
         </div>

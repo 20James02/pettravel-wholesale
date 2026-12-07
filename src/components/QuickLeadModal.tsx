@@ -11,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { useContactChannel } from "@/components/ContactChannelProvider";
+import { useI18n } from "@/components/I18nProvider";
 import { firePixelEvent } from "@/components/MarketingPixels";
 
 interface QuickLeadModalProps {
@@ -20,6 +21,7 @@ interface QuickLeadModalProps {
 
 export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
   const contact = useContactChannel();
+  const { ui, dict, locale } = useI18n();
   const [shopName, setShopName] = useState("");
   const [phone, setPhone] = useState("");
   const [shopType, setShopType] = useState("PET_SHOP");
@@ -66,7 +68,12 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Không thể gửi yêu cầu. Vui lòng thử lại.");
+        setError(
+          data.error ||
+            (locale === "vi"
+              ? "Không thể gửi yêu cầu. Vui lòng thử lại."
+              : "Could not submit request. Please try again.")
+        );
         return;
       }
       firePixelEvent("Lead", {
@@ -97,13 +104,13 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-amber-300" />
             <h2 id="quick-lead-title" className="text-sm font-bold">
-              Mở tài khoản xem giá sỉ (30 giây)
+              {ui.quickLeadTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label={contact.isWhatsApp ? "Close" : "Đóng"}
+            aria-label={dict.catalog.cancel}
             className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -117,10 +124,18 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
             </div>
             <div className="space-y-1">
               <div className="text-sm font-bold text-slate-900">
-                Đã tiếp nhận yêu cầu mở tài khoản sỉ!
+                {ui.quickLeadReceivedTitle}
               </div>
               <p className="leading-relaxed text-slate-600">
-                Quản lý kho <b>{contact.adminName}</b> đã nhận thông báo và sẽ cấp tài khoản xem bảng giá sỉ cho <b>{shopName}</b> trong vài phút.
+                {locale === "vi" ? (
+                  <>
+                    Quản lý kho <b>{contact.adminName}</b> đã nhận thông báo và sẽ cấp tài khoản xem bảng giá sỉ cho <b>{shopName}</b> trong vài phút.
+                  </>
+                ) : (
+                  <>
+                    <b>{contact.adminName}</b> ({contact.label}: {contact.adminPhone}) will activate wholesale pricing access for <b>{shopName}</b> shortly.
+                  </>
+                )}
               </p>
             </div>
             <div className="flex flex-col gap-2 pt-1">
@@ -135,9 +150,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 }`}
               >
                 <MessageCircle className="h-4 w-4" />
-                {contact.isWhatsApp
-                  ? `Chat WhatsApp now (${contact.adminPhone})`
-                  : `Nhắn Zalo nhận tài khoản ngay (${contact.adminPhone})`}
+                {ui.directSupportBtn} ({contact.adminPhone})
               </a>
               {contact.groupUrl && (
                 <a
@@ -147,9 +160,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                   className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-4 text-xs font-bold text-teal-800 hover:bg-teal-100"
                 >
                   <Users className="h-4 w-4" />
-                  {contact.isWhatsApp
-                    ? "Join WhatsApp Wholesale Group"
-                    : "Tham gia Nhóm sỉ Zalo"}
+                  {ui.joinWholesaleGroupBtn}
                 </a>
               )}
               <button
@@ -157,24 +168,14 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 onClick={handleClose}
                 className="h-9 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 hover:bg-slate-100"
               >
-                {contact.isWhatsApp
-                  ? "Continue browsing catalog"
-                  : "Tiếp tục xem mẫu sản phẩm"}
+                {dict.cart.continueShopping}
               </button>
             </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5 p-5 text-xs">
             <p className="leading-relaxed text-slate-600">
-              {contact.isWhatsApp ? (
-                <>
-                  Enter your Shop Name &amp; WhatsApp number — <b>LyePet WholeSale</b> will open your free wholesale account with factory pricing &amp; live stock for 315+ models.
-                </>
-              ) : (
-                <>
-                  Để lại Tên Shop &amp; SĐT Zalo — kho <b>LyePet WholeSale</b> mở tài khoản xem giá sỉ tận xưởng &amp; tồn kho live 315+ mẫu miễn phí.
-                </>
-              )}
+              {ui.guestPriceDesc}
             </p>
 
             <div>
@@ -182,7 +183,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 htmlFor="ql-shop-name"
                 className="mb-1 block font-bold text-slate-700"
               >
-                Tên Pet Shop / Spa Grooming *
+                {ui.quickLeadShopLabel} *
               </label>
               <input
                 id="ql-shop-name"
@@ -191,7 +192,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 minLength={2}
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                placeholder="VD: Mèo Xinh Pet Shop Quận 7"
+                placeholder={ui.quickLeadShopPlaceholder}
                 className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
               />
             </div>
@@ -201,9 +202,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 htmlFor="ql-phone"
                 className="mb-1 block font-bold text-slate-700"
               >
-                {contact.isWhatsApp
-                  ? "WhatsApp Number (with country code) *"
-                  : "Số điện thoại Zalo *"}
+                {ui.quickLeadPhoneLabel} *
               </label>
               <input
                 id="ql-phone"
@@ -212,7 +211,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder={
-                  contact.isWhatsApp ? "e.g. +65 9123 4567" : "VD: 0909 123 456"
+                  contact.isWhatsApp ? "+65 9123 4567" : "0909 123 456"
                 }
                 className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
               />
@@ -223,7 +222,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 htmlFor="ql-shop-type"
                 className="mb-1 block font-bold text-slate-700"
               >
-                Mô hình kinh doanh
+                {ui.quickLeadTypeLabel}
               </label>
               <select
                 id="ql-shop-type"
@@ -231,11 +230,23 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
                 onChange={(e) => setShopType(e.target.value)}
                 className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
               >
-                <option value="PET_SHOP">Pet Shop bán lẻ</option>
-                <option value="GROOMING_SPA">Spa Grooming thú cưng</option>
-                <option value="ONLINE_SHOP">Shop Online (Shopee / TikTok / FB)</option>
-                <option value="VET_CLINIC">Phòng khám Thú y</option>
-                <option value="NEW_SHOP">Chuẩn bị mở Pet Shop mới</option>
+                <option value="PET_SHOP">
+                  {locale === "vi" ? "Pet Shop bán lẻ" : "Retail Pet Shop"}
+                </option>
+                <option value="GROOMING_SPA">
+                  {locale === "vi" ? "Spa Grooming thú cưng" : "Pet Grooming & Spa"}
+                </option>
+                <option value="ONLINE_SHOP">
+                  {locale === "vi"
+                    ? "Shop Online (Shopee / TikTok / FB)"
+                    : "Online Store (Shopee / TikTok / FB)"}
+                </option>
+                <option value="VET_CLINIC">
+                  {locale === "vi" ? "Phòng khám Thú y" : "Veterinary Clinic"}
+                </option>
+                <option value="NEW_SHOP">
+                  {locale === "vi" ? "Chuẩn bị mở Pet Shop mới" : "Opening a New Pet Shop"}
+                </option>
               </select>
             </div>
 
@@ -252,7 +263,7 @@ export function QuickLeadModal({ open, onClose }: QuickLeadModalProps) {
               className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 text-xs font-bold text-white shadow-xs hover:bg-teal-800 disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Gửi yêu cầu mở tài khoản sỉ ngay
+              {submitting ? ui.leadSubmittingBtn : ui.leadSubmitBtn}
             </button>
           </form>
         )}

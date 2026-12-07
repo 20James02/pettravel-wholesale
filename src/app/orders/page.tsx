@@ -110,9 +110,18 @@ const STATUS_FILTERS: Array<{ key: "ALL" | OrderStatus; label: string }> = [
   { key: "CANCELLED", label: "Đã hủy" },
 ];
 
-function formatOrderDate(iso: string): string {
+const STATUS_LABEL_EN: Record<OrderStatus, string> = {
+  PENDING: "Awaiting WhatsApp Confirmation",
+  CONFIRMED: "Confirmed",
+  PACKING: "Packing",
+  SHIPPED: "Shipped",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+function formatOrderDate(iso: string, locale: string): string {
   const d = new Date(iso);
-  return d.toLocaleString("vi-VN", {
+  return d.toLocaleString(locale === "vi" ? "vi-VN" : "en-US", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -121,12 +130,12 @@ function formatOrderDate(iso: string): string {
   });
 }
 
-function getOrderDisplayTitle(order: OrderRecord): string {
+function getOrderDisplayTitle(order: OrderRecord, modelsLabel: string): string {
   const first = order.items[0];
-  if (!first) return order.shippingName || `Đơn ${order.orderCode}`;
+  if (!first) return order.shippingName || order.orderCode;
   const extraCount = order.items.length - 1;
   return extraCount > 0
-    ? `${first.productName} (+${extraCount} mẫu khác)`
+    ? `${first.productName} (+${extraCount} ${modelsLabel})`
     : first.productName;
 }
 
@@ -135,7 +144,8 @@ function getTotalUnits(order: OrderRecord): number {
 }
 
 function OrdersContent() {
-  const { locale } = useI18n();
+  const { locale, dict, ui, formatPrice, formatUsd } = useI18n();
+  const isVi = locale === "vi";
   const { addManyItems, openCart } = useCartStore();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,11 +156,18 @@ function OrdersContent() {
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
 
   useEffect(() => {
+    setLoading(true);
     fetch("/api/orders")
       .then((res) => (res.ok ? res.json() : { orders: [] }))
-      .then((data) => setOrders(data.orders || []))
+      .then((data) => {
+        const list: OrderRecord[] = data.orders || [];
+        setOrders(list);
+        setSelectedOrder((prev) =>
+          prev ? list.find((o) => o.id === prev.id) || prev : null
+        );
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     if (!selectedOrder) return;
@@ -278,6 +295,11 @@ function OrdersContent() {
               const count = statusCounts[f.key] || 0;
               if (f.key !== "ALL" && count === 0) return null;
               const active = statusFilter === f.key;
+              const filterLabel = isVi
+                ? f.label
+                : f.key === "ALL"
+                  ? dict.catalog.all
+                  : STATUS_LABEL_EN[f.key];
               return (
                 <button
                   key={f.key}
@@ -289,7 +311,7 @@ function OrdersContent() {
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                   }`}
                 >
-                  {f.label}
+                  {filterLabel}
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                       active
@@ -329,28 +351,28 @@ function OrdersContent() {
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-          Đang tải danh sách đơn hàng...
+          {ui.searchingStatus}
         </div>
       ) : orders.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
           <Package className="mx-auto mb-3 h-10 w-10 text-slate-300" />
           <p className="text-sm font-bold text-slate-800">
-            Chưa có đơn hàng nào
+            {ui.emptyCartTitle}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Bắt đầu chọn sản phẩm từ bảng giá sỉ để tạo đơn hàng đầu tiên.
+            {ui.emptyCartSub}
           </p>
           <Link
             href="/"
             className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
           >
-            Xem bảng giá sỉ ngay
+            {dict.catalog.viewFullCatalog}
           </Link>
         </div>
       ) : filteredOrders.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
           <p className="text-sm font-semibold text-slate-700">
-            Không tìm thấy đơn hàng phù hợp
+            {dict.catalog.emptyTitle}
           </p>
           <button
             type="button"
@@ -360,7 +382,7 @@ function OrdersContent() {
             }}
             className="mt-3 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Xóa bộ lọc
+            {ui.clearFiltersBtn}
           </button>
         </div>
       ) : (
@@ -421,7 +443,7 @@ function OrdersContent() {
                           </div>
                           <div className="min-w-0">
                             <div className="truncate text-xs font-bold text-slate-900 group-hover:text-teal-800">
-                              {getOrderDisplayTitle(order)}
+                              {getOrderDisplayTitle(order, dict.catalog.modelsCount)}
                             </div>
                             <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-slate-500">
                               <span className="truncate font-medium text-slate-600">
@@ -429,7 +451,7 @@ function OrdersContent() {
                               </span>
                               <span>·</span>
                               <span>
-                                {order.items.length} phân loại ({totalUnits} SP)
+                                {order.items.length} {ui.variantsUnit} ({totalUnits} {ui.pcsUnit})
                               </span>
                             </div>
                           </div>
@@ -443,7 +465,7 @@ function OrdersContent() {
                         </div>
                         <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
                           <Calendar className="h-3 w-3 text-slate-400" />
-                          {formatOrderDate(order.createdAt)}
+                          {formatOrderDate(order.createdAt, locale)}
                         </div>
                       </td>
 
@@ -452,10 +474,15 @@ function OrdersContent() {
                         <div className="text-sm font-bold tabular-nums text-slate-900">
                           {formatVnd(order.totalAmount)}
                         </div>
+                        {formatUsd(order.totalAmount) && (
+                          <div className="text-[10px] font-semibold tabular-nums text-slate-500">
+                            {formatUsd(order.totalAmount)}
+                          </div>
+                        )}
                         {order.voucherCode && order.discountAmount > 0 && (
                           <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
                             <Tag className="h-2.5 w-2.5" />
-                            {order.voucherCode} (-{formatVnd(order.discountAmount)})
+                            {order.voucherCode} (-{formatPrice(order.discountAmount)})
                           </div>
                         )}
                       </td>
@@ -465,12 +492,11 @@ function OrdersContent() {
                         <span
                           className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-bold ${st.badgeClass}`}
                         >
-                          {order.status === "PENDING" &&
-                          (order.contactChannel === "WHATSAPP" || locale !== "vi")
-                            ? locale === "vi"
+                          {isVi
+                            ? order.status === "PENDING" && order.contactChannel === "WHATSAPP"
                               ? "Chờ WhatsApp chốt đơn"
-                              : "Awaiting WhatsApp Confirmation"
-                            : st.label}
+                              : st.label
+                            : STATUS_LABEL_EN[order.status] || st.label}
                         </span>
                       </td>
 
@@ -540,13 +566,13 @@ function OrdersContent() {
                         {order.orderCode}
                       </span>
                       <span className="ml-2 text-[11px] text-slate-400">
-                        {formatOrderDate(order.createdAt)}
+                        {formatOrderDate(order.createdAt, locale)}
                       </span>
                     </div>
                     <span
                       className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${st.badgeClass}`}
                     >
-                      {st.label}
+                      {isVi ? st.label : STATUS_LABEL_EN[order.status] || st.label}
                     </span>
                   </div>
 
@@ -565,18 +591,23 @@ function OrdersContent() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold text-slate-900">
-                        {getOrderDisplayTitle(order)}
+                        {getOrderDisplayTitle(order, dict.catalog.modelsCount)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-500">
-                        {order.shippingName} · {order.items.length} phân loại ({totalUnits} SP)
+                        {order.shippingName} · {order.items.length} {ui.variantsUnit} ({totalUnits} {ui.pcsUnit})
                       </div>
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="text-sm font-bold tabular-nums text-teal-700">
                         {formatVnd(order.totalAmount)}
                       </div>
+                      {formatUsd(order.totalAmount) && (
+                        <div className="text-[10px] font-semibold tabular-nums text-slate-500">
+                          {formatUsd(order.totalAmount)}
+                        </div>
+                      )}
                       <div className="mt-0.5 inline-flex items-center text-[10px] font-medium text-slate-400">
-                        Xem <ChevronRight className="h-3 w-3" />
+                        {dict.account.details} <ChevronRight className="h-3 w-3" />
                       </div>
                     </div>
                   </div>
@@ -592,7 +623,7 @@ function OrdersContent() {
                       className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-teal-700 py-1.5 text-[11px] font-bold text-white"
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      Chi tiết
+                      {dict.account.details}
                     </button>
                     <Link
                       href={`/orders/${order.id}/bill`}
@@ -608,7 +639,7 @@ function OrdersContent() {
                       className="flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      Đặt lại
+                      {dict.account.reorder}
                     </button>
                   </div>
                 </div>
@@ -644,10 +675,34 @@ function OrderDetailDrawer({
   onClose: () => void;
   onReorder: () => void;
 }) {
+  const { locale, dict, ui, formatPrice, formatUsd } = useI18n();
+  const isVi = locale === "vi";
   const st = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.PENDING;
   const currentStep = getStepIndex(order.status);
   const timeline = parseTimeline(order.timelineJson);
   const totalUnits = getTotalUnits(order);
+  const EN_DRAWER_STEPS: Record<string, { label: string; shortDesc: string }> = {
+    PENDING: {
+      label: "1. Order Submitted",
+      shortDesc: "Admin will contact you via WhatsApp to confirm",
+    },
+    CONFIRMED: {
+      label: "2. Confirmed",
+      shortDesc: "Order confirmed via WhatsApp",
+    },
+    PACKING: {
+      label: "3. Packing",
+      shortDesc: "Warehouse is preparing models, colors & sizes",
+    },
+    SHIPPED: {
+      label: "4. Shipped",
+      shortDesc: "Handed over to carrier / forwarder",
+    },
+    COMPLETED: {
+      label: "5. Completed",
+      shortDesc: "Shipment delivered",
+    },
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -679,19 +734,19 @@ function OrderDetailDrawer({
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${st.badgeClass}`}
               >
-                {st.label}
+                {isVi ? st.label : STATUS_LABEL_EN[order.status] || st.label}
               </span>
             </div>
             <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
               <Calendar className="h-3.5 w-3.5" />
-              Đặt lúc {formatOrderDate(order.createdAt)}
+              {formatOrderDate(order.createdAt, locale)}
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng chi tiết đơn"
+            aria-label={dict.catalog.cancel}
             className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
@@ -703,13 +758,15 @@ function OrderDetailDrawer({
           {/* 1. Order Status Progress */}
           <section className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
             <h2 className="text-xs font-bold tracking-wide text-slate-700 uppercase">
-              Trạng thái xử lý đơn hàng
+              {isVi ? "Trạng thái xử lý đơn hàng" : "Order Fulfillment Progress"}
             </h2>
 
             {order.status === "CANCELLED" ? (
               <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs font-medium text-rose-700">
                 <XCircle className="h-4 w-4 shrink-0" />
-                Đơn hàng này đã bị hủy. Bạn có thể bấm &ldquo;Đặt lại&rdquo; để lên đơn mới nhanh.
+                {isVi
+                  ? "Đơn hàng này đã bị hủy. Bạn có thể bấm Đặt lại để lên đơn mới nhanh."
+                  : "This order was cancelled. Click Reorder to place a new order."}
               </div>
             ) : (
               <div className="mt-3.5 space-y-2.5">
@@ -748,14 +805,14 @@ function OrderDetailDrawer({
                               : "text-slate-400"
                           }`}
                         >
-                          {step.label}
+                          {isVi ? step.label : EN_DRAWER_STEPS[step.key]?.label || step.label}
                         </div>
                         <div
                           className={`text-[11px] ${
                             isCurrent ? "text-slate-600" : "text-slate-400"
                           }`}
                         >
-                          {step.shortDesc}
+                          {isVi ? step.shortDesc : EN_DRAWER_STEPS[step.key]?.shortDesc || step.shortDesc}
                         </div>
                       </div>
                     </div>
@@ -767,7 +824,7 @@ function OrderDetailDrawer({
             {timeline.length > 0 && (
               <div className="mt-3.5 border-t border-slate-200/80 pt-3">
                 <div className="mb-1.5 text-[11px] font-semibold text-slate-500">
-                  Cập nhật gần nhất
+                  {isVi ? "Cập nhật gần nhất" : "Recent Updates"}
                 </div>
                 <div className="space-y-1.5">
                   {timeline
@@ -784,7 +841,7 @@ function OrderDetailDrawer({
                           {ev.note ? ` — ${ev.note}` : ""}
                         </span>
                         <span className="shrink-0 text-slate-400">
-                          {formatOrderDate(ev.at)}
+                          {formatOrderDate(ev.at, locale)}
                         </span>
                       </div>
                     ))}
@@ -796,7 +853,7 @@ function OrderDetailDrawer({
           {/* 2. Shipping & Recipient Info */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <h2 className="text-xs font-bold tracking-wide text-slate-700 uppercase">
-              Thông tin nhận hàng
+              {dict.cart.step1Contact.replace(/^\d+\.\s*/, "")}
             </h2>
             <div className="mt-3 space-y-2 text-xs text-slate-700">
               <div className="flex items-start gap-2.5">
@@ -813,7 +870,7 @@ function OrderDetailDrawer({
                   <span>{order.shippingPhone}</span>
                   {order.zaloPhone && order.zaloPhone !== order.shippingPhone && (
                     <span className="ml-2 text-slate-500">
-                      (Zalo: {order.zaloPhone})
+                      ({isVi ? "Zalo" : "WhatsApp"}: {order.zaloPhone})
                     </span>
                   )}
                 </div>
@@ -826,8 +883,8 @@ function OrderDetailDrawer({
                 <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span>
                   {order.shippingMethod === "BUS_CARGO"
-                    ? "Gửi chành xe / nhà xe"
-                    : "Giao hàng tận nơi"}
+                    ? dict.cart.busCargo
+                    : dict.cart.delivery}
                   {order.trackingNote && (
                     <span className="ml-1.5 rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-teal-800">
                       {order.trackingNote}
@@ -838,7 +895,7 @@ function OrderDetailDrawer({
               {order.note && (
                 <div className="flex items-start gap-2.5 rounded-xl bg-amber-50/70 px-3 py-2 text-amber-900">
                   <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                  <span>Ghi chú: {order.note}</span>
+                  <span>{order.note}</span>
                 </div>
               )}
             </div>
@@ -848,10 +905,10 @@ function OrderDetailDrawer({
           <section className="rounded-2xl border border-slate-200 bg-white">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <h2 className="text-xs font-bold tracking-wide text-slate-700 uppercase">
-                Sản phẩm trong đơn
+                {dict.cart.step3Items.replace(/^\d+\.\s*/, "")}
               </h2>
               <span className="text-[11px] font-semibold text-slate-500">
-                {order.items.length} phân loại · {totalUnits} SP
+                {order.items.length} {ui.variantsUnit} · {totalUnits} {ui.pcsUnit}
               </span>
             </div>
             <div className="divide-y divide-slate-100">
@@ -882,11 +939,16 @@ function OrderDetailDrawer({
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-500">
                       {item.variantName} · {item.quantity} {item.packUnit} ×{" "}
-                      {formatVnd(item.unitPrice)}
+                      {formatPrice(item.unitPrice)}
                     </div>
                   </div>
                   <div className="shrink-0 text-right font-bold tabular-nums text-slate-900">
-                    {formatVnd(item.lineTotal)}
+                    <div>{formatVnd(item.lineTotal)}</div>
+                    {formatUsd(item.lineTotal) && (
+                      <div className="text-[10px] font-semibold text-slate-500">
+                        {formatUsd(item.lineTotal)}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -897,32 +959,36 @@ function OrderDetailDrawer({
           <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-slate-600">
-                <span>Tạm tính ({totalUnits} sản phẩm)</span>
-                <span className="tabular-nums">{formatVnd(order.subtotal)}</span>
+                <span>
+                  {dict.cart.subtotal} ({totalUnits} {ui.pcsUnit})
+                </span>
+                <span className="tabular-nums">{formatPrice(order.subtotal)}</span>
               </div>
               {order.discountAmount > 0 && (
                 <div className="flex items-center justify-between text-emerald-700">
                   <span>
-                    Ưu đãi / Voucher{" "}
+                    {dict.cart.voucherDiscount}{" "}
                     {order.voucherCode ? `(${order.voucherCode})` : ""}
                   </span>
                   <span className="font-semibold tabular-nums">
-                    -{formatVnd(order.discountAmount)}
+                    -{formatPrice(order.discountAmount)}
                   </span>
                 </div>
               )}
               <div className="flex items-center justify-between text-slate-600">
-                <span>Phí vận chuyển</span>
+                <span>{dict.cart.shipping}</span>
                 <span className="tabular-nums">
                   {order.shippingFee > 0
-                    ? formatVnd(order.shippingFee)
-                    : "Báo sau qua Zalo"}
+                    ? formatPrice(order.shippingFee)
+                    : isVi
+                      ? "Báo sau qua Zalo"
+                      : "Quoted via WhatsApp"}
                 </span>
               </div>
               <div className="flex items-center justify-between border-t border-slate-200 pt-2.5 text-sm font-bold text-slate-900">
-                <span>Tổng tiền đơn hàng</span>
+                <span>{dict.cart.estimatedTotal}</span>
                 <span className="tabular-nums text-teal-700">
-                  {formatVnd(order.totalAmount)}
+                  {formatPrice(order.totalAmount)}
                 </span>
               </div>
             </div>
@@ -938,20 +1004,20 @@ function OrderDetailDrawer({
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-teal-600 hover:text-teal-700 disabled:opacity-50"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            {reordering ? "Đang thêm..." : "Đặt lại 1-Click"}
+            {reordering ? "..." : dict.account.reorder}
           </button>
           <Link
             href={`/orders/${order.id}/bill`}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            Xuất Bill
+            Bill
           </Link>
           <Link
             href={`/orders/${order.id}`}
             className="ml-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800"
           >
-            Trang chi tiết
+            {ui.viewDetailPage.replace(/\s*→$/, "")}
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -965,7 +1031,7 @@ export default function OrdersPage() {
     <Suspense
       fallback={
         <div className="p-10 text-center text-sm text-slate-500">
-          Đang tải đơn hàng...
+          ...
         </div>
       }
     >

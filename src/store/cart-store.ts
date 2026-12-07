@@ -17,6 +17,12 @@ interface CartState {
   updateQuantity: (variantId: string, qty: number) => void;
   updateNote: (variantId: string, note: string) => void;
   syncLiveStock: (variantsMap: LiveStockMap) => void;
+  syncLocaleNames: (
+    localizedByVariantId: Record<
+      string,
+      { productName: string; variantName: string; packUnit: string }
+    >
+  ) => void;
   removeItem: (variantId: string) => void;
   clearCart: () => void;
 }
@@ -127,6 +133,31 @@ export const useCartStore = create<CartState>()(
               stockQty: live.stockQty,
               basePrice: nextPrice,
               quantity: nextQty,
+            };
+          });
+          return changed ? { items: nextItems } : state;
+        }),
+
+      syncLocaleNames: (localizedByVariantId) =>
+        set((state) => {
+          if (!state.items.length || !localizedByVariantId) return state;
+          let changed = false;
+          const nextItems = state.items.map((item) => {
+            const loc = localizedByVariantId[item.variantId];
+            if (!loc) return item;
+            if (
+              loc.productName === item.productName &&
+              loc.variantName === item.variantName &&
+              loc.packUnit === item.packUnit
+            ) {
+              return item;
+            }
+            changed = true;
+            return {
+              ...item,
+              productName: loc.productName,
+              variantName: loc.variantName,
+              packUnit: loc.packUnit,
             };
           });
           return changed ? { items: nextItems } : state;

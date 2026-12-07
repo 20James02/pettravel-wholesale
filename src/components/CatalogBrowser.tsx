@@ -62,7 +62,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { dict, ui, tCategory } = useI18n();
+  const { dict, ui, locale, tCategory, formatUsd } = useI18n();
   const { items: cartItems, addItem, addManyItems, updateQuantity, openCart } =
     useCartStore();
   const cartQtyByVariant = useMemo(() => {
@@ -91,41 +91,63 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     }, 110);
   };
 
+  // Sync localized productName/variantName/packUnit into persisted cart items whenever catalog locale data changes
+  useEffect(() => {
+    if (!initialData.products.length) return;
+    const localizedMap: Record<
+      string,
+      { productName: string; variantName: string; packUnit: string }
+    > = {};
+    for (const p of initialData.products) {
+      for (const v of p.variants) {
+        localizedMap[v.id] = {
+          productName: p.name,
+          variantName: v.variantName,
+          packUnit: v.packUnit,
+        };
+      }
+    }
+    useCartStore.getState().syncLocaleNames(localizedMap);
+  }, [initialData.products]);
+
   const getMobileCardBadge = (product: CatalogProductDTO) => {
     const hasIncoming = product.variants.some((v) => v.stockStatus === "INCOMING");
     const isNew = product.tags.some((t) => t.toLowerCase() === "new");
+    const newTagFacet = initialData.facets.tags?.find(
+      (t) => t.slug.toLowerCase() === "new"
+    );
     if (product.totalStock <= 0) {
       if (hasIncoming) {
         return {
-          label: "Sắp về",
+          label: ui.stockIncoming,
           cls: "bg-blue-600/85 text-white border-white/50",
         };
       }
       return {
-        label: "Hết hàng",
+        label: ui.stockOut,
         cls: "bg-rose-600/85 text-white border-white/50",
       };
     }
     if (product.totalStock < 15) {
       return {
-        label: "Sắp hết",
+        label: ui.stockLow,
         cls: "bg-amber-500/90 text-white border-white/50",
       };
     }
     if (isNew) {
       return {
-        label: "Mới về",
+        label: newTagFacet?.name || (locale === "vi" ? "Mới về" : "New"),
         cls: "bg-sky-600/85 text-white border-white/50",
       };
     }
     if (hasIncoming) {
       return {
-        label: "Sắp về",
+        label: ui.stockIncoming,
         cls: "bg-blue-600/85 text-white border-white/50",
       };
     }
     return {
-      label: "Còn hàng",
+      label: ui.stockReady,
       cls: "bg-emerald-600/85 text-white border-white/50",
     };
   };
@@ -496,7 +518,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            Lọc
+            {ui.filterBtn}
             {activeFilterCount > 0 && (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] text-white">
                 {activeFilterCount}
@@ -547,7 +569,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
               className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-bold text-rose-700"
             >
               <X className="h-3 w-3" />
-              Xóa lọc
+              {ui.clearFiltersBtn}
             </button>
           )}
           {(initialData.facets.tags || []).map((tag) => {
@@ -569,10 +591,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             );
           })}
           {[
-            { val: "in_stock", label: "Còn hàng" },
-            { val: "low_stock", label: "Sắp hết" },
-            { val: "incoming", label: "Sắp về" },
-            { val: "out_of_stock", label: "Hết hàng" },
+            { val: "in_stock", label: ui.stockReady },
+            { val: "low_stock", label: ui.stockLow },
+            { val: "incoming", label: ui.stockIncoming },
+            { val: "out_of_stock", label: ui.stockOut },
           ].map((st) => {
             const active = activeStock === st.val;
             return (
@@ -616,7 +638,13 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             {(initialData.facets.tags?.length
               ? initialData.facets.tags
               : [
-                  { id: "new", slug: "new", name: "Mới về", color: "blue", count: 0 },
+                  {
+                    id: "new",
+                    slug: "new",
+                    name: locale === "vi" ? "Mới về" : "New",
+                    color: "blue",
+                    count: 0,
+                  },
                   { id: "bestseller", slug: "bestseller", name: dict.catalog.bestseller, color: "amber", count: 0 },
                   { id: "multisize", slug: "multisize", name: dict.catalog.multiSize, color: "teal", count: 0 },
                 ]
@@ -692,7 +720,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
               {[
                 { val: "", label: dict.catalog.all },
                 { val: "in_stock", label: dict.catalog.inStockOnly },
-                { val: "low_stock", label: ui.leftPrefix === "còn" ? "Sắp hết" : "Low Stock" },
+                { val: "low_stock", label: ui.stockLow },
                 { val: "incoming", label: dict.catalog.incoming },
                 { val: "out_of_stock", label: dict.catalog.outOfStock },
               ].map((opt) => (
@@ -742,10 +770,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
               </span>
               {activeQ && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800">
-                  Tìm: &ldquo;{activeQ}&rdquo;
+                  &ldquo;{activeQ}&rdquo;
                   <button
                     type="button"
-                    aria-label="Xóa từ khóa"
+                    aria-label={ui.clearQty}
                     onClick={() => updateFilter("q", "")}
                   >
                     <X className="h-3.5 w-3.5" />
@@ -804,12 +832,12 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
           {initialData.isAuthenticated && pendingBulkEntries.length > 0 && (
             <div className="sticky top-[68px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-700 px-4 py-2.5 text-white shadow-lg">
               <div className="text-xs font-medium">
-                Đang nhập SL cho{" "}
+                {ui.selectedLabel}:{" "}
                 <strong className="font-bold">
-                  {pendingBulkEntries.length} phân loại
+                  {pendingBulkEntries.length} {ui.variantsUnit}
                 </strong>{" "}
-                (tổng {pendingBulkEntries.reduce((sum, e) => sum + e.qty, 0)}{" "}
-                cái)
+                ({pendingBulkEntries.reduce((sum, e) => sum + e.qty, 0)}{" "}
+                {ui.pcsUnit})
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -817,7 +845,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                   onClick={() => setInlineQty({})}
                   className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-teal-100 hover:bg-teal-600"
                 >
-                  Hủy chọn
+                  {dict.catalog.cancel}
                 </button>
                 <button
                   type="button"
@@ -825,7 +853,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-teal-800 shadow-xs hover:bg-teal-50"
                 >
                   <ShoppingCart className="h-3.5 w-3.5" />
-                  Thêm tất cả vào giỏ
+                  {ui.addAllToCart}
                 </button>
               </div>
             </div>
@@ -834,14 +862,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
           {initialData.products.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
               <p className="text-sm font-bold text-slate-800">
-                Không tìm thấy sản phẩm phù hợp
+                {dict.catalog.emptyTitle}
               </p>
               <button
                 type="button"
                 onClick={clearAllFilters}
                 className="mt-4 min-h-[44px] rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
               >
-                Xem toàn bộ bảng giá sỉ
+                {dict.catalog.viewFullCatalog}
               </button>
             </div>
           ) : (
@@ -958,7 +986,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                         {product.code}
                                       </span>
                                       <span className="text-[10px] font-semibold text-teal-700">
-                                        {product.category.name}
+                                        {tCategory(product.category.slug, product.category.name)}
                                       </span>
                                       {product.images.length > 1 && (
                                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
@@ -1071,11 +1099,18 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                               <td className="whitespace-nowrap px-3 py-3 align-middle">
                                 {initialData.isAuthenticated &&
                                 effectivePrice !== null ? (
-                                  <div className="text-sm font-bold tabular-nums text-teal-700">
-                                    {formatVnd(effectivePrice)}
-                                    <span className="text-[10px] font-normal text-slate-500">
-                                      /{activeVar.packUnit}
-                                    </span>
+                                  <div>
+                                    <div className="text-sm font-bold tabular-nums text-teal-700">
+                                      {formatVnd(effectivePrice)}
+                                      <span className="text-[10px] font-normal text-slate-500">
+                                        /{activeVar.packUnit}
+                                      </span>
+                                    </div>
+                                    {formatUsd(effectivePrice) && (
+                                      <div className="text-[10px] font-semibold tabular-nums text-slate-500">
+                                        {formatUsd(effectivePrice)}
+                                      </div>
+                                    )}
                                   </div>
                                 ) : (
                                   <Link
@@ -1181,9 +1216,9 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       )}
                                       <span>
                                         {isJustAdded
-                                          ? "Đã thêm"
+                                          ? dict.catalog.added
                                           : typedQty > 0
-                                          ? "Thêm"
+                                          ? `${dict.catalog.add} ${typedQty}`
                                           : `${activeVar.moq}`}
                                       </span>
                                     </button>
@@ -1194,7 +1229,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     onClick={() => setQuickViewProduct(product)}
                                     className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
                                   >
-                                    Xem ảnh
+                                    {dict.catalog.viewImages}
                                   </button>
                                 )}
                               </td>
@@ -1241,7 +1276,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           </span>
                           {(cartQtyByVariant.get(activeVar.id) || 0) > 0 && (
                             <span className="absolute bottom-1.5 left-1.5 rounded bg-teal-600/95 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-xs">
-                              Giỏ: {cartQtyByVariant.get(activeVar.id)}
+                              {dict.nav.cart}: {cartQtyByVariant.get(activeVar.id)}
                             </span>
                           )}
                           <span
@@ -1254,14 +1289,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                             }`}
                           >
                             {outOfStock
-                              ? "Hết"
-                              : `Kho ${activeVar.stockQty}`}
+                              ? ui.outOfStockShort
+                              : `${ui.inStockPrefix} ${activeVar.stockQty}`}
                           </span>
                         </Link>
 
                         <div className="flex flex-1 flex-col p-2.5">
                           <div className="truncate text-[10px] font-semibold text-teal-700">
-                            {product.category.name}
+                            {tCategory(product.category.slug, product.category.name)}
                           </div>
                           <Link
                             href={`/san-pham/${product.slug}`}
@@ -1358,15 +1393,22 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                           <div className="min-w-0">
                             {initialData.isAuthenticated &&
                             activeVar.wholesalePrice !== null ? (
-                              <div className="truncate text-xs font-bold tabular-nums text-teal-700">
-                                {formatVnd(activeVar.wholesalePrice)}
+                              <div>
+                                <div className="truncate text-xs font-bold tabular-nums text-teal-700">
+                                  {formatVnd(activeVar.wholesalePrice)}
+                                </div>
+                                {formatUsd(activeVar.wholesalePrice) && (
+                                  <div className="truncate text-[10px] font-semibold tabular-nums text-slate-500">
+                                    {formatUsd(activeVar.wholesalePrice)}
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <Link
                                 href="/login"
                                 className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-800 hover:underline"
                               >
-                                <Lock className="h-3 w-3" /> Giá sỉ
+                                <Lock className="h-3 w-3" /> {ui.wholesalePriceCol}
                               </Link>
                             )}
                           </div>
@@ -1425,7 +1467,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                     className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-6 py-2.5 text-xs font-bold text-slate-800 shadow-xs hover:border-teal-600 hover:text-teal-800"
                   >
                     <ChevronDown className="h-4 w-4" />
-                    Xem thêm sản phẩm ({visibleCount}/
+                    {ui.loadMoreProducts} ({visibleCount}/
                     {initialData.products.length})
                   </button>
                 </div>
@@ -1456,11 +1498,11 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             >
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900">
-                Bộ lọc sản phẩm
+                {ui.filterSheetTitle}
               </h2>
               <button
                 type="button"
-                aria-label="Đóng bộ lọc"
+                aria-label={dict.catalog.cancel}
                 onClick={() => setMobileFilterOpen(false)}
                 className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
               >
@@ -1471,7 +1513,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
             <div className="space-y-4">
               <div>
                 <h3 className="mb-2 text-xs font-bold text-slate-800">
-                  Thẻ Tag sản phẩm
+                  {ui.tagFilterTitle}
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {(initialData.facets.tags || []).map((t) => (
@@ -1501,15 +1543,15 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
               <div>
                 <h3 className="mb-2 text-xs font-bold text-slate-800">
-                  Tình trạng kho
+                  {ui.stockStatusTitle}
                 </h3>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { val: "", label: "Tất cả" },
-                    { val: "in_stock", label: "Còn hàng" },
-                    { val: "low_stock", label: "Sắp hết" },
-                    { val: "incoming", label: "Sắp về" },
-                    { val: "out_of_stock", label: "Hết hàng" },
+                    { val: "", label: ui.stockAll },
+                    { val: "in_stock", label: ui.stockReady },
+                    { val: "low_stock", label: ui.stockLow },
+                    { val: "incoming", label: ui.stockIncoming },
+                    { val: "out_of_stock", label: ui.stockOut },
                   ].map((opt) => (
                     <button
                       key={opt.val}
@@ -1540,7 +1582,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                     }}
                     className="min-h-[44px] flex-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
                   >
-                    Xóa bộ lọc
+                    {ui.clearFiltersBtn}
                   </button>
                 )}
                 <button
@@ -1548,7 +1590,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                   onClick={() => setMobileFilterOpen(false)}
                   className="min-h-[44px] flex-1 rounded-xl bg-teal-700 text-xs font-bold text-white"
                 >
-                  Xem {initialData.total} sản phẩm
+                  {ui.showProductsBtn} ({initialData.total})
                 </button>
               </div>
             </div>

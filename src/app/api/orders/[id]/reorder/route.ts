@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
 import { parseTierPrices } from "@/lib/text";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { localizeLineItems } from "@/lib/i18n/translator";
 
 export async function POST(
   _request: Request,
@@ -67,7 +69,11 @@ export async function POST(
       });
     }
 
-    return NextResponse.json({ items: cartItems, skipped });
+    const locale = await getServerLocale();
+    const localizedItems =
+      locale !== "vi" ? await localizeLineItems(cartItems, locale) : cartItems;
+
+    return NextResponse.json({ items: localizedItems, skipped });
   } catch (err) {
     console.error("Reorder error:", err);
     return NextResponse.json({ error: "Không thể đặt lại đơn hàng" }, { status: 500 });

@@ -82,7 +82,7 @@ export function ColorSizeMatrixPicker({
   onSelectColorImage,
   onAdded,
 }: ColorSizeMatrixPickerProps) {
-  const { ui } = useI18n();
+  const { ui, formatPrice, formatUsd } = useI18n();
   const addManyItems = useCartStore((s) => s.addManyItems);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [justAddedCount, setJustAddedCount] = useState<number | null>(null);
@@ -325,7 +325,7 @@ export function ColorSizeMatrixPicker({
                       </span>
                       {rowQty > 0 && (
                         <span className="mt-0.5 rounded-full bg-teal-100 px-1.5 py-0.2 text-[10px] font-bold text-teal-800">
-                          Đã chọn: {rowQty}
+                          {ui.selectedLabel}: {rowQty}
                         </span>
                       )}
                     </button>
@@ -357,7 +357,7 @@ export function ColorSizeMatrixPicker({
                                 : "bg-emerald-50 text-emerald-700"
                             }`}
                           >
-                            {outOfStock ? "Hết" : `Còn ${v.stockQty}`}
+                            {outOfStock ? ui.outOfStockShort : `${ui.inStockPrefix} ${v.stockQty}`}
                           </span>
                         </td>
                       );
@@ -367,7 +367,7 @@ export function ColorSizeMatrixPicker({
                       <td key={sz} className="px-1.5 py-1.5 text-center">
                         {outOfStock ? (
                           <span className="inline-block rounded-md bg-slate-100 px-1.5 py-1 text-[10px] font-semibold text-slate-400">
-                            Hết
+                            {ui.outOfStockShort}
                           </span>
                         ) : (
                           <div className="flex flex-col items-center gap-0.5">
@@ -393,6 +393,7 @@ export function ColorSizeMatrixPicker({
                               {v.wholesalePrice !== null && (
                                 <span className="font-semibold text-teal-700">
                                   · {formatCompactPrice(v.wholesalePrice)}
+                                  {formatUsd(v.wholesalePrice) ? ` (${formatUsd(v.wholesalePrice)})` : ""}
                                 </span>
                               )}
                             </div>
@@ -408,7 +409,7 @@ export function ColorSizeMatrixPicker({
                         type="button"
                         onClick={() => applyRowPreset(color, 1)}
                         className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800"
-                        title={`Cộng 1 vào tất cả size còn hàng của màu ${color}`}
+                        title={`${color} +1`}
                       >
                         +1
                       </button>
@@ -433,7 +434,7 @@ export function ColorSizeMatrixPicker({
             </div>
             {estimatedTotal > 0 && (
               <div className="text-[11px] font-bold text-teal-700 tabular-nums">
-                {ui.estimatedTotal}: {formatVnd(estimatedTotal)}
+                {ui.estimatedTotal}: {formatPrice(estimatedTotal)}
               </div>
             )}
           </div>
