@@ -5,9 +5,12 @@ import { ChevronRight } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { parseTierPrices } from "@/lib/text";
+import {
+  isCustomOrRenamedCategory,
+  resolveLocalizedCategoryName,
+} from "@/lib/catalog";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { translateTexts } from "@/lib/i18n/translator";
-import { DICTIONARIES } from "@/lib/i18n/dictionaries";
 import { getUiStrings } from "@/lib/i18n/ui-strings";
 import { ProductDetailClient } from "@/components/ProductDetailClient";
 import {
@@ -50,21 +53,28 @@ export async function generateMetadata({
 
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/san-pham/${product.slug}`;
-  const catName =
-    locale === "vi"
-      ? product.category.name
-      : DICTIONARIES[locale]?.categories?.[product.category.slug] ||
-        product.category.name;
+  let catName = product.category.name;
   let metaName = product.name;
   let metaDesc = product.description?.trim() || "";
   if (locale !== "vi") {
-    const mMap = await translateTexts(
-      [product.name, ...(metaDesc ? [metaDesc.slice(0, 220)] : [])],
-      locale
+    const metaTexts = [
+      product.name,
+      ...(metaDesc ? [metaDesc.slice(0, 220)] : []),
+      ...(isCustomOrRenamedCategory(product.category.slug, product.category.name)
+        ? [product.category.name]
+        : []),
+    ];
+    const mMap = await translateTexts(metaTexts, locale);
+    const trM = (s: string) => mMap.get(s.trim()) || s;
+    catName = resolveLocalizedCategoryName(
+      product.category.slug,
+      product.category.name,
+      locale,
+      trM
     );
-    metaName = mMap.get(product.name.trim()) || product.name;
+    metaName = trM(product.name);
     if (metaDesc) {
-      metaDesc = mMap.get(metaDesc.slice(0, 220).trim()) || metaDesc;
+      metaDesc = trM(metaDesc.slice(0, 220));
     }
   }
   const title =
@@ -195,11 +205,10 @@ export default async function ProductDetailPage({
   });
 
   const ui = getUiStrings(locale);
-  const catDict = DICTIONARIES[locale]?.categories || {};
   let tProductName = product.name;
   let tProductDesc = product.description;
   let tProductDim = product.dimensions;
-  const tCategoryName = catDict[product.category.slug] || product.category.name;
+  let tCategoryName = product.category.name;
   let tRelated = related;
   let tVariants = product.variants.map((v) => ({
     ...v,
@@ -209,6 +218,9 @@ export default async function ProductDetailPage({
 
   if (locale !== "vi") {
     const texts: string[] = [product.name];
+    if (isCustomOrRenamedCategory(product.category.slug, product.category.name)) {
+      texts.push(product.category.name);
+    }
     if (product.description) texts.push(product.description);
     if (product.dimensions) texts.push(product.dimensions);
     for (const r of related) texts.push(r.name);
@@ -218,6 +230,12 @@ export default async function ProductDetailPage({
     }
     const tMap = await translateTexts(texts, locale);
     const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
+    tCategoryName = resolveLocalizedCategoryName(
+      product.category.slug,
+      product.category.name,
+      locale,
+      tr
+    );
     tProductName = tr(product.name);
     tProductDesc = product.description ? tr(product.description) : "";
     tProductDim = product.dimensions ? tr(product.dimensions) : "";

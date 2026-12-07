@@ -4,6 +4,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { normalizeVietnamese } from "@/lib/text";
+import { invalidateCatalogCache } from "@/lib/catalog";
+import { prewarmAllLocales } from "@/lib/i18n/translator";
 
 const TAG_COLORS = [
   "teal",
@@ -93,7 +95,9 @@ export async function POST(request: Request) {
     },
   });
 
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
+  prewarmAllLocales([created.name]).catch(() => {});
   return NextResponse.json(
     { tag: { ...created, productCount: 0 } },
     { status: 201 }
@@ -127,7 +131,11 @@ export async function PATCH(request: Request) {
     },
   });
 
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
+  if (parsed.data.name !== undefined) {
+    prewarmAllLocales([updated.name]).catch(() => {});
+  }
   return NextResponse.json({ tag: updated });
 }
 
@@ -166,6 +174,7 @@ export async function DELETE(request: Request) {
   }
 
   await prisma.productTag.delete({ where: { id } });
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
   return NextResponse.json({ ok: true });
 }

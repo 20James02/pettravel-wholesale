@@ -4,6 +4,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { normalizeVietnamese } from "@/lib/text";
+import { invalidateCatalogCache } from "@/lib/catalog";
+import { prewarmAllLocales } from "@/lib/i18n/translator";
+import { getCategorySeoCopy } from "@/lib/seo";
 
 const createCategorySchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -56,7 +59,15 @@ export async function POST(request: Request) {
     include: { _count: { select: { products: true } } },
   });
 
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
+  const copy = getCategorySeoCopy(created.name, created.slug, 0);
+  prewarmAllLocales([
+    created.name,
+    copy.headline,
+    copy.intro,
+    ...copy.faqs.flatMap((f) => [f.q, f.a]),
+  ]).catch(() => {});
   return NextResponse.json({ category: created }, { status: 201 });
 }
 
@@ -81,7 +92,21 @@ export async function PATCH(request: Request) {
     include: { _count: { select: { products: true } } },
   });
 
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
+  if (parsed.data.name !== undefined) {
+    const copy = getCategorySeoCopy(
+      updated.name,
+      updated.slug,
+      updated._count.products
+    );
+    prewarmAllLocales([
+      updated.name,
+      copy.headline,
+      copy.intro,
+      ...copy.faqs.flatMap((f) => [f.q, f.a]),
+    ]).catch(() => {});
+  }
   return NextResponse.json({ category: updated });
 }
 
@@ -112,6 +137,7 @@ export async function DELETE(request: Request) {
   }
 
   await prisma.category.delete({ where: { id } });
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
   return NextResponse.json({ ok: true });
 }

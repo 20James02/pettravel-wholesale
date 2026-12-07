@@ -39,6 +39,33 @@ let rawCatalogCache: {
   data: Awaited<ReturnType<typeof fetchRawCatalog>>;
 } | null = null;
 
+export function invalidateCatalogCache(): void {
+  rawCatalogCache = null;
+}
+
+export function isCustomOrRenamedCategory(slug: string, rawViName: string): boolean {
+  const defaultVi = DICTIONARIES.vi.categories[slug];
+  return !defaultVi || rawViName.trim() !== defaultVi;
+}
+
+export function resolveLocalizedCategoryName(
+  slug: string,
+  rawViName: string,
+  locale: Locale,
+  tr: (s: string) => string
+): string {
+  if (locale === "vi") return rawViName;
+  const curated = DICTIONARIES[locale]?.categories?.[slug];
+  if (curated && !isCustomOrRenamedCategory(slug, rawViName)) {
+    return curated;
+  }
+  const translated = tr(rawViName);
+  if (translated && translated !== rawViName) {
+    return translated;
+  }
+  return curated || rawViName;
+}
+
 async function fetchRawCatalog() {
   const [rawProducts, dbTags] = await Promise.all([
     prisma.product.findMany({
@@ -86,6 +113,9 @@ export async function queryCatalog(
     const searchStrings: string[] = [];
     for (const p of rawProducts) {
       searchStrings.push(p.name);
+      if (isCustomOrRenamedCategory(p.category.slug, p.category.name)) {
+        searchStrings.push(p.category.name);
+      }
       for (const v of p.variants) {
         if (v.color) searchStrings.push(v.color);
         if (v.size) searchStrings.push(v.size);
@@ -93,7 +123,6 @@ export async function queryCatalog(
     }
     searchTranslationMap = await translateTexts(searchStrings, locale);
   }
-  const localeCatDict = locale !== "vi" ? DICTIONARIES[locale]?.categories || {} : {};
 
   const allMapped: Array<{
     dto: CatalogProductDTO;
@@ -166,7 +195,7 @@ export async function queryCatalog(
         const trS = (s: string) => (s ? searchTranslationMap!.get(s.trim()) || s : "");
         const tNameNorm = normalizeVietnamese(trS(p.name));
         const tCatNorm = normalizeVietnamese(
-          localeCatDict[p.category.slug] || p.category.name
+          resolveLocalizedCategoryName(p.category.slug, p.category.name, locale, trS)
         );
         const tVariantTerms = p.variants
           .map((v) => `${trS(v.color)} ${trS(v.size)}`)
@@ -307,13 +336,24 @@ export async function queryCatalog(
     count: tagCountMap.get(t.slug.toLowerCase()) || 0,
   }));
 
-  if (locale !== "vi" && (productsOut.length > 0 || translatedTags.length > 0)) {
+  if (
+    locale !== "vi" &&
+    (productsOut.length > 0 || translatedTags.length > 0 || catCountMap.size > 0)
+  ) {
     const textsToTranslate: string[] = [];
+    for (const cf of catCountMap.values()) {
+      if (isCustomOrRenamedCategory(cf.slug, cf.name)) {
+        textsToTranslate.push(cf.name);
+      }
+    }
     for (const tf of translatedTags) {
       if (tf.name) textsToTranslate.push(tf.name);
     }
-    // Pass 1: Always prioritize product names, variant colors/sizes/units & stock notes first
+    // Pass 1: Always prioritize category names, product names, variant colors/sizes/units & stock notes first
     for (const p of productsOut) {
+      if (isCustomOrRenamedCategory(p.category.slug, p.category.name)) {
+        textsToTranslate.push(p.category.name);
+      }
       textsToTranslate.push(p.name);
       if (p.stockNote) textsToTranslate.push(p.stockNote);
       for (const v of p.variants) {
@@ -335,7 +375,13 @@ export async function queryCatalog(
 
     const tMap = await translateTexts(textsToTranslate, locale);
     const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
-    const catDict = DICTIONARIES[locale]?.categories || {};
+
+    for (const [slug, cf] of catCountMap.entries()) {
+      catCountMap.set(slug, {
+        ...cf,
+        name: resolveLocalizedCategoryName(cf.slug, cf.name, locale, tr),
+      });
+    }
 
     translatedTags = translatedTags.map((tf) => ({
       ...tf,
@@ -360,7 +406,12 @@ export async function queryCatalog(
         colors: translatedColors || p.colors,
         category: {
           ...p.category,
-          name: catDict[p.category.slug] || p.category.name,
+          name: resolveLocalizedCategoryName(
+            p.category.slug,
+            p.category.name,
+            locale,
+            tr
+          ),
         },
         variants: p.variants.map((v) => {
           const tColor = tr(v.color);
@@ -394,10 +445,7 @@ export async function queryCatalog(
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map(({ id, name, slug, count }) => ({
           id,
-          name:
-            locale === "vi"
-              ? name
-              : DICTIONARIES[locale]?.categories?.[slug] || name,
+          name,
           slug,
           count,
         })),

@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { isSafeMediaUrl, sanitizeProductForRole } from "@/lib/security";
 import { normalizeVietnamese } from "@/lib/text";
+import { invalidateCatalogCache } from "@/lib/catalog";
+import { prewarmAllLocales } from "@/lib/i18n/translator";
 
 const variantUpsertSchema = z.object({
   id: z.string().optional(),
@@ -295,7 +297,20 @@ export async function PATCH(
       });
     });
 
+    invalidateCatalogCache();
     revalidatePath("/", "layout");
+    prewarmAllLocales([
+      updated.name,
+      updated.description,
+      updated.dimensions,
+      updated.stockNote,
+      ...updated.variants.flatMap((v) => [
+        v.color,
+        v.size,
+        v.packUnit,
+        v.dimensions,
+      ]),
+    ]).catch(() => {});
     return NextResponse.json({
       product: sanitizeProductForRole(updated, auth.user.role),
     });
@@ -341,7 +356,8 @@ export async function DELETE(
 
     if (linkedOrdersCount === 0) {
       await prisma.product.delete({ where: { id } });
-      revalidatePath("/");
+      invalidateCatalogCache();
+      revalidatePath("/", "layout");
       return NextResponse.json({
         ok: true,
         deletedType: "HARD",
@@ -361,7 +377,8 @@ export async function DELETE(
       }),
     ]);
 
-    revalidatePath("/");
+    invalidateCatalogCache();
+    revalidatePath("/", "layout");
     return NextResponse.json({
       ok: true,
       deletedType: "ARCHIVED",

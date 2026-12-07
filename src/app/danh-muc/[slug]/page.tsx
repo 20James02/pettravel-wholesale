@@ -5,9 +5,12 @@ import { notFound } from "next/navigation";
 import { ChevronRight, ShieldCheck, Truck, Layers } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
-import { queryCatalog } from "@/lib/catalog";
+import {
+  isCustomOrRenamedCategory,
+  queryCatalog,
+  resolveLocalizedCategoryName,
+} from "@/lib/catalog";
 import { getServerLocale } from "@/lib/i18n/server-locale";
-import { DICTIONARIES } from "@/lib/i18n/dictionaries";
 import { getUiStrings } from "@/lib/i18n/ui-strings";
 import { translateTexts } from "@/lib/i18n/translator";
 import { CatalogBrowser } from "@/components/CatalogBrowser";
@@ -130,23 +133,41 @@ export default async function CategorySeoPage({
     catalogData.products.length
   );
   const ui = getUiStrings(locale);
-  const catDict = DICTIONARIES[locale]?.categories || {};
-  const tCategoryName =
-    locale === "vi" ? category.name : catDict[category.slug] || category.name;
-
+  let tCategoryName = category.name;
   let tHeadline = copy.headline;
   let tIntro = copy.intro;
   let tFaqs = copy.faqs;
+  let siblingTranslationMap = new Map<string, string>();
+
   if (locale !== "vi") {
     const texts = [copy.headline, copy.intro];
+    if (isCustomOrRenamedCategory(category.slug, category.name)) {
+      texts.push(category.name);
+    }
+    for (const c of allCategories) {
+      if (
+        c._count.products > 0 &&
+        isCustomOrRenamedCategory(c.slug, c.name)
+      ) {
+        texts.push(c.name);
+      }
+    }
     for (const f of copy.faqs) {
       texts.push(f.q, f.a);
     }
-    const tMap = await translateTexts(texts, locale);
-    const tr = (s: string) => tMap.get(s.trim()) || s;
+    siblingTranslationMap = await translateTexts(texts, locale);
+    const tr = (s: string) => siblingTranslationMap.get(s.trim()) || s;
+    tCategoryName = resolveLocalizedCategoryName(
+      category.slug,
+      category.name,
+      locale,
+      tr
+    );
     tHeadline = tr(copy.headline);
     tIntro = tr(copy.intro);
     tFaqs = copy.faqs.map((f) => ({ q: tr(f.q), a: tr(f.a) }));
+  } else {
+    tCategoryName = category.name;
   }
 
   const breadcrumbLd = buildBreadcrumbJsonLd([
@@ -215,8 +236,12 @@ export default async function CategorySeoPage({
           {allCategories
             .filter((c) => c._count.products > 0)
             .map((c) => {
-              const cName =
-                locale === "vi" ? c.name : catDict[c.slug] || c.name;
+              const cName = resolveLocalizedCategoryName(
+                c.slug,
+                c.name,
+                locale,
+                (s) => siblingTranslationMap.get(s.trim()) || s
+              );
               return (
                 <Link
                   key={c.id}

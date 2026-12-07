@@ -92,8 +92,15 @@ export function I18nProvider({
       setLocale,
       dict,
       ui,
-      tCategory: (slug: string, fallback: string) =>
-        dict.categories[slug] || fallback,
+      tCategory: (slug: string, fallback: string) => {
+        if (locale === "vi") return fallback || dict.categories[slug] || slug;
+        // During instant client locale switch before SSR refresh completes, fallback may still equal default VN name
+        if (!fallback || fallback === DICTIONARIES.vi.categories[slug]) {
+          return dict.categories[slug] || fallback;
+        }
+        // Otherwise fallback is already server-translated (covering both built-in, renamed, and newly created categories!)
+        return fallback;
+      },
       usdRate,
       formatPrice: (amt: number) => formatPriceByLocale(amt, locale, usdRate),
       formatUsd: (amt: number) =>

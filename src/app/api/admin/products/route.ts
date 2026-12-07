@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { isSafeMediaUrl, sanitizeProductForRole } from "@/lib/security";
 import { normalizeVietnamese } from "@/lib/text";
+import { invalidateCatalogCache } from "@/lib/catalog";
 import { prewarmAllLocales } from "@/lib/i18n/translator";
 
 const variantInputSchema = z.object({
@@ -291,8 +292,20 @@ export async function POST(request: Request) {
       },
     });
 
-    revalidatePath("/");
-    prewarmAllLocales([name, description, uniqueColors.join(", "), dimensions]).catch(() => {});
+    invalidateCatalogCache();
+    revalidatePath("/", "layout");
+    prewarmAllLocales([
+      name,
+      description,
+      dimensions,
+      d.stockNote.trim(),
+      ...variantsToCreate.flatMap((v) => [
+        v.color,
+        v.size,
+        v.packUnit,
+        v.dimensions,
+      ]),
+    ]).catch(() => {});
 
     return NextResponse.json(
       { product: sanitizeProductForRole(created, auth.user.role) },

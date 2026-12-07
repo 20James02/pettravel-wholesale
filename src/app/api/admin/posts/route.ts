@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { slugifyVietnamese } from "@/lib/blog";
+import { prewarmAllLocales } from "@/lib/i18n/translator";
 
 export async function GET() {
   const auth = await requireAdminPermission("marketing:manage");
@@ -89,6 +90,7 @@ export async function POST(req: NextRequest) {
     revalidatePath("/kien-thuc");
     revalidatePath(`/kien-thuc/${post.slug}`);
     revalidatePath("/sitemap.xml");
+    prewarmAllLocales([post.title, post.description, post.tag]).catch(() => {});
 
     return NextResponse.json({ post }, { status: 201 });
   } catch (err) {
@@ -203,6 +205,7 @@ export async function PATCH(req: NextRequest) {
     revalidatePath(`/kien-thuc/${existing.slug}`);
     revalidatePath(`/kien-thuc/${updated.slug}`);
     revalidatePath("/sitemap.xml");
+    prewarmAllLocales([updated.title, updated.description, updated.tag]).catch(() => {});
 
     return NextResponse.json({ post: updated });
   } catch (err) {
