@@ -263,12 +263,16 @@ export function CartDrawer({
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex items-center rounded-lg border border-slate-200 bg-white">
                         <button
-                          onClick={() =>
-                            updateQuantity(
-                              item.variantId,
-                              item.quantity - item.packSize
-                            )
-                          }
+                          onClick={() => {
+                            if (item.quantity <= item.moq) {
+                              removeItem(item.variantId);
+                            } else {
+                              updateQuantity(
+                                item.variantId,
+                                item.quantity - item.packSize
+                              );
+                            }
+                          }}
                           className="px-2 py-1 text-slate-500 hover:bg-slate-50 hover:text-slate-900"
                         >
                           <Minus className="h-3 w-3" />

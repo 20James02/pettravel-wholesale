@@ -55,7 +55,7 @@ export function middleware(request: NextRequest) {
     const hasCookie = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
     if (!hasCookie) {
       const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("next", pathname);
+      loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(loginUrl);
     }
   }

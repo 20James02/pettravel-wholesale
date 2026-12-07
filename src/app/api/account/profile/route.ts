@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
-import { isSafeAvatarUrl, isValidTaxCode } from "@/lib/security";
+import {
+  isSafeAvatarUrl,
+  isValidContactPhone,
+  isValidTaxCode,
+  normalizeContactPhone,
+} from "@/lib/security";
 
 const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
@@ -34,7 +39,7 @@ export async function GET() {
 
   const [orderStats, unreadNotifications] = await Promise.all([
     prisma.order.aggregate({
-      where: { userId: user.id, status: { not: "CANCELLED" } },
+      where: { userId: user.id, status: "COMPLETED" },
       _count: { id: true },
       _sum: { totalAmount: true },
     }),
@@ -59,7 +64,7 @@ export async function PATCH(request: Request) {
     if (auth.response) return auth.response;
     const user = auth.user;
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = updateProfileSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -95,12 +100,42 @@ export async function PATCH(request: Request) {
       );
     }
 
+    let nextPhone = user.phone;
+    if (parsed.data.phone && parsed.data.phone.trim() !== user.phone) {
+      if (!isValidContactPhone(parsed.data.phone, "WHATSAPP")) {
+        return NextResponse.json(
+          { error: "Số điện thoại không hợp lệ (VN: 09xxxxxxxx hoặc Quốc tế: +66...)" },
+          { status: 400 }
+        );
+      }
+      const norm = normalizeContactPhone(parsed.data.phone);
+      if (norm !== user.phone) {
+        const dup = await prisma.user.findFirst({
+          where: {
+            id: { not: user.id },
+            phone: { in: [norm, norm.replace(/^\+/, ""), parsed.data.phone.trim()] },
+          },
+          select: { id: true },
+        });
+        if (dup) {
+          return NextResponse.json(
+            { error: "Số điện thoại này đã được gắn với một tài khoản khác" },
+            { status: 409 }
+          );
+        }
+        nextPhone = norm;
+      }
+    }
+
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
         fullName: parsed.data.fullName,
         shopName: parsed.data.shopName,
-        zaloPhone: parsed.data.zaloPhone || user.phone,
+        phone: nextPhone,
+        zaloPhone: parsed.data.zaloPhone
+          ? normalizeContactPhone(parsed.data.zaloPhone)
+          : nextPhone,
         address: parsed.data.address,
         ...(parsed.data.avatarUrl !== undefined
           ? { avatarUrl: parsed.data.avatarUrl }

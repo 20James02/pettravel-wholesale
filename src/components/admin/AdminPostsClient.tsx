@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { formatDateVN } from "@/lib/text";
 import {
   BookOpen,
   Plus,
@@ -408,7 +409,7 @@ export function AdminPostsClient({
                       </button>
                     </td>
                     <td className="px-3 py-3 text-slate-500">
-                      {new Date(post.updatedAt).toLocaleDateString("vi-VN")}
+                      {formatDateVN(post.updatedAt)}
                     </td>
                     <td className="px-3 py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">

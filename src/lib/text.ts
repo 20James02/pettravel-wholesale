@@ -94,6 +94,18 @@ export function formatDateTimeVN(input: string | Date | null | undefined): strin
   }).format(d);
 }
 
+export function formatDateVN(input: string | Date | null | undefined): string {
+  if (!input) return "—";
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
 /**
  * Clean stray leading colons / whitespace from imported catalog dimensions (e.g. ": 42x25x30cm" -> "42x25x30cm").
  */

@@ -16,11 +16,27 @@ import { AdminAnalyticsDashboard } from "@/components/admin/AdminAnalyticsDashbo
 
 export const dynamic = "force-dynamic";
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+function toVnDayKey(d: Date): { key: string; label: string } {
+  const vn = new Date(d.getTime() + VN_OFFSET_MS);
+  const y = vn.getUTCFullYear();
+  const m = vn.getUTCMonth() + 1;
+  const day = vn.getUTCDate();
+  return {
+    key: `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    label: `${day}/${m}`,
+  };
+}
+
 export default async function AdminDashboardPage() {
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const vnNow = new Date(now.getTime() + VN_OFFSET_MS);
+  const startOfToday = new Date(
+    Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate()) -
+      VN_OFFSET_MS
+  );
   const startOf30d = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const startOf14d = new Date(now.getTime() - 13 * 24 * 60 * 60 * 1000);
+  const startOf14d = new Date(startOfToday.getTime() - 13 * 24 * 60 * 60 * 1000);
 
   const [
     orders30d,
@@ -61,6 +77,7 @@ export default async function AdminDashboardPage() {
     prisma.user.count({ where: { role: "CUSTOMER" } }),
     prisma.orderItem.groupBy({
       by: ["sku", "productName"],
+      where: { order: { status: { not: "CANCELLED" } } },
       _sum: { quantity: true, lineTotal: true },
       orderBy: { _sum: { lineTotal: "desc" } },
       take: 6,
@@ -88,26 +105,21 @@ export default async function AdminDashboardPage() {
     .filter((o) => o.paymentStatus !== "PAID")
     .reduce((s, o) => s + o.codAmount, 0);
 
-  // 14-day revenue buckets
+  // 14-day revenue buckets (locked to Vietnam UTC+7 timezone)
   const dayBuckets: Array<{ label: string; key: string; revenue: number; count: number }> = [];
   for (let i = 0; i < 14; i++) {
     const d = new Date(startOf14d.getTime() + i * 24 * 60 * 60 * 1000);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-      d.getDate()
-    ).padStart(2, "0")}`;
+    const { key, label } = toVnDayKey(d);
     dayBuckets.push({
       key,
-      label: `${d.getDate()}/${d.getMonth() + 1}`,
+      label,
       revenue: 0,
       count: 0,
     });
   }
   const bucketMap = new Map(dayBuckets.map((b) => [b.key, b]));
   for (const o of orders30d) {
-    const d = o.createdAt;
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-      d.getDate()
-    ).padStart(2, "0")}`;
+    const { key } = toVnDayKey(o.createdAt);
     const b = bucketMap.get(key);
     if (b) {
       b.revenue += o.totalAmount;

@@ -235,8 +235,11 @@ function OrdersContent() {
         openCart();
       }
       if (data.skipped?.length > 0) {
+        setSelectedOrder(null);
         setToast(
-          `Một số SKU tạm hết hàng nên được bỏ qua: ${data.skipped.join(", ")}`
+          locale === "vi"
+            ? `Một số SKU tạm hết hàng nên được bỏ qua: ${data.skipped.join(", ")}`
+            : `Skipped out-of-stock SKUs: ${data.skipped.join(", ")}`
         );
       }
     } finally {

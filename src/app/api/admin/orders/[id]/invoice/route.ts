@@ -122,39 +122,66 @@ export async function POST(
       );
     }
 
-    // Remove previous PDF if replacing
-    if (order.invoiceStorageKey) {
-      await deleteInvoicePdf(order.invoiceStorageKey);
-    }
-
+    const previousStorageKey = order.invoiceStorageKey;
     const storageKey = `${order.id}-${crypto.randomUUID()}.pdf`;
     const storageBackend = await saveInvoicePdf(storageKey, buffer);
 
     const displayFileName =
       sanitizeFileName(file.name) || `HoaDon-${order.orderCode}.pdf`;
     const now = new Date();
-    const timeline = parseTimeline(order.timelineJson);
-    const event: TimelineEvent = {
-      status: order.status,
-      label: "Admin đã phát hành & tải lên Hóa đơn điện tử (PDF)",
-      at: now.toISOString(),
-      actor: admin.fullName,
-      note: invoiceNumber ? `Số hóa đơn: ${invoiceNumber}` : displayFileName,
-    };
 
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        invoiceStatus: "ISSUED",
-        invoiceNumber,
-        invoiceFileName: displayFileName,
-        invoiceStorageKey: storageKey,
-        invoiceIssuedAt: now,
-        invoiceIssuedById: admin.id,
-        timelineJson: JSON.stringify([...timeline, event]),
-      },
-      include: { items: true },
-    });
+    let updated;
+    try {
+      updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id} FOR UPDATE`;
+        const fresh = await tx.order.findUnique({
+          where: { id: order.id },
+          select: { status: true, invoiceStatus: true, timelineJson: true },
+        });
+        if (
+          !fresh ||
+          fresh.status === "CANCELLED" ||
+          fresh.invoiceStatus !== "CUSTOMER_CONFIRMED"
+        ) {
+          throw new Error("INVOICE_STATE_CHANGED");
+        }
+        const timeline = parseTimeline(fresh.timelineJson);
+        const event: TimelineEvent = {
+          status: fresh.status,
+          label: "Admin đã phát hành & tải lên Hóa đơn điện tử (PDF)",
+          at: now.toISOString(),
+          actor: admin.fullName,
+          note: invoiceNumber ? `Số hóa đơn: ${invoiceNumber}` : displayFileName,
+        };
+        return tx.order.update({
+          where: { id: order.id },
+          data: {
+            invoiceStatus: "ISSUED",
+            invoiceNumber,
+            invoiceFileName: displayFileName,
+            invoiceStorageKey: storageKey,
+            invoiceIssuedAt: now,
+            invoiceIssuedById: admin.id,
+            timelineJson: JSON.stringify([...timeline, event]),
+          },
+          include: { items: true },
+        });
+      });
+    } catch (txErr) {
+      await deleteInvoicePdf(storageKey).catch(() => {});
+      if (txErr instanceof Error && txErr.message === "INVOICE_STATE_CHANGED") {
+        return NextResponse.json(
+          { error: "Trạng thái hóa đơn hoặc đơn hàng vừa thay đổi, vui lòng tải lại trang." },
+          { status: 409 }
+        );
+      }
+      throw txErr;
+    }
+
+    // Only delete previous PDF after new PDF & DB commit have both succeeded
+    if (previousStorageKey && previousStorageKey !== storageKey) {
+      await deleteInvoicePdf(previousStorageKey).catch(() => {});
+    }
 
     if (order.userId) {
       await prisma.notification.create({

@@ -303,7 +303,7 @@ export function generateOrderCode(now: Date = new Date()): string {
   const m = parts.find((p) => p.type === "month")?.value || String(now.getMonth() + 1).padStart(2, "0");
   const d = parts.find((p) => p.type === "day")?.value || String(now.getDate()).padStart(2, "0");
   const datePart = `${y}${m}${d}`;
-  const randPart = crypto.randomBytes(3).toString("hex").toUpperCase();
+  const randPart = crypto.randomBytes(4).toString("hex").toUpperCase();
   return `PTW-${datePart}-${randPart}`;
 }
 

@@ -107,40 +107,72 @@ export async function POST(
       );
     }
 
+    const previousDraftKey = order.invoiceDraftStorageKey;
     const storageKey = `draft-${order.orderCode}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.pdf`;
     await saveInvoicePdf(storageKey, buffer);
-
-    if (order.invoiceDraftStorageKey) {
-      await deleteInvoicePdf(order.invoiceDraftStorageKey);
-    }
 
     const safeFileName = sanitizeFileName(
       file.name || `BanNhap-HoaDon-${order.orderCode}.pdf`
     );
     const now = new Date();
-    const timeline = parseTimeline(order.timelineJson);
-    const event: TimelineEvent = {
-      status: order.status,
-      label: "Admin đã gửi Bản nháp Hóa đơn điện tử chờ xác nhận",
-      at: now.toISOString(),
-      actor: admin.fullName,
-      note: draftNote || safeFileName,
-    };
 
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        invoiceStatus: "DRAFT_SENT",
-        invoiceDraftFileName: safeFileName,
-        invoiceDraftStorageKey: storageKey,
-        invoiceDraftNote: draftNote,
-        invoiceDraftSentAt: now,
-        invoiceRejectReason: "",
-        invoiceRejectedAt: null,
-        timelineJson: JSON.stringify([...timeline, event]),
-      },
-      include: { items: true },
-    });
+    let updated;
+    try {
+      updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id} FOR UPDATE`;
+        const fresh = await tx.order.findUnique({
+          where: { id: order.id },
+          select: { status: true, invoiceStatus: true, timelineJson: true },
+        });
+        if (
+          !fresh ||
+          fresh.status === "CANCELLED" ||
+          (fresh.invoiceStatus !== "REQUESTED" &&
+            fresh.invoiceStatus !== "DRAFT_SENT" &&
+            fresh.invoiceStatus !== "CUSTOMER_REJECTED")
+        ) {
+          throw new Error("INVOICE_DRAFT_STATE_CHANGED");
+        }
+        const timeline = parseTimeline(fresh.timelineJson);
+        const event: TimelineEvent = {
+          status: fresh.status,
+          label: "Admin đã gửi Bản nháp Hóa đơn điện tử chờ xác nhận",
+          at: now.toISOString(),
+          actor: admin.fullName,
+          note: draftNote || safeFileName,
+        };
+        return tx.order.update({
+          where: { id: order.id },
+          data: {
+            invoiceStatus: "DRAFT_SENT",
+            invoiceDraftFileName: safeFileName,
+            invoiceDraftStorageKey: storageKey,
+            invoiceDraftNote: draftNote,
+            invoiceDraftSentAt: now,
+            invoiceRejectReason: "",
+            invoiceRejectedAt: null,
+            timelineJson: JSON.stringify([...timeline, event]),
+          },
+          include: { items: true },
+        });
+      });
+    } catch (txErr) {
+      await deleteInvoicePdf(storageKey).catch(() => {});
+      if (
+        txErr instanceof Error &&
+        txErr.message === "INVOICE_DRAFT_STATE_CHANGED"
+      ) {
+        return NextResponse.json(
+          { error: "Trạng thái hóa đơn hoặc đơn hàng vừa thay đổi, vui lòng tải lại trang." },
+          { status: 409 }
+        );
+      }
+      throw txErr;
+    }
+
+    if (previousDraftKey && previousDraftKey !== storageKey) {
+      await deleteInvoicePdf(previousDraftKey).catch(() => {});
+    }
 
     if (order.userId) {
       await prisma.notification.create({

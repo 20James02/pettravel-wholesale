@@ -33,7 +33,9 @@ export function ForceChangePasswordModal({
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
-  if (!open) return null;
+  const [dismissed, setDismissed] = useState(false);
+
+  if (!open || dismissed) return null;
 
   const checks = {
     minLength: newPassword.length >= 8,
@@ -77,13 +79,13 @@ export function ForceChangePasswordModal({
       );
 
       setTimeout(() => {
+        setDismissed(true);
         if (onSuccess) {
           onSuccess();
         } else {
-          router.push("/");
           router.refresh();
         }
-      }, 900);
+      }, 700);
     } catch {
       setError("Không thể kết nối máy chủ");
     } finally {

@@ -150,6 +150,8 @@ export async function GET(request: Request) {
             },
           },
         },
+        orderBy: { createdAt: "desc" },
+        take: 10000,
       }),
       prisma.order.findMany({
         where: { createdAt: { gte: prevStart, lte: prevEnd } },
@@ -157,6 +159,7 @@ export async function GET(request: Request) {
           status: true,
           totalAmount: true,
         },
+        take: 10000,
       }),
       prisma.user.findMany({
         where: { role: "CUSTOMER" },
@@ -170,6 +173,7 @@ export async function GET(request: Request) {
           assignedStaffId: true,
           createdAt: true,
         },
+        take: 5000,
       }),
       // Strictly COMPLETED orders aggregated in DB for loyalty & RFM
       prisma.order.groupBy({

@@ -110,58 +110,66 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const auth = await requireAdminPermission("settings:manage");
-  if (auth.response) return auth.response;
-  const body = await request.json();
-  const parsed = settingsSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      {
-        error:
-          parsed.error.issues[0]?.message || "Dữ liệu cấu hình chưa hợp lệ",
-      },
-      { status: 400 }
-    );
-  }
-
-  const current = await getWholesaleSettings();
-  const { clearTelegramToken, telegramBotToken, ...rest } = parsed.data;
-
-  let nextToken = current.telegramBotToken;
-  if (clearTelegramToken) {
-    nextToken = "";
-  } else if (telegramBotToken && telegramBotToken.trim().length > 0) {
-    if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(telegramBotToken.trim())) {
+  try {
+    const auth = await requireAdminPermission("settings:manage");
+    if (auth.response) return auth.response;
+    const body = await request.json().catch(() => null);
+    const parsed = settingsSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Định dạng Telegram Bot Token không hợp lệ" },
+        {
+          error:
+            parsed.error.issues[0]?.message || "Dữ liệu cấu hình chưa hợp lệ",
+        },
         { status: 400 }
       );
     }
-    nextToken = telegramBotToken.trim();
+
+    const current = await getWholesaleSettings();
+    const { clearTelegramToken, telegramBotToken, ...rest } = parsed.data;
+
+    let nextToken = current.telegramBotToken;
+    if (clearTelegramToken) {
+      nextToken = "";
+    } else if (telegramBotToken && telegramBotToken.trim().length > 0) {
+      if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(telegramBotToken.trim())) {
+        return NextResponse.json(
+          { error: "Định dạng Telegram Bot Token không hợp lệ" },
+          { status: 400 }
+        );
+      }
+      nextToken = telegramBotToken.trim();
+    }
+
+    const saved = await saveWholesaleSettings({
+      ...rest,
+      telegramBotToken: nextToken,
+    });
+
+    const { ipAddress, userAgent } = getClientMeta(request);
+    await recordAuditLog({
+      actorUserId: auth.user.id,
+      action: "ADMIN_UPDATED_SETTINGS",
+      ipAddress,
+      userAgent,
+      metadata: {
+        minOrderAmount: saved.minOrderAmount,
+        freeshipThreshold: saved.freeshipThreshold,
+        lowStockThreshold: saved.lowStockThreshold,
+        telegramConfigured: Boolean(saved.telegramBotToken && saved.telegramChatId),
+      },
+    });
+
+    revalidatePath("/", "layout");
+    return NextResponse.json({
+      settings: formatAdminSettingsResponse(saved),
+      ok: true,
+    });
+  } catch (err) {
+    console.error("PUT /api/admin/settings error:", err);
+    return NextResponse.json(
+      { error: "Không thể lưu cấu hình hệ thống" },
+      { status: 500 }
+    );
   }
-
-  const saved = await saveWholesaleSettings({
-    ...rest,
-    telegramBotToken: nextToken,
-  });
-
-  const { ipAddress, userAgent } = getClientMeta(request);
-  await recordAuditLog({
-    actorUserId: auth.user.id,
-    action: "ADMIN_UPDATED_SETTINGS",
-    ipAddress,
-    userAgent,
-    metadata: {
-      minOrderAmount: saved.minOrderAmount,
-      freeshipThreshold: saved.freeshipThreshold,
-      lowStockThreshold: saved.lowStockThreshold,
-      telegramConfigured: Boolean(saved.telegramBotToken && saved.telegramChatId),
-    },
-  });
-
-  revalidatePath("/", "layout");
-  return NextResponse.json({
-    settings: formatAdminSettingsResponse(saved),
-    ok: true,
-  });
 }

@@ -30,6 +30,7 @@ function LoginFormContent() {
 
   const [showZaloModal, setShowZaloModal] = useState(false);
   const [forceChangePhone, setForceChangePhone] = useState<string | null>(null);
+  const [forceChangeRole, setForceChangeRole] = useState<string>("CUSTOMER");
 
   useEffect(() => {
     if (searchParams.get("register") === "1") {
@@ -54,6 +55,7 @@ function LoginFormContent() {
       }
 
       if (data.mustChangePassword || data.user?.mustChangePassword) {
+        setForceChangeRole(data.user?.role || "CUSTOMER");
         setForceChangePhone(data.user?.phone || identifier);
         return;
       }
@@ -63,7 +65,8 @@ function LoginFormContent() {
         Boolean(nextUrl) &&
         nextUrl!.startsWith("/") &&
         !nextUrl!.startsWith("//") &&
-        !nextUrl!.startsWith("/\\");
+        !nextUrl!.startsWith("/\\") &&
+        !nextUrl!.startsWith("/login");
       if (isSafeNext && nextUrl) {
         router.push(nextUrl);
       } else {
@@ -246,7 +249,24 @@ function LoginFormContent() {
         phone={forceChangePhone || undefined}
         onSuccess={() => {
           setForceChangePhone(null);
-          router.push("/");
+          const nextUrl = searchParams.get("next");
+          const isSafeNext =
+            Boolean(nextUrl) &&
+            nextUrl!.startsWith("/") &&
+            !nextUrl!.startsWith("//") &&
+            !nextUrl!.startsWith("/\\") &&
+            !nextUrl!.startsWith("/login");
+          if (isSafeNext && nextUrl) {
+            router.push(nextUrl);
+          } else {
+            const isStaff = [
+              "ADMIN",
+              "SALES_STAFF",
+              "WAREHOUSE_STAFF",
+              "ACCOUNTANT",
+            ].includes(forceChangeRole);
+            router.push(isStaff ? "/admin" : "/");
+          }
           router.refresh();
         }}
       />

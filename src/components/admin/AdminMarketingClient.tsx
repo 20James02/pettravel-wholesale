@@ -16,7 +16,7 @@ import {
   X,
   Plus,
 } from "lucide-react";
-import { formatVnd, normalizeVietnamese } from "@/lib/text";
+import { formatDateVN, formatVnd, normalizeVietnamese } from "@/lib/text";
 import {
   LOYALTY_TIERS,
   LOYALTY_TIER_MAP,
@@ -440,7 +440,7 @@ export function AdminMarketingClient({
                     {v.perUserLimit > 0
                       ? ` (${v.perUserLimit} lượt/KH)`
                       : " (∞ lượt/KH)"}
-                    {" · "}HSD: {new Date(v.expiresAt).toLocaleDateString("vi-VN")}
+                    {" · "}HSD: {formatDateVN(v.expiresAt)}
                   </div>
                   {v.description && (
                     <div className="text-[11px] text-slate-400">

@@ -42,6 +42,14 @@ export function I18nProvider({
       const saved = window.localStorage.getItem(LOCALE_COOKIE);
       if (isValidLocale(saved) && saved !== locale) {
         setLocaleState(saved);
+        document.documentElement.lang = saved;
+        const hasCookie = document.cookie
+          .split(";")
+          .some((c) => c.trim().startsWith(`${LOCALE_COOKIE}=${saved}`));
+        if (!hasCookie) {
+          document.cookie = `${LOCALE_COOKIE}=${saved}; path=/; max-age=31536000; SameSite=Lax`;
+          router.refresh();
+        }
       }
     } catch {
       // ignore storage errors

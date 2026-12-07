@@ -128,7 +128,7 @@ export default function OrderDetailPage({
   const settings = useSettings();
   const contact = useContactChannel();
   const { locale } = useI18n();
-  const cleanAdminZalo = settings.zaloPhone.replace(/\D/g, "") || "0901888999";
+  const cleanAdminZalo = settings.zaloPhone.replace(/\D/g, "") || "0868247625";
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -259,45 +259,69 @@ export default function OrderDetailPage({
   };
 
   const handleReorder = async () => {
-    const res = await fetch(`/api/orders/${id}/reorder`, { method: "POST" });
-    const data = await res.json();
-    if (res.ok && data.items?.length > 0) {
-      addManyItems(
-        data.items.map(
-          (i: {
-            variantId: string;
-            productId: string;
-            productName: string;
-            variantName: string;
-            sku: string;
-            imageUrl: string;
-            packUnit: string;
-            packSize: number;
-            moq: number;
-            basePrice: number;
-            tierPrices: Array<{ minQty: number; price: number }>;
-            stockQty: number;
-            quantity: number;
-          }) => ({
-            item: {
-              variantId: i.variantId,
-              productId: i.productId,
-              productName: i.productName,
-              variantName: i.variantName,
-              sku: i.sku,
-              imageUrl: i.imageUrl,
-              packUnit: i.packUnit,
-              packSize: i.packSize,
-              moq: i.moq,
-              basePrice: i.basePrice,
-              tierPrices: i.tierPrices,
-              stockQty: i.stockQty,
-            },
-            qty: i.quantity,
-          })
-        )
-      );
-      openCart();
+    if (busyAction) return;
+    setBusyAction(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/orders/${id}/reorder`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || "Không thể đặt lại đơn hàng");
+        return;
+      }
+      if (data.items?.length > 0) {
+        addManyItems(
+          data.items.map(
+            (i: {
+              variantId: string;
+              productId: string;
+              productName: string;
+              variantName: string;
+              sku: string;
+              imageUrl: string;
+              packUnit: string;
+              packSize: number;
+              moq: number;
+              basePrice: number;
+              tierPrices: Array<{ minQty: number; price: number }>;
+              stockQty: number;
+              quantity: number;
+            }) => ({
+              item: {
+                variantId: i.variantId,
+                productId: i.productId,
+                productName: i.productName,
+                variantName: i.variantName,
+                sku: i.sku,
+                imageUrl: i.imageUrl,
+                packUnit: i.packUnit,
+                packSize: i.packSize,
+                moq: i.moq,
+                basePrice: i.basePrice,
+                tierPrices: i.tierPrices,
+                stockQty: i.stockQty,
+              },
+              qty: i.quantity,
+            })
+          )
+        );
+        if (data.skipped?.length > 0) {
+          setActionMsg(
+            `Đã thêm ${data.items.length} mẫu vào giỏ (bỏ qua ${data.skipped.length} mẫu tạm hết hàng).`
+          );
+        }
+        openCart();
+      } else {
+        setError(
+          locale === "vi"
+            ? "Các mã SKU trong đơn này hiện đang tạm hết hàng."
+            : "All SKUs in this order are currently out of stock."
+        );
+      }
+    } catch {
+      setError("Lỗi kết nối máy chủ khi đặt lại đơn hàng.");
+    } finally {
+      setBusyAction(false);
     }
   };
 

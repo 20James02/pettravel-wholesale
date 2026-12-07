@@ -271,6 +271,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     if (!initialData.isAuthenticated) {
       return () => {
         active = false;
+        unsubBroadcast();
       };
     }
 
@@ -303,7 +304,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
           initialData.isAuthenticated && live.wholesalePrice !== undefined
             ? live.wholesalePrice
             : v.wholesalePrice;
-        const nextImg = live.imageUrl || v.imageUrl;
+        const nextImg =
+          initialData.isAuthenticated && live.imageUrl
+            ? live.imageUrl
+            : v.imageUrl;
         if (
           live.stockQty === v.stockQty &&
           live.stockStatus === v.stockStatus &&

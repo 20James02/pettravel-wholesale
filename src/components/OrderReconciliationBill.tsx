@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -10,7 +10,7 @@ import {
   Image as ImageIcon,
   ImageOff,
 } from "lucide-react";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatDateVN, formatVnd } from "@/lib/text";
 import { useSettings } from "@/components/SettingsProvider";
 import {
   exportOrderBillPng,
@@ -37,14 +37,13 @@ export function OrderReconciliationBill({
     ? `${order.user.shopName} — ${order.shippingName}`
     : order.shippingName;
 
-  const billDateStr = new Date().toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const orderDateStr = new Date(order.createdAt).toLocaleDateString("vi-VN");
+  const [billDateStr, setBillDateStr] = useState(() =>
+    formatDateTimeVN(order.createdAt)
+  );
+  useEffect(() => {
+    setBillDateStr(formatDateTimeVN(new Date()));
+  }, []);
+  const orderDateStr = formatDateVN(order.createdAt);
   const shipLabel =
     order.shippingMethod === "BUS_CARGO"
       ? `Chành xe${order.trackingNote ? ` (${order.trackingNote})` : ""}`

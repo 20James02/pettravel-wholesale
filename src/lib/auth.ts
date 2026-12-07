@@ -69,6 +69,20 @@ export async function createSession(params: {
     select: { id: true },
   });
 
+  // Opportunistically prune expired or >7-day revoked sessions (non-blocking)
+  const now = new Date();
+  const staleRevokedCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  prisma.userSession
+    .deleteMany({
+      where: {
+        OR: [
+          { expiresAt: { lt: now } },
+          { revokedAt: { lt: staleRevokedCutoff } },
+        ],
+      },
+    })
+    .catch(() => {});
+
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, rawToken, {
     httpOnly: true,

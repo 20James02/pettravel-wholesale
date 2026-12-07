@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { AccountSecurityTab } from "@/components/AccountSecurityTab";
-import { formatVnd } from "@/lib/text";
+import { formatDateTimeVN, formatDateVN, formatVnd } from "@/lib/text";
 import {
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
@@ -158,6 +158,7 @@ export function AccountDashboard({
   // Vouchers copy feedback
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [reorderNotice, setReorderNotice] = useState("");
 
   // Compress uploaded avatar client-side to 256x256 JPEG/WebP
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -263,12 +264,17 @@ export function AccountDashboard({
 
   const handleReorder = async (orderId: string) => {
     setReorderingId(orderId);
+    setReorderNotice("");
     try {
       const res = await fetch(`/api/orders/${orderId}/reorder`, {
         method: "POST",
       });
-      const data = await res.json();
-      if (res.ok && data.items?.length > 0) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setReorderNotice(data.error || "Không thể đặt lại đơn hàng");
+        return;
+      }
+      if (data.items?.length > 0) {
         addManyItems(
           data.items.map(
             (i: {
@@ -304,8 +310,17 @@ export function AccountDashboard({
             })
           )
         );
+        if (data.skipped?.length > 0) {
+          setReorderNotice(
+            `Đã thêm ${data.items.length} mẫu vào giỏ (bỏ qua ${data.skipped.length} mẫu tạm hết hàng).`
+          );
+        }
         openCart();
+      } else {
+        setReorderNotice("Các sản phẩm trong đơn này hiện đang tạm hết hàng.");
       }
+    } catch {
+      setReorderNotice("Lỗi kết nối máy chủ khi đặt lại đơn hàng.");
     } finally {
       setReorderingId(null);
     }
@@ -844,6 +859,12 @@ export function AccountDashboard({
                 </Link>
               </div>
 
+              {reorderNotice && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800">
+                  {reorderNotice}
+                </div>
+              )}
+
               {initialOrders.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
                   Bạn chưa có đơn hàng nào. Hãy chọn sản phẩm trên bảng giá sỉ
@@ -881,7 +902,7 @@ export function AccountDashboard({
                           </span>
                         </div>
                         <div className="mt-1 text-xs text-slate-500">
-                          {new Date(o.createdAt).toLocaleString("vi-VN")} ·{" "}
+                          {formatDateTimeVN(o.createdAt)} ·{" "}
                           {o.itemCount} dòng SKU
                         </div>
                       </div>
@@ -964,7 +985,7 @@ export function AccountDashboard({
                           {n.message}
                         </p>
                         <div className="mt-1.5 text-[10px] text-slate-400">
-                          {new Date(n.createdAt).toLocaleString("vi-VN")}
+                          {formatDateTimeVN(n.createdAt)}
                         </div>
                       </div>
                       {n.linkUrl && (
@@ -1031,7 +1052,7 @@ export function AccountDashboard({
                             {formatVnd(v.minOrderValue)}
                           </strong>{" "}
                           · HSD:{" "}
-                          {new Date(v.expiresAt).toLocaleDateString("vi-VN")}
+                          {formatDateVN(v.expiresAt)}
                         </div>
                       </div>
 

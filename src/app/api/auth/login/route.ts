@@ -129,19 +129,23 @@ export async function POST(request: Request) {
 
     const valid = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!valid) {
-      const nextAttempts = user.failedLoginAttempts + 1;
+      const incremented = await prisma.user.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: { increment: 1 } },
+        select: { failedLoginAttempts: true },
+      });
+      const nextAttempts = incremented.failedLoginAttempts;
       const shouldLock = nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS;
       const lockedUntil = shouldLock
         ? new Date(Date.now() + ACCOUNT_LOCK_MINUTES * 60 * 1000)
         : null;
 
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLoginAttempts: shouldLock ? 0 : nextAttempts,
-          lockedUntil,
-        },
-      });
+      if (shouldLock) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { failedLoginAttempts: 0, lockedUntil },
+        });
+      }
 
       await recordAuditLog({
         targetUserId: user.id,

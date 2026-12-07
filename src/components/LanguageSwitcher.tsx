@@ -53,7 +53,6 @@ export function LanguageSwitcher() {
                 onClick={() => {
                   setLocale(item.code);
                   setOpen(false);
-                  router.refresh();
                 }}
                 className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors ${
                   active
