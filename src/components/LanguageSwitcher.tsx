@@ -26,17 +26,17 @@ export function LanguageSwitcher() {
   }, []);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative shrink-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label="Chọn ngôn ngữ"
         aria-expanded={open}
-        className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 px-2 text-xs font-bold text-slate-200 hover:border-teal-500 hover:text-white"
+        className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 px-1.5 text-xs font-bold text-slate-200 hover:border-teal-500 hover:text-white sm:px-2"
       >
-        <Globe className="h-3.5 w-3.5 text-teal-400" />
+        <Globe className="h-3.5 w-3.5 shrink-0 text-teal-400" />
         <span className="font-mono text-[11px]">{current.shortCode}</span>
-        <ChevronDown className="h-3 w-3 text-slate-400" />
+        <ChevronDown className="hidden h-3 w-3 text-slate-400 sm:block" />
       </button>
 
       {open && (

@@ -290,7 +290,7 @@ function OrdersContent() {
       {/* Filter & Search Bar */}
       {!loading && orders.length > 0 && (
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
             {STATUS_FILTERS.map((f) => {
               const count = statusCounts[f.key] || 0;
               if (f.key !== "ALL" && count === 0) return null;
@@ -560,14 +560,14 @@ function OrdersContent() {
                   className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs transition active:scale-[0.99]"
                 >
                   {/* Top Row: Order code, Date & Status */}
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="font-mono text-xs font-bold text-teal-800">
+                      <div className="truncate font-mono text-xs font-bold text-teal-800">
                         {order.orderCode}
-                      </span>
-                      <span className="ml-2 text-[11px] text-slate-400">
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
                         {formatOrderDate(order.createdAt, locale)}
-                      </span>
+                      </div>
                     </div>
                     <span
                       className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${st.badgeClass}`}
@@ -853,7 +853,9 @@ function OrderDetailDrawer({
           {/* 2. Shipping & Recipient Info */}
           <section className="rounded-2xl border border-slate-200 bg-white p-4">
             <h2 className="text-xs font-bold tracking-wide text-slate-700 uppercase">
-              {dict.cart.step1Contact.replace(/^\d+\.\s*/, "")}
+              {isVi
+                ? dict.cart.step1Contact.replace(/^\d+\.\s*/, "")
+                : "WhatsApp Contact & Shipping Details"}
             </h2>
             <div className="mt-3 space-y-2 text-xs text-slate-700">
               <div className="flex items-start gap-2.5">

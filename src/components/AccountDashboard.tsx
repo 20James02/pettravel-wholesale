@@ -477,8 +477,8 @@ export function AccountDashboard({
         </button>
       </div>
 
-      {/* Mobile Horizontal Tabs (< lg) */}
-      <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 lg:hidden">
+      {/* Mobile Tabs (< lg): wraps cleanly so all 5 tabs & badges are 100% visible without edge clipping */}
+      <div className="flex flex-wrap gap-1.5 lg:hidden">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -487,14 +487,14 @@ export function AccountDashboard({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                 active
                   ? "border-teal-700 bg-teal-700 text-white"
                   : "border-slate-200 bg-white text-slate-700"
               }`}
             >
-              <Icon className="h-4 w-4" />
-              {t.label}
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.label}</span>
               {t.badge !== undefined && t.badge > 0 && (
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
@@ -955,14 +955,14 @@ export function AccountDashboard({
                     className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:underline"
                   >
                     <CheckCheck className="h-4 w-4" />
-                    Đánh dấu tất cả đã đọc
+                    {dict.account.markAllRead}
                   </button>
                 )}
               </div>
 
               {notifications.length === 0 ? (
                 <div className="p-10 text-center text-xs text-slate-500">
-                  Hiện chưa có thông báo nào.
+                  {isVi ? "Hiện chưa có thông báo nào." : "No notifications yet."}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
@@ -997,7 +997,7 @@ export function AccountDashboard({
                           href={n.linkUrl}
                           className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:border-teal-600"
                         >
-                          Xem →
+                          {dict.account.details} →
                         </Link>
                       )}
                     </div>
@@ -1013,11 +1013,12 @@ export function AccountDashboard({
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Kho Voucher ưu đãi sỉ ({vouchers.length})
+                    {dict.account.tabVouchers} ({vouchers.length})
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Chọn &ldquo;Dùng ngay&rdquo; để áp dụng trực tiếp tại bước
-                    đặt hàng
+                    {isVi
+                      ? "Chọn “Dùng ngay” để áp dụng trực tiếp tại bước đặt hàng"
+                      : `Tap “${dict.account.useNow}” to apply directly at checkout`}
                   </p>
                 </div>
               </div>

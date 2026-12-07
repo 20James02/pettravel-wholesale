@@ -188,7 +188,7 @@ export function Header({
   };
 
   const navLinkClass = (href: string) =>
-    `inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+    `inline-flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap xl:px-2 xl:text-xs ${
       pathname === href || (href !== "/" && pathname.startsWith(`${href}/`))
         ? "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/30"
         : "text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -196,7 +196,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-slate-950/95 text-slate-100 shadow-sm backdrop-blur-md print:hidden">
-      <div className="mx-auto flex max-w-[1440px] items-center gap-2 px-3 py-2 sm:gap-2.5 sm:px-5 lg:px-6">
+      <div className="mx-auto flex max-w-[1440px] items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-5 lg:px-6">
         {/* Brand */}
         <Link href="/" className="flex shrink-0 items-center gap-2">
           <img
@@ -204,20 +204,20 @@ export function Header({
             alt="LyePet WholeSale"
             className="h-9 w-9 shrink-0 rounded-lg bg-white object-cover shadow-sm ring-1 ring-white/25"
           />
-          <div className="hidden sm:block">
-            <div className="text-sm font-bold leading-tight text-white">
+          <div className="hidden min-w-0 sm:block">
+            <div className="text-sm font-bold leading-tight whitespace-nowrap text-white">
               LyePet WholeSale
             </div>
-            <div className="text-[9px] font-bold tracking-wide text-teal-300">
+            <div className="max-w-[135px] truncate text-[9px] font-bold tracking-wide text-teal-300 xl:max-w-[175px]">
               {ui.brandSubtitle}
             </div>
           </div>
         </Link>
 
         {/* Instant Omni-Search */}
-        <div ref={containerRef} className="relative min-w-0 flex-1 lg:min-w-[150px] max-w-md">
+        <div ref={containerRef} className="relative min-w-0 flex-1 max-w-md lg:min-w-[180px]">
           <form onSubmit={handleSearchSubmit} className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 sm:left-3" />
             <input
               ref={inputRef}
               type="search"
@@ -229,7 +229,7 @@ export function Header({
               }}
               aria-label={dict.nav.searchPlaceholder}
               placeholder={ui.searchShort}
-              className="min-h-[38px] w-full rounded-xl border border-slate-700/80 bg-slate-900/90 py-1.5 pl-9 pr-8 text-xs text-slate-100 placeholder:text-slate-400 focus:border-teal-400 focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 xl:pr-14"
+              className="min-h-[38px] w-full rounded-xl border border-slate-700/80 bg-slate-900/90 py-1.5 pl-8 pr-7 text-xs text-slate-100 placeholder:text-slate-400 focus:border-teal-400 focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 sm:pl-9 sm:pr-8 2xl:pr-14"
             />
             {query ? (
               <button
@@ -240,12 +240,12 @@ export function Header({
                   setResults([]);
                   inputRef.current?.focus();
                 }}
-                className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : (
-              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400 xl:inline-block">
+              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400 2xl:inline-block">
                 Ctrl K
               </kbd>
             )}
@@ -253,7 +253,7 @@ export function Header({
 
           {/* Instant Search Dropdown with Quick Add */}
           {showDropdown && query.trim().length > 0 && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="fixed left-3 right-3 top-[54px] z-50 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1.5 sm:w-[420px] sm:max-w-[90vw]">
               <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2 text-[11px] font-medium text-slate-500">
                 <span>
                   {isSearching
@@ -379,43 +379,44 @@ export function Header({
             {dict.nav.catalog}
           </Link>
           <Link href="/quick-order" className={navLinkClass("/quick-order")}>
-            <Zap className="h-3.5 w-3.5 text-amber-500" />
+            <Zap className="hidden h-3.5 w-3.5 text-amber-500 2xl:inline-block" />
             {dict.nav.quickOrder}
           </Link>
           <Link href="/chinh-sach-si" className={navLinkClass("/chinh-sach-si")}>
-            <BadgeCheck className="h-3.5 w-3.5 text-teal-400" />
+            <BadgeCheck className="hidden h-3.5 w-3.5 text-teal-400 2xl:inline-block" />
             {ui.wholesalePolicy}
           </Link>
           <Link href="/kien-thuc" className={navLinkClass("/kien-thuc")}>
-            <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+            <BookOpen className="hidden h-3.5 w-3.5 text-sky-400 2xl:inline-block" />
             {ui.knowledgeHub}
           </Link>
           {user && (
             <Link href="/orders" className={navLinkClass("/orders")}>
-              <ClipboardList className="h-3.5 w-3.5" />
+              <ClipboardList className="hidden h-3.5 w-3.5 2xl:inline-block" />
               {dict.nav.orders}
             </Link>
           )}
           {isAdminPortalRole(user?.role) && (
             <Link href="/admin" className={navLinkClass("/admin")}>
-              <ShieldCheck className="h-3.5 w-3.5 text-teal-400" />
+              <ShieldCheck className="hidden h-3.5 w-3.5 text-teal-400 2xl:inline-block" />
               {dict.nav.admin}
             </Link>
           )}
         </nav>
 
         {/* Actions */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <LanguageSwitcher />
 
           <button
             type="button"
             onClick={openCart}
-            className="relative inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:border-teal-500 hover:text-white"
+            aria-label={dict.nav.cart}
+            className="relative inline-flex h-8 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 px-2 text-xs font-semibold text-slate-100 hover:border-teal-500 hover:text-white sm:px-2.5"
           >
-            <ShoppingCart className="h-4 w-4 text-teal-400" />
-            <span className="hidden xl:inline tabular-nums">
-              {user && summary.subtotal > 0 ? formatPrice(summary.subtotal) : dict.nav.cart}
+            <ShoppingCart className="h-4 w-4 shrink-0 text-teal-400" />
+            <span className="hidden 2xl:inline tabular-nums">
+              {user && summary.subtotal > 0 ? formatVnd(summary.subtotal) : dict.nav.cart}
             </span>
             {summary.skuCount > 0 && (
               <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-teal-600 px-1.5 text-[10px] font-bold text-white">
@@ -487,7 +488,7 @@ export function Header({
 
       {/* Compact Mobile & Tablet Quick Links for Wholesale Policy & Pet Shop Guides */}
       <div className="border-t border-slate-800/80 bg-slate-900/90 px-3 py-1.5 lg:hidden">
-        <div className="mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto text-[11px] font-semibold">
+        <div className="no-scrollbar mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto text-[11px] font-semibold">
           <Link
             href="/chinh-sach-si"
             className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${

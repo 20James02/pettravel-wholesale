@@ -593,11 +593,23 @@ export function AdminProductsClient({
           </p>
         </div>
 
-        <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-white p-1 text-xs sm:flex sm:w-auto">
+        <div className="grid w-full grid-cols-3 rounded-xl border border-slate-200 bg-white p-1 text-[11px] sm:flex sm:w-auto sm:text-xs">
           {[
-            { id: "variants", label: `Kho & SKU (${variants.length})` },
-            { id: "products", label: `Sản phẩm (${products.length})` },
-            { id: "categories", label: `Danh mục & Tag (${categories.length}/${tagsList.length})` },
+            {
+              id: "variants",
+              shortLabel: `SKU (${variants.length})`,
+              label: `Kho & SKU (${variants.length})`,
+            },
+            {
+              id: "products",
+              shortLabel: `SP (${products.length})`,
+              label: `Sản phẩm (${products.length})`,
+            },
+            {
+              id: "categories",
+              shortLabel: `Danh mục (${categories.length})`,
+              label: `Danh mục & Tag (${categories.length}/${tagsList.length})`,
+            },
           ].map((t) => (
             <button
               key={t.id}
@@ -605,7 +617,7 @@ export function AdminProductsClient({
               onClick={() =>
                 setSubTab(t.id as "variants" | "products" | "categories")
               }
-              className={`relative rounded-lg px-2.5 py-2 text-center font-bold transition-colors sm:px-3 sm:py-1.5 ${
+              className={`relative min-w-0 overflow-hidden rounded-lg px-1.5 py-2 text-center font-bold transition-colors sm:px-3 sm:py-1.5 ${
                 subTab === t.id
                   ? "text-white"
                   : "text-slate-600 hover:text-slate-900"
@@ -618,7 +630,12 @@ export function AdminProductsClient({
                   transition={{ type: "spring", stiffness: 420, damping: 32 }}
                 />
               )}
-              <span className="relative z-10 truncate">{t.label}</span>
+              <span className="relative z-10 block truncate sm:hidden">
+                {t.shortLabel}
+              </span>
+              <span className="relative z-10 hidden truncate sm:block">
+                {t.label}
+              </span>
             </button>
           ))}
         </div>

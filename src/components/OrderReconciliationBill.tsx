@@ -167,15 +167,15 @@ export function OrderReconciliationBill({
         </div>
       )}
 
-      {/* Horizontal scroll wrapper on narrow phones so the compact A4 bill keeps exact format */}
-      <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
-        <div className="mx-auto min-w-[740px] max-w-[820px] overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-md print:min-w-0 print:max-w-none print:rounded-2xl print:border print:border-slate-300 print:shadow-none">
+      {/* Responsive Bill Sheet: fluid mobile fit (< md) + exact A4 format on Desktop (>= md) & Print */}
+      <div className="pb-2 md:overflow-x-auto print:overflow-visible print:pb-0">
+        <div className="mx-auto w-full max-w-[820px] overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-md md:min-w-[740px] print:min-w-0 print:max-w-none print:rounded-2xl print:border print:border-slate-300 print:shadow-none">
           {/* Top Teal Accent Bar */}
           <div className="h-1.5 bg-gradient-to-r from-teal-700 to-teal-500" />
 
-          <div className="p-5 sm:p-6 print:p-5">
+          <div className="p-3.5 sm:p-6 print:p-5">
             {/* Compact PDF Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
+            <div className="flex flex-col gap-2.5 border-b border-slate-200 pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 print:flex-row print:items-start print:justify-between">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/brand-logo.png"
@@ -195,14 +195,14 @@ export function OrderReconciliationBill({
                 </div>
               </div>
 
-              <div className="text-right">
+              <div className="text-left sm:text-right print:text-right">
                 <div className="text-sm font-extrabold uppercase tracking-wide text-teal-700">
                   {b.billTitle}
                 </div>
                 <div className="mt-0.5 font-mono text-xs font-bold text-slate-900">
                   {b.orderCodeLabel}: {order.orderCode}
                 </div>
-                <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10.5px] text-slate-600">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-600 sm:justify-end print:justify-end">
                   <span>
                     {b.issuedAtLabel}: {billDateStr}
                   </span>
@@ -224,9 +224,9 @@ export function OrderReconciliationBill({
             </div>
 
             {/* Compact Customer & Order Info Strip */}
-            <div className="mt-2.5 grid grid-cols-12 gap-x-4 gap-y-0.5 rounded-lg border border-slate-200 bg-slate-50/90 px-3 py-2 text-[11px] leading-snug">
-              <div className="col-span-7 space-y-0.5">
-                <div className="truncate">
+            <div className="mt-2.5 grid grid-cols-1 gap-1.5 rounded-lg border border-slate-200 bg-slate-50/90 px-3 py-2 text-[11px] leading-snug sm:grid-cols-12 sm:gap-x-4 sm:gap-y-0.5 print:grid-cols-12">
+              <div className="space-y-0.5 sm:col-span-7 print:col-span-7">
+                <div className="break-words sm:truncate">
                   <span className="text-slate-500">{b.customerLabel}: </span>
                   <strong className="text-slate-900">{customerName}</strong>
                 </div>
@@ -236,14 +236,14 @@ export function OrderReconciliationBill({
                     {order.zaloPhone || order.shippingPhone}
                   </strong>
                 </div>
-                <div className="truncate">
+                <div className="break-words sm:truncate">
                   <span className="text-slate-500">{b.addressLabel}: </span>
                   <strong className="text-slate-900">
                     {order.shippingAddress || "—"}
                   </strong>
                 </div>
               </div>
-              <div className="col-span-5 space-y-0.5">
+              <div className="space-y-0.5 border-t border-slate-200/70 pt-1.5 sm:col-span-5 sm:border-t-0 sm:pt-0 print:col-span-5 print:border-t-0 print:pt-0">
                 <div className="truncate">
                   <span className="text-slate-500">{b.orderDateLabel}: </span>
                   <strong className="text-slate-900">{orderDateStr}</strong>
@@ -261,8 +261,75 @@ export function OrderReconciliationBill({
               </div>
             </div>
 
-            {/* High-Density Product Table (includes SKU + Product Name + Variant + ~USD) */}
-            <div className="mt-3 overflow-hidden rounded-lg border border-slate-300 print:rounded-lg">
+            {/* Mobile Fluid Item List (< md, hidden in print) — fits 360px–390px screens with zero horizontal overflow */}
+            <div className="mt-3 overflow-hidden rounded-lg border border-slate-300 md:hidden print:hidden">
+              <div className="flex items-center justify-between border-b border-teal-200 bg-teal-50/90 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-teal-900">
+                <span>{b.colProductSku}</span>
+                <span>{b.colQty} · {b.colLineTotal}</span>
+              </div>
+              <div className="divide-y divide-slate-200/80">
+                {order.items.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={`flex items-start justify-between gap-2.5 px-2.5 py-2 text-[11px] ${
+                      idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <span className="mt-0.5 w-4 shrink-0 text-[10px] font-bold text-slate-400">
+                        {idx + 1}.
+                      </span>
+                      {showImages && (
+                        item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.sku}
+                            className="h-8 w-8 shrink-0 rounded border border-slate-200 bg-white object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[8px] font-bold text-slate-400">
+                            LP
+                          </div>
+                        )
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono text-[10.5px] font-bold text-teal-800">
+                          {item.sku}
+                        </div>
+                        {item.productName && (
+                          <div className="line-clamp-2 text-[11px] font-semibold leading-snug text-slate-900">
+                            {item.productName}
+                          </div>
+                        )}
+                        <div className="mt-0.5 text-[10.5px] text-slate-600">
+                          {item.variantName}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right tabular-nums">
+                      <div className="text-[10.5px] font-semibold text-slate-600">
+                        <strong className="font-extrabold text-slate-900">
+                          {item.quantity}
+                        </strong>{" "}
+                        × {formatVnd(item.unitPrice)}
+                      </div>
+                      <div className="mt-0.5 text-xs font-extrabold text-slate-900">
+                        {formatVnd(item.lineTotal)}
+                      </div>
+                      {formatUsd(item.lineTotal) && (
+                        <div className="text-[9.5px] font-semibold text-slate-500">
+                          {formatUsd(item.lineTotal)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Desktop & Print High-Density A4 Product Table (>= md & print) */}
+            <div className="mt-3 hidden overflow-hidden rounded-lg border border-slate-300 md:block print:block print:rounded-lg">
               <table className="bill-pdf-table w-full border-collapse text-[11px]">
                 <thead>
                   <tr className="border-b border-teal-200 bg-teal-50/90 text-[10px] font-extrabold uppercase tracking-wide text-teal-900">
@@ -350,8 +417,8 @@ export function OrderReconciliationBill({
             </div>
 
             {/* Compact Summary & Notes */}
-            <div className="bill-keep-together mt-3 grid grid-cols-12 items-start gap-3">
-              <div className="col-span-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[10.5px] leading-snug text-slate-600">
+            <div className="bill-keep-together mt-3 grid grid-cols-1 items-start gap-3 sm:grid-cols-12 print:grid-cols-12">
+              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[10.5px] leading-snug text-slate-600 sm:col-span-6 print:col-span-6">
                 <div className="mb-0.5 font-bold text-slate-900">
                   {b.notesTitle}
                 </div>
@@ -378,34 +445,34 @@ export function OrderReconciliationBill({
                 )}
               </div>
 
-              <div className="col-span-6 rounded-lg border border-slate-300 bg-white px-3 py-2">
+              <div className="rounded-lg border border-slate-300 bg-white px-3 py-2 sm:col-span-6 print:col-span-6">
                 <div className="space-y-1 text-[11px] text-slate-600">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span>{b.totalQtyLabel}</span>
                     <strong className="tabular-nums text-slate-900">
                       {totalUnits} {b.pcsUnit}
                     </strong>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span>{b.subtotalLabel}</span>
-                    <strong className="tabular-nums text-slate-900">
+                    <strong className="text-right tabular-nums text-slate-900">
                       {formatPrice(order.subtotal)}
                     </strong>
                   </div>
                   {order.discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700">
+                    <div className="flex justify-between gap-2 text-emerald-700">
                       <span>
                         {b.discountLabel}
                         {order.voucherCode ? ` (${order.voucherCode})` : ""}
                       </span>
-                      <strong className="tabular-nums">
+                      <strong className="text-right tabular-nums">
                         -{formatPrice(order.discountAmount)}
                       </strong>
                     </div>
                   )}
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span>{b.shippingFeeLabel}</span>
-                    <strong className="tabular-nums text-slate-900">
+                    <strong className="text-right tabular-nums text-slate-900">
                       {order.shippingFee > 0
                         ? formatPrice(order.shippingFee)
                         : isWhatsAppBill
@@ -414,9 +481,9 @@ export function OrderReconciliationBill({
                     </strong>
                   </div>
                   {paidAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700">
+                    <div className="flex justify-between gap-2 text-emerald-700">
                       <span>{b.depositPaidLabel}</span>
-                      <strong className="tabular-nums">
+                      <strong className="text-right tabular-nums">
                         {formatPrice(paidAmount)}
                       </strong>
                     </div>
@@ -440,9 +507,9 @@ export function OrderReconciliationBill({
                 </div>
 
                 {paidAmount > 0 && remainingAmount > 0 && (
-                  <div className="mt-1 flex justify-between border-t border-slate-100 pt-1 text-[11px] font-bold text-amber-800">
+                  <div className="mt-1 flex justify-between gap-2 border-t border-slate-100 pt-1 text-[11px] font-bold text-amber-800">
                     <span>{b.remainingCodLabel}</span>
-                    <span className="tabular-nums">
+                    <span className="text-right tabular-nums">
                       {formatPrice(remainingAmount)}
                     </span>
                   </div>
@@ -451,14 +518,14 @@ export function OrderReconciliationBill({
             </div>
 
             {/* Compact Footer */}
-            <div className="bill-keep-together mt-3.5 flex items-end justify-between border-t border-slate-200 pt-2.5 text-[10.5px] text-slate-500">
+            <div className="bill-keep-together mt-3.5 flex flex-col gap-3 border-t border-slate-200 pt-2.5 text-[10.5px] text-slate-500 sm:flex-row sm:items-end sm:justify-between print:flex-row print:items-end print:justify-between">
               <div>
                 <div className="font-bold text-slate-900">
                   {b.thankYouLine}
                 </div>
                 <div>{b.autoGeneratedLine}</div>
               </div>
-              <div className="min-w-[170px] text-center">
+              <div className="min-w-[170px] self-end text-center sm:self-auto">
                 <div className="mb-6 font-bold text-slate-700">
                   {b.receiverSignTitle}
                 </div>

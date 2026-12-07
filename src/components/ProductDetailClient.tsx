@@ -251,7 +251,7 @@ export function ProductDetailClient({
         </div>
 
         {!product.hideStampedPhoto && product.images.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
             {product.images.slice(0, 12).map((img, i) => (
               <button
                 key={`${img}-${i}`}

@@ -320,7 +320,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     login: {
       title: "Đăng nhập cổng bán sỉ",
       subtitle: "Chỉ đại lý được cấp tài khoản mới xem được bảng giá sỉ và đặt hàng",
-      email: "Email tài khoản",
+      email: "Số điện thoại hoặc Email",
       password: "Mật khẩu",
       submit: "Đăng nhập",
       demoAccounts: "Tài khoản dùng thử nhanh",
@@ -486,7 +486,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
     login: {
       title: "Wholesale Portal Sign In",
       subtitle: "Only approved dealers can view wholesale pricing and place orders",
-      email: "Account Email",
+      email: "Phone Number or Email",
       password: "Password",
       submit: "Sign In",
       demoAccounts: "Quick Demo Accounts",

@@ -86,12 +86,32 @@ export default async function WholesalePolicyPage() {
     },
   ];
 
+  const rawSteps = [
+    {
+      step: "01",
+      title: "Gửi thông tin cửa hàng (30 giây)",
+      desc: "Điền form bên cạnh hoặc nhắn trực tiếp Admin để xác nhận mô hình Pet Shop / Spa.",
+    },
+    {
+      step: "02",
+      title: "Cấp tài khoản mở khóa giá sỉ Live",
+      desc: "Xem toàn bộ giá sỉ theo bậc số lượng, tồn kho thực tế 315+ mẫu và chọn trộn màu/size.",
+    },
+    {
+      step: "03",
+      title: "Đóng kiện giao chành xe & Xuất Bill / HĐĐT",
+      desc: "Kho soạn hàng chuẩn SKU, gửi Bill đối chiếu PNG/PDF và hỗ trợ xuất Hóa đơn điện tử.",
+    },
+  ];
+
   let benefits = rawBenefits;
   let faqs = WHOLESALE_FAQS;
+  let steps = rawSteps;
   if (locale !== "vi") {
     const texts: string[] = [];
     for (const b of rawBenefits) texts.push(b.title, b.desc);
     for (const f of WHOLESALE_FAQS) texts.push(f.q, f.a);
+    for (const s of rawSteps) texts.push(s.title, s.desc);
     const tMap = await translateTexts(texts, locale);
     const tr = (s: string) => (s ? tMap.get(s.trim()) || s : s);
     benefits = rawBenefits.map((b) => ({
@@ -100,6 +120,11 @@ export default async function WholesalePolicyPage() {
       desc: tr(b.desc),
     }));
     faqs = WHOLESALE_FAQS.map((f) => ({ q: tr(f.q), a: tr(f.a) }));
+    steps = rawSteps.map((s) => ({
+      ...s,
+      title: tr(s.title),
+      desc: tr(s.desc),
+    }));
   }
 
   const breadcrumbLd = buildBreadcrumbJsonLd([
@@ -143,8 +168,8 @@ export default async function WholesalePolicyPage() {
       </nav>
 
       {/* Hero + Lead Form */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+        <div className="flex flex-col gap-4 lg:col-span-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
             <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-[11px] font-bold text-teal-800">
               {ui.policyHeroBadge}
@@ -176,10 +201,40 @@ export default async function WholesalePolicyPage() {
               })}
             </div>
           </div>
+
+          <div className="flex flex-1 flex-col justify-between rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-900 to-slate-900 p-5 text-white shadow-xs sm:p-6">
+            <div className="space-y-3">
+              {steps.map((s) => (
+                <div key={s.step} className="flex items-start gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-teal-500/25 font-mono text-[11px] font-extrabold text-teal-200 ring-1 ring-teal-400/30">
+                    {s.step}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white">{s.title}</div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
+                      {s.desc}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+              <span className="text-[11px] font-medium text-teal-200">
+                LyePet WholeSale B2B · 315+ SKUs
+              </span>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
+              >
+                {ui.showProductsBtn}
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
         </div>
 
         {/* Right: 30-second Lead Form */}
-        <div className="lg:col-span-6">
+        <div className="flex flex-col lg:col-span-6 [&>form]:flex-1">
           <WholesaleLeadForm />
         </div>
       </div>

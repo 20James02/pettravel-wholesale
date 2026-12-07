@@ -171,21 +171,21 @@ export function AdminSidebar({
   return (
     <>
       {/* Mobile Bar */}
-      <div className="mb-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 lg:hidden print:hidden">
-        <div>
-          <div className="text-xs font-bold text-slate-900">
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 lg:hidden print:hidden">
+        <div className="min-w-0">
+          <div className="truncate text-xs font-bold text-slate-900">
             Trung tâm Quản trị LyePet WholeSale
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="truncate text-[11px] text-slate-500">
             {userName} · {ROLE_LABELS[userRole]}
           </div>
         </div>
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800"
         >
-          <Menu className="h-4 w-4" />
+          <Menu className="h-4 w-4 shrink-0" />
           Menu Admin
         </button>
       </div>

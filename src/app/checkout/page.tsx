@@ -260,7 +260,7 @@ function CheckoutContent() {
           href="/"
           className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> {dict.cart.continueShopping}
+          <ArrowLeft className="h-3.5 w-3.5" /> {dict.cart.continueShopping.replace(/^←\s*/, "")}
         </Link>
       </div>
     );
@@ -296,7 +296,7 @@ function CheckoutContent() {
           href="/"
           className="text-xs font-semibold text-teal-700 hover:underline"
         >
-          ← {dict.cart.continueShopping}
+          ← {dict.cart.continueShopping.replace(/^←\s*/, "")}
         </Link>
       </div>
 
@@ -324,7 +324,7 @@ function CheckoutContent() {
       <form
         id="checkout-form"
         onSubmit={handleSubmit}
-        className="grid grid-cols-1 gap-5 pb-24 lg:grid-cols-12 lg:pb-0"
+        className="grid grid-cols-1 gap-5 pb-36 lg:grid-cols-12 lg:pb-0"
       >
         <div className="space-y-4 lg:col-span-7">
           {/* 1. Contact & Zalo */}
@@ -368,7 +368,7 @@ function CheckoutContent() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  {dict.cart.receiverName} *
+                  {dict.cart.receiverName.replace(/\s*\*$/, "")} *
                 </label>
                 <input
                   type="text"
@@ -381,8 +381,8 @@ function CheckoutContent() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   {contact.isWhatsApp
-                    ? "WhatsApp Number for Order Confirmation *"
-                    : `${dict.cart.zaloPhone} *`}
+                    ? "WhatsApp Number *"
+                    : `${dict.cart.zaloPhone.replace(/\s*\*$/, "")} *`}
                 </label>
                 <input
                   type="tel"
@@ -394,8 +394,8 @@ function CheckoutContent() {
                   }}
                   placeholder={
                     contact.isWhatsApp
-                      ? "WhatsApp number (+65, +66, +60...)"
-                      : "Số Zalo để Admin liên hệ"
+                      ? "+65 / +66 / +60..."
+                      : "Số Zalo chốt đơn"
                   }
                   className="min-h-[42px] w-full rounded-xl border border-teal-300 bg-teal-50/30 px-3 py-2 text-base font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none sm:text-sm"
                 />
@@ -404,7 +404,7 @@ function CheckoutContent() {
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   {shippingMethod === "BUS_CARGO" && isVi
                     ? "Tên chành xe & địa chỉ gửi hàng *"
-                    : `${dict.cart.address} *`}
+                    : `${dict.cart.address.replace(/\s*\*$/, "")} *`}
                 </label>
                 <input
                   type="text"
@@ -433,7 +433,7 @@ function CheckoutContent() {
           {/* 2. Quick Inline Item Review */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-bold text-slate-900">
-              2. {dict.cart.step3Items} ({summary.skuCount} {ui.variantsUnit} ·{" "}
+              2. {dict.cart.step3Items.replace(/^\d+\.\s*/, "")} ({summary.skuCount} {ui.variantsUnit} ·{" "}
               {summary.totalUnits} {ui.pcsUnit})
             </h2>
             <div className="divide-y divide-slate-100">
