@@ -160,9 +160,11 @@ export function CartSyncManager({
       }
     })();
 
-    // 2. Subscribe to Zustand cart updates (debounced 900ms) — ignore UI-only isOpen/locale/liveStock updates
+    // 2. Subscribe to Zustand cart updates (debounced 900ms) — ignore UI-only isOpen/locale/liveStock updates.
+    // Register BEFORE initial fetch so early user clicks (+1 right after page open) immediately stamp CART_LOCAL_TS_KEY
+    // and cannot be overwritten when GET /api/account/cart resolves.
     const unsub = useCartStore.subscribe((state, prevState) => {
-      if (!hydratedRef.current || cancelled) return;
+      if (cancelled) return;
       if (state.items === prevState.items) return;
       if (serializeCompact(state.items) === serializeCompact(prevState.items)) {
         return;
@@ -170,6 +172,7 @@ export function CartSyncManager({
       if (typeof window !== "undefined") {
         window.localStorage.setItem(CART_LOCAL_TS_KEY, String(Date.now()));
       }
+      if (!hydratedRef.current) return;
       if (pushTimer) clearTimeout(pushTimer);
       pushTimer = setTimeout(() => {
         pushToServer(state.items);

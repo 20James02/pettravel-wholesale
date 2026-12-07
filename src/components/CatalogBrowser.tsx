@@ -85,6 +85,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const [flippingCardId, setFlippingCardId] = useState<string | null>(null);
   const [inlineQty, setInlineQty] = useState<Record<string, number>>({});
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const justAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleOpenMobileCard = (product: CatalogProductDTO) => {
     setFlippingCardId(product.id);
@@ -402,7 +403,13 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     customQty?: number
   ) => {
     if (variant.wholesalePrice === null || variant.stockQty <= 0) return;
-    const targetQty = customQty ?? inlineQty[variant.id] ?? variant.moq;
+    const typed = inlineQty[variant.id] || 0;
+    const targetQty =
+      customQty && customQty > 0
+        ? customQty
+        : typed > 0
+          ? typed
+          : variant.moq;
     if (targetQty <= 0) return;
 
     addItem(
@@ -424,6 +431,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     );
 
     setJustAddedId(variant.id);
+    if (justAddedTimerRef.current) {
+      clearTimeout(justAddedTimerRef.current);
+    }
+    justAddedTimerRef.current = setTimeout(() => {
+      setJustAddedId(null);
+      justAddedTimerRef.current = null;
+    }, 900);
+
     trackAnalyticsEvent({
       eventType: "ADD_TO_CART",
       productId: product.id,
@@ -438,8 +453,12 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
       value: (variant.wholesalePrice ?? 0) * targetQty,
       currency: "VND",
     });
-    setInlineQty((prev) => ({ ...prev, [variant.id]: 0 }));
-    setTimeout(() => setJustAddedId(null), 900);
+    setInlineQty((prev) => {
+      if (!(variant.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[variant.id];
+      return next;
+    });
   };
 
   const handleAddAllPending = () => {
@@ -1232,10 +1251,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       )}
                                       <span>
                                         {isJustAdded
-                                          ? dict.catalog.added
+                                          ? `${dict.catalog.added}${
+                                              (cartQtyByVariant.get(activeVar.id) || 0) > 0
+                                                ? ` (${cartQtyByVariant.get(activeVar.id)})`
+                                                : ""
+                                            }`
                                           : typedQty > 0
-                                          ? `${dict.catalog.add} ${typedQty}`
-                                          : `${activeVar.moq}`}
+                                            ? `${dict.catalog.add} ${typedQty}`
+                                            : `${activeVar.moq}`}
                                       </span>
                                     </button>
                                   </div>
@@ -1461,7 +1484,14 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                 }`}
                               >
                                 {isJustAdded ? (
-                                  <Check className="h-3.5 w-3.5" />
+                                  <>
+                                    <Check className="h-3.5 w-3.5" />
+                                    {(cartQtyByVariant.get(activeVar.id) || 0) > 0 && (
+                                      <span className="tabular-nums">
+                                        {cartQtyByVariant.get(activeVar.id)}
+                                      </span>
+                                    )}
+                                  </>
                                 ) : (
                                   <>
                                     <Plus className="h-3 w-3" />

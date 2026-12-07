@@ -80,6 +80,7 @@ export function Header({
   const [isSearching, setIsSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [addedVariantId, setAddedVariantId] = useState<string | null>(null);
+  const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -184,7 +185,13 @@ export function Header({
       v.moq
     );
     setAddedVariantId(v.id);
-    setTimeout(() => setAddedVariantId(null), 1000);
+    if (addedTimerRef.current) {
+      clearTimeout(addedTimerRef.current);
+    }
+    addedTimerRef.current = setTimeout(() => {
+      setAddedVariantId(null);
+      addedTimerRef.current = null;
+    }, 900);
   };
 
   const navLinkClass = (href: string) =>
