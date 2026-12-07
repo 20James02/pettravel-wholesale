@@ -15,6 +15,7 @@ import {
 import { formatPhoneDisplay } from "@/lib/zalo-config";
 import { useContactChannel } from "@/components/ContactChannelProvider";
 import { useI18n } from "@/components/I18nProvider";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
 
 interface ZaloRegisterModalProps {
   open: boolean;
@@ -243,7 +244,7 @@ export function ZaloRegisterModal({ open, onClose }: ZaloRegisterModalProps) {
               onClick={onClose}
               className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
-              {dict.login.submit}
+              {getExtendedStrings(locale).security.backToLoginBtn}
             </button>
           </div>
 

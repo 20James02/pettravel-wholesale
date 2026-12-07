@@ -1,6 +1,14 @@
 "use client";
 
-import { formatVnd } from "@/lib/text";
+import {
+  DEFAULT_USD_RATE,
+  formatDateTimeVN,
+  formatDateVN,
+  formatPriceByLocale,
+  formatVnd,
+} from "@/lib/text";
+import type { Locale } from "@/lib/i18n/config";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
 
 export interface BillOrderItem {
   id: string;
@@ -32,6 +40,9 @@ export interface BillOrderData {
   shippingFee: number;
   totalAmount: number;
   depositAmount: number;
+  codAmount?: number;
+  contactChannel?: string;
+  orderLocale?: string;
   createdAt: string;
   user?: {
     shopName?: string;
@@ -43,10 +54,14 @@ export interface BillOrderData {
 export interface BillBrandInfo {
   zaloPhone: string;
   hotline: string;
+  whatsappPhone?: string;
+  isWhatsApp?: boolean;
 }
 
 export interface BillExportOptions {
   showImages?: boolean;
+  locale?: Locale;
+  usdRate?: number;
 }
 
 /**
@@ -145,35 +160,37 @@ function truncateText(
   return `${text.slice(0, Math.max(1, lo))}…`;
 }
 
-export function getBillPaymentInfo(order: BillOrderData) {
+export function getBillPaymentInfo(
+  order: BillOrderData,
+  locale: Locale = "vi"
+) {
+  const b = getExtendedStrings(locale).bill;
   const paidAmount =
     order.paymentStatus === "PAID" || order.status === "COMPLETED"
       ? order.totalAmount
-      : order.paymentStatus === "DEPOSIT_PAID"
+      : order.paymentStatus === "DEPOSIT_PAID" || order.depositAmount > 0
         ? Math.min(order.depositAmount, order.totalAmount)
         : 0;
   const remainingAmount = Math.max(0, order.totalAmount - paidAmount);
   const paymentLabel =
     paidAmount >= order.totalAmount
-      ? "Đã thanh toán 100%"
-      : order.paymentStatus === "DEPOSIT_PAID"
-        ? `Đã nhận cọc (${formatVnd(paidAmount)})`
-        : order.paymentStatus === "AWAITING_CONFIRMATION"
-          ? "Chờ chốt giao dịch qua Zalo"
-          : "Chưa thanh toán";
+      ? b.statusCompleted
+      : paidAmount > 0
+        ? `${b.depositPaidLabel} (${formatVnd(paidAmount)})`
+        : b.statusPending;
 
   const statusLabel =
     order.status === "COMPLETED"
-      ? "✓ Đã giao hàng hoàn tất"
+      ? `✓ ${b.statusCompleted}`
       : order.status === "SHIPPED"
-        ? "Đang giao hàng"
+        ? b.statusShipped
         : order.status === "PACKING"
-          ? "Đang đóng gói"
+          ? b.statusPacking
           : order.status === "CONFIRMED"
-            ? "Đã xác nhận đơn"
+            ? b.statusConfirmed
             : order.status === "CANCELLED"
-              ? "Đã hủy"
-              : "Chờ xác nhận";
+              ? b.statusCancelled
+              : b.statusPending;
 
   return { paidAmount, remainingAmount, paymentLabel, statusLabel };
 }
@@ -188,12 +205,23 @@ export async function exportOrderBillPng(
   options: BillExportOptions = {}
 ) {
   const showImages = options.showImages !== false;
+  const locale: Locale = options.locale || "vi";
+  const usdRate = options.usdRate || DEFAULT_USD_RATE;
+  const b = getExtendedStrings(locale).bill;
+  const isWa =
+    Boolean(brand.isWhatsApp) ||
+    locale !== "vi" ||
+    order.contactChannel === "WHATSAPP";
+  const fmtMoney = (amt: number) => formatPriceByLocale(amt, locale, usdRate);
   const W = 820;
   const PAD = 24;
   const INNER_W = W - PAD * 2;
-  const ROW_H = showImages ? 36 : 28;
+  const ROW_H = showImages ? 38 : 34;
   const totalUnits = order.items.reduce((s, it) => s + it.quantity, 0);
-  const { statusLabel } = getBillPaymentInfo(order);
+  const { paidAmount, remainingAmount, statusLabel } = getBillPaymentInfo(
+    order,
+    locale
+  );
 
   // Compact vertical rhythm
   const TOP_BAR_H = 6;
@@ -201,7 +229,11 @@ export async function exportOrderBillPng(
   const INFO_H = 68;
   const TABLE_HEAD_H = 30;
   const TABLE_H = TABLE_HEAD_H + order.items.length * ROW_H;
-  const SUMMARY_H = order.discountAmount > 0 ? 128 : 110;
+  const extraRows =
+    (order.discountAmount > 0 ? 1 : 0) +
+    (paidAmount > 0 ? 1 : 0) +
+    (paidAmount > 0 && remainingAmount > 0 ? 1 : 0);
+  const SUMMARY_H = 114 + extraRows * 18;
   const FOOTER_H = 66;
 
   const H =
@@ -250,7 +282,7 @@ export async function exportOrderBillPng(
   ]);
 
   const fontSans =
-    '"Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+    '"Be Vietnam Pro", "Segoe UI", "Leelawadee UI", "Khmer UI", "Noto Sans Thai", "Noto Sans Khmer", "Noto Sans Lao", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
   const fontMono = 'Consolas, "Courier New", monospace';
 
   // White paper background
@@ -298,37 +330,30 @@ export async function exportOrderBillPng(
 
   ctx.fillStyle = "#475569";
   ctx.font = `500 11px ${fontSans}`;
-  ctx.fillText("Tổng kho Phụ Kiện Thú Cưng", PAD + 52, y + 20);
+  ctx.fillText(b.brandSubtitle, PAD + 52, y + 20);
 
+  const contactDisplay = isWa
+    ? `WhatsApp: ${brand.whatsappPhone || "+84868247625"}`
+    : `Zalo / Hotline: ${brand.zaloPhone || brand.hotline || "0868247625"}`;
   ctx.fillStyle = "#64748b";
   ctx.font = `500 10.5px ${fontSans}`;
-  ctx.fillText(
-    `Zalo / Hotline: ${brand.zaloPhone || brand.hotline || "0901 888 999"}`,
-    PAD + 52,
-    y + 35
-  );
+  ctx.fillText(contactDisplay, PAD + 52, y + 35);
 
   // Right Document Meta
   ctx.textAlign = "right";
   ctx.fillStyle = "#0f766e";
   ctx.font = `800 14.5px ${fontSans}`;
-  ctx.fillText("BILL ĐỐI CHIẾU ĐƠN HÀNG", W - PAD, y);
+  ctx.fillText(b.billTitle, W - PAD, y);
 
   ctx.fillStyle = "#0f172a";
   ctx.font = `700 12px ${fontMono}`;
-  ctx.fillText(`Mã đơn: ${order.orderCode}`, W - PAD, y + 19);
+  ctx.fillText(`${b.orderCodeLabel}: ${order.orderCode}`, W - PAD, y + 19);
 
-  const nowStr = new Date().toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const nowStr = formatDateTimeVN(new Date());
   ctx.fillStyle = "#475569";
   ctx.font = `500 10.5px ${fontSans}`;
   ctx.fillText(
-    `Lập bill: ${nowStr}  ·  ${statusLabel.replace(/^✓\s*/, "")}`,
+    `${b.issuedAtLabel}: ${nowStr}  ·  ${statusLabel.replace(/^✓\s*/, "")}`,
     W - PAD,
     y + 37
   );
@@ -353,11 +378,11 @@ export async function exportOrderBillPng(
   const customerName = order.user?.shopName
     ? `${order.user.shopName} — ${order.shippingName}`
     : order.shippingName;
-  const orderDateStr = new Date(order.createdAt).toLocaleDateString("vi-VN");
+  const orderDateStr = formatDateVN(order.createdAt);
   const shipLabel =
     order.shippingMethod === "BUS_CARGO"
-      ? `Chành xe${order.trackingNote ? ` (${order.trackingNote})` : ""}`
-      : `Giao tận nơi${order.trackingNote ? ` (${order.trackingNote})` : ""}`;
+      ? `${b.shipCargo}${order.trackingNote ? ` (${order.trackingNote})` : ""}`
+      : `${b.shipDelivery}${order.trackingNote ? ` (${order.trackingNote})` : ""}`;
 
   const drawLabelValue = (
     x: number,
@@ -380,29 +405,29 @@ export async function exportOrderBillPng(
 
   const col1X = PAD + 12;
   const col2X = PAD + 448;
-  drawLabelValue(col1X, y + 10, "Khách hàng: ", customerName, 424);
+  drawLabelValue(col1X, y + 10, `${b.customerLabel}: `, customerName, 424);
   drawLabelValue(
     col1X,
     y + 28,
-    "SĐT / Zalo: ",
+    `${b.contactLabel}: `,
     order.zaloPhone || order.shippingPhone,
     424
   );
   drawLabelValue(
     col1X,
     y + 46,
-    "Địa chỉ: ",
+    `${b.addressLabel}: `,
     order.shippingAddress || "—",
     424
   );
 
-  drawLabelValue(col2X, y + 10, "Ngày đặt: ", orderDateStr, 312);
-  drawLabelValue(col2X, y + 28, "Vận chuyển: ", shipLabel, 312);
+  drawLabelValue(col2X, y + 10, `${b.orderDateLabel}: `, orderDateStr, 312);
+  drawLabelValue(col2X, y + 28, `${b.shippingLabel}: `, shipLabel, 312);
   drawLabelValue(
     col2X,
     y + 46,
-    "Tổng hàng: ",
-    `${order.items.length} mã · ${totalUnits} SP`,
+    `${b.totalItemsLabel}: `,
+    `${order.items.length} ${b.skusUnit} · ${totalUnits} ${b.pcsUnit}`,
     312,
     "#0f766e"
   );
@@ -442,18 +467,18 @@ export async function exportOrderBillPng(
   ctx.font = `800 10px ${fontSans}`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  ctx.fillText("STT", cStt, y + TABLE_HEAD_H / 2);
+  ctx.fillText(b.colNo, cStt, y + TABLE_HEAD_H / 2);
   if (showImages) {
-    ctx.fillText("ẢNH", cImg, y + TABLE_HEAD_H / 2);
+    ctx.fillText(b.colPhoto, cImg, y + TABLE_HEAD_H / 2);
   }
   ctx.textAlign = "left";
-  ctx.fillText("MÃ SP", cCode, y + TABLE_HEAD_H / 2);
-  ctx.fillText("PHÂN LOẠI", cVar, y + TABLE_HEAD_H / 2);
+  ctx.fillText(b.colProductSku, cCode, y + TABLE_HEAD_H / 2);
+  ctx.fillText(b.colVariant, cVar, y + TABLE_HEAD_H / 2);
   ctx.textAlign = "center";
-  ctx.fillText("SL", cQty, y + TABLE_HEAD_H / 2);
+  ctx.fillText(b.colQty, cQty, y + TABLE_HEAD_H / 2);
   ctx.textAlign = "right";
-  ctx.fillText("ĐƠN GIÁ", cUnit, y + TABLE_HEAD_H / 2);
-  ctx.fillText("THÀNH TIỀN", cTotal, y + TABLE_HEAD_H / 2);
+  ctx.fillText(b.colUnitPrice, cUnit, y + TABLE_HEAD_H / 2);
+  ctx.fillText(b.colLineTotal, cTotal, y + TABLE_HEAD_H / 2);
 
   // Table Rows (single-line high density, SKU instead of long name)
   let ry = y + TABLE_HEAD_H;
@@ -501,20 +526,33 @@ export async function exportOrderBillPng(
       ctx.stroke();
     }
 
-    // SKU / Product Code (replaces long product name)
+    // SKU + Product Name
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#0f766e";
-    ctx.font = `700 11.5px ${fontMono}`;
     const codeMaxW = cVar - cCode - 10;
-    ctx.fillText(truncateText(ctx, item.sku || "—", codeMaxW), cCode, midY);
+    if (item.productName) {
+      ctx.fillStyle = "#0f766e";
+      ctx.font = `700 10px ${fontMono}`;
+      ctx.fillText(truncateText(ctx, item.sku || "—", codeMaxW), cCode, midY - 7);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `500 10px ${fontSans}`;
+      ctx.fillText(truncateText(ctx, item.productName, codeMaxW), cCode, midY + 7);
+    } else {
+      ctx.fillStyle = "#0f766e";
+      ctx.font = `700 11px ${fontMono}`;
+      ctx.fillText(truncateText(ctx, item.sku || "—", codeMaxW), cCode, midY);
+    }
 
     // Variant
     ctx.fillStyle = "#334155";
-    ctx.font = `600 11px ${fontSans}`;
+    ctx.font = `600 10.5px ${fontSans}`;
     const varMaxW = cQty - 26 - cVar;
     ctx.fillText(
-      truncateText(ctx, item.variantName || "Mặc định", varMaxW),
+      truncateText(
+        ctx,
+        item.variantName || (locale === "vi" ? "Mặc định" : "Standard"),
+        varMaxW
+      ),
       cVar,
       midY
     );
@@ -528,13 +566,13 @@ export async function exportOrderBillPng(
     // Unit Price
     ctx.textAlign = "right";
     ctx.fillStyle = "#475569";
-    ctx.font = `500 11px ${fontSans}`;
-    ctx.fillText(formatVnd(item.unitPrice), cUnit, midY);
+    ctx.font = `500 10px ${fontSans}`;
+    ctx.fillText(fmtMoney(item.unitPrice), cUnit, midY);
 
     // Line Total
     ctx.fillStyle = "#0f172a";
-    ctx.font = `700 11.5px ${fontSans}`;
-    ctx.fillText(formatVnd(item.lineTotal), cTotal, midY);
+    ctx.font = `700 10.5px ${fontSans}`;
+    ctx.fillText(fmtMoney(item.lineTotal), cTotal, midY);
 
     ry += ROW_H;
   });
@@ -560,26 +598,32 @@ export async function exportOrderBillPng(
   ctx.textBaseline = "top";
   ctx.fillStyle = "#0f172a";
   ctx.font = `700 11px ${fontSans}`;
-  ctx.fillText("Ghi chú đối chiếu:", PAD + 12, y + 10);
+  ctx.fillText(b.notesTitle, PAD + 12, y + 10);
 
   ctx.fillStyle = "#475569";
-  ctx.font = `500 10.5px ${fontSans}`;
+  ctx.font = `500 10px ${fontSans}`;
+  ctx.fillText(truncateText(ctx, b.note1, leftBoxW - 24), PAD + 12, y + 28);
   ctx.fillText(
-    "• Phiếu dùng để đối chiếu mã hàng & số lượng thực giao.",
-    PAD + 12,
-    y + 28
-  );
-  ctx.fillText(
-    `• Tổng thực giao: ${totalUnits} sản phẩm (${order.items.length} phân loại).`,
+    `${b.note2Prefix}: ${totalUnits} ${b.pcsUnit} (${order.items.length} ${b.skusUnit}).`,
     PAD + 12,
     y + 45
   );
   ctx.fillText(
-    `• Hỗ trợ HĐĐT (VAT) / kiểm tra hàng: Zalo ${brand.zaloPhone || "0901 888 999"}`,
+    truncateText(
+      ctx,
+      `${b.note3Prefix}: ${contactDisplay} (${order.orderCode}).`,
+      leftBoxW - 24
+    ),
     PAD + 12,
     y + 62
   );
-  ctx.fillText(`  (kèm mã đơn ${order.orderCode}).`, PAD + 12, y + 78);
+  if (locale !== "vi") {
+    ctx.fillText(
+      truncateText(ctx, `• ${b.usdApproxNote}`, leftBoxW - 24),
+      PAD + 12,
+      y + 79
+    );
+  }
 
   // Right Summary Card
   ctx.fillStyle = "#ffffff";
@@ -593,29 +637,39 @@ export async function exportOrderBillPng(
   const drawSumRow = (label: string, val: string, valColor = "#0f172a") => {
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
-    ctx.font = `500 11px ${fontSans}`;
+    ctx.font = `500 10.5px ${fontSans}`;
     ctx.fillStyle = "#475569";
     ctx.fillText(label, rightBoxX + 12, sy);
     ctx.textAlign = "right";
-    ctx.font = `700 11px ${fontSans}`;
+    ctx.font = `700 10.5px ${fontSans}`;
     ctx.fillStyle = valColor;
     ctx.fillText(val, rightBoxX + rightBoxW - 12, sy);
     sy += 18;
   };
 
-  drawSumRow("Tổng số lượng", `${totalUnits} sản phẩm`);
-  drawSumRow("Tạm tính tiền hàng", formatVnd(order.subtotal));
+  drawSumRow(b.totalQtyLabel, `${totalUnits} ${b.pcsUnit}`);
+  drawSumRow(b.subtotalLabel, fmtMoney(order.subtotal));
   if (order.discountAmount > 0) {
     drawSumRow(
-      `Giảm giá${order.voucherCode ? ` (${order.voucherCode})` : ""}`,
-      `-${formatVnd(order.discountAmount)}`,
+      `${b.discountLabel}${order.voucherCode ? ` (${order.voucherCode})` : ""}`,
+      `-${fmtMoney(order.discountAmount)}`,
       "#059669"
     );
   }
   drawSumRow(
-    "Phí vận chuyển",
-    order.shippingFee > 0 ? formatVnd(order.shippingFee) : "Báo sau qua Zalo"
+    b.shippingFeeLabel,
+    order.shippingFee > 0
+      ? fmtMoney(order.shippingFee)
+      : isWa
+        ? b.shippingQuotedWa
+        : b.shippingQuotedZalo
   );
+  if (paidAmount > 0) {
+    drawSumRow(b.depositPaidLabel, fmtMoney(paidAmount), "#059669");
+  }
+  if (paidAmount > 0 && remainingAmount > 0) {
+    drawSumRow(b.remainingCodLabel, fmtMoney(remainingAmount), "#b45309");
+  }
 
   // Teal Total Divider
   sy += 3;
@@ -630,13 +684,13 @@ export async function exportOrderBillPng(
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillStyle = "#0f172a";
-  ctx.font = `800 12px ${fontSans}`;
-  ctx.fillText("TỔNG TIỀN", rightBoxX + 12, sy + 4);
+  ctx.font = `800 11.5px ${fontSans}`;
+  ctx.fillText(b.grandTotalLabel, rightBoxX + 12, sy + 4);
 
   ctx.textAlign = "right";
   ctx.fillStyle = "#0f766e";
-  ctx.font = `900 17px ${fontSans}`;
-  ctx.fillText(formatVnd(order.totalAmount), rightBoxX + rightBoxW - 12, sy + 4);
+  ctx.font = `900 15px ${fontSans}`;
+  ctx.fillText(fmtMoney(order.totalAmount), rightBoxX + rightBoxW - 12, sy + 4);
 
   // Footer
   y += SUMMARY_H + 14;
@@ -651,24 +705,16 @@ export async function exportOrderBillPng(
   ctx.textBaseline = "top";
   ctx.fillStyle = "#0f172a";
   ctx.font = `700 11px ${fontSans}`;
-  ctx.fillText(
-    "Cảm ơn Quý Đại Lý đã tin tưởng nhập hàng tại LyePet WholeSale!",
-    PAD,
-    y + 20
-  );
+  ctx.fillText(b.thankYouLine, PAD, y + 20);
   ctx.fillStyle = "#64748b";
   ctx.font = `500 10px ${fontSans}`;
-  ctx.fillText(
-    "Chứng từ được xuất tự động từ hệ thống Kho Sỉ LyePet WholeSale.",
-    PAD,
-    y + 36
-  );
+  ctx.fillText(b.autoGeneratedLine, PAD, y + 36);
 
   // Signature area
   ctx.textAlign = "center";
   ctx.fillStyle = "#334155";
   ctx.font = `700 10.5px ${fontSans}`;
-  ctx.fillText("Đại diện Đại lý / Người nhận", W - PAD - 85, y + 10);
+  ctx.fillText(b.receiverSignTitle, W - PAD - 85, y + 10);
 
   ctx.strokeStyle = "#94a3b8";
   ctx.setLineDash([3, 3]);
@@ -680,7 +726,7 @@ export async function exportOrderBillPng(
 
   ctx.fillStyle = "#64748b";
   ctx.font = `500 9.5px ${fontSans}`;
-  ctx.fillText("Ký & ghi rõ họ tên", W - PAD - 85, y + 47);
+  ctx.fillText(b.receiverSignSub, W - PAD - 85, y + 47);
 
   // Trigger reliable Blob download (works for large bills on Chrome/Edge/Safari/Mobile)
   const blob = await new Promise<Blob | null>((resolve) =>

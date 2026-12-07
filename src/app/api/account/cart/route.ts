@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
-import { parseTierPrices } from "@/lib/text";
+import { normalizeOrderQuantity, parseTierPrices } from "@/lib/text";
+import { getServerLocale } from "@/lib/i18n/server-locale";
+import { localizeLineItems } from "@/lib/i18n/translator";
 
 export const dynamic = "force-dynamic";
 
@@ -89,7 +91,12 @@ export async function GET() {
       .map((entry) => {
         const v = vMap.get(entry.variantId);
         if (!v || v.stockQty <= 0) return null;
-        const safeQty = Math.min(v.stockQty, Math.max(1, entry.quantity));
+        const normalizedQty = normalizeOrderQuantity(
+          entry.quantity,
+          v.moq,
+          v.packSize
+        );
+        const safeQty = Math.min(v.stockQty, Math.max(1, normalizedQty));
         return {
           variantId: v.id,
           productId: v.productId,
@@ -109,8 +116,12 @@ export async function GET() {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
+    const locale = await getServerLocale();
+    const localized =
+      locale !== "vi" ? await localizeLineItems(hydrated, locale) : hydrated;
+
     return NextResponse.json(
-      { items: hydrated, updatedAt: row.updatedAt.toISOString() },
+      { items: localized, updatedAt: row.updatedAt.toISOString() },
       { headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (err) {

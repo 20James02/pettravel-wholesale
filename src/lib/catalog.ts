@@ -17,6 +17,7 @@ export interface CatalogQueryParams {
   tag?: string; // bestseller | multisize
   sort?: string; // relevance | price_asc | price_desc | stock_desc
   limit?: number;
+  compact?: boolean;
 }
 
 function parseImagesJson(raw: string | null | undefined, fallback: string): string[] {
@@ -78,6 +79,21 @@ export async function queryCatalog(
 
   const normalizedQuery = params.q ? normalizeVietnamese(params.q) : "";
   const queryTokens = normalizedQuery ? normalizedQuery.split(" ").filter(Boolean) : [];
+
+  // Pre-lookup localized searchable fields when searching in a non-Vietnamese locale
+  let searchTranslationMap: Map<string, string> | null = null;
+  if (locale !== "vi" && normalizedQuery && rawProducts.length > 0) {
+    const searchStrings: string[] = [];
+    for (const p of rawProducts) {
+      searchStrings.push(p.name);
+      for (const v of p.variants) {
+        if (v.color) searchStrings.push(v.color);
+        if (v.size) searchStrings.push(v.size);
+      }
+    }
+    searchTranslationMap = await translateTexts(searchStrings, locale);
+  }
+  const localeCatDict = locale !== "vi" ? DICTIONARIES[locale]?.categories || {} : {};
 
   const allMapped: Array<{
     dto: CatalogProductDTO;
@@ -143,6 +159,30 @@ export async function queryCatalog(
       }
       if (queryTokens.every((tok) => p.searchText.includes(tok))) {
         score += 20;
+      }
+
+      // Multilingual search matching (English, Thai, Indonesian, Malay, Khmer, Lao)
+      if (searchTranslationMap) {
+        const trS = (s: string) => (s ? searchTranslationMap!.get(s.trim()) || s : "");
+        const tNameNorm = normalizeVietnamese(trS(p.name));
+        const tCatNorm = normalizeVietnamese(
+          localeCatDict[p.category.slug] || p.category.name
+        );
+        const tVariantTerms = p.variants
+          .map((v) => `${trS(v.color)} ${trS(v.size)}`)
+          .join(" ");
+        const tHaystack = normalizeVietnamese(
+          `${tNameNorm} ${tCatNorm} ${tVariantTerms} ${p.code} ${skuList.join(" ")}`
+        );
+
+        if (tNameNorm.includes(normalizedQuery)) {
+          score += 45;
+        } else if (tCatNorm.includes(normalizedQuery)) {
+          score += 30;
+        }
+        if (queryTokens.every((tok) => tHaystack.includes(tok))) {
+          score += 25;
+        }
       }
     } else {
       score = 1;
@@ -272,17 +312,24 @@ export async function queryCatalog(
     for (const tf of translatedTags) {
       if (tf.name) textsToTranslate.push(tf.name);
     }
-    // Prioritize translating product names, colors, sizes, stockNote first, then descriptions
+    // Pass 1: Always prioritize product names, variant colors/sizes/units & stock notes first
     for (const p of productsOut) {
       textsToTranslate.push(p.name);
-      if (p.description) textsToTranslate.push(p.description);
-      if (p.dimensions) textsToTranslate.push(p.dimensions);
       if (p.stockNote) textsToTranslate.push(p.stockNote);
       for (const v of p.variants) {
         if (v.color) textsToTranslate.push(v.color);
         if (v.size) textsToTranslate.push(v.size);
         if (v.packUnit) textsToTranslate.push(v.packUnit);
-        if (v.dimensions) textsToTranslate.push(v.dimensions);
+      }
+    }
+    // Pass 2: Append descriptions & dimensions after core titles/variants (skipped in compact mode)
+    if (!params.compact) {
+      for (const p of productsOut) {
+        if (p.description) textsToTranslate.push(p.description);
+        if (p.dimensions) textsToTranslate.push(p.dimensions);
+        for (const v of p.variants) {
+          if (v.dimensions) textsToTranslate.push(v.dimensions);
+        }
       }
     }
 

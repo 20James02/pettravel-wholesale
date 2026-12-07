@@ -13,6 +13,7 @@ import {
 export const SESSION_COOKIE = "ptw_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const SLIDING_RENEW_THRESHOLD_MS = 1000 * 60 * 60 * 24 * 3; // Renew when < 3 days left
+let lastSessionPruneAt = 0;
 
 export interface SessionUser {
   id: string;
@@ -185,6 +186,20 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   });
 
   if (!session || session.revokedAt || session.expiresAt < now) {
+    if (session && session.expiresAt < now && now.getTime() - lastSessionPruneAt > 15 * 60_000) {
+      lastSessionPruneAt = now.getTime();
+      const staleRevokedCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      prisma.userSession
+        .deleteMany({
+          where: {
+            OR: [
+              { expiresAt: { lt: now } },
+              { revokedAt: { lt: staleRevokedCutoff } },
+            ],
+          },
+        })
+        .catch(() => {});
+    }
     return null;
   }
 

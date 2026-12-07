@@ -58,7 +58,9 @@ export function CartDrawer({
   }, [isOpen]);
 
   const baseSummary = computeCartSummary(items);
-  const dynamicFreeship = Math.max(1, settings.freeshipThreshold || 5_000_000);
+  const rawFreeship = settings.freeshipThreshold ?? 5_000_000;
+  const hasFreeshipProgram = rawFreeship > 0;
+  const dynamicFreeship = hasFreeshipProgram ? rawFreeship : 5_000_000;
   const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
   const isBelowMinOrder =
     isAuthenticated &&
@@ -152,7 +154,7 @@ export function CartDrawer({
         </div>
 
         {/* Freeship progress */}
-        {isAuthenticated && items.length > 0 && (
+        {isAuthenticated && items.length > 0 && hasFreeshipProgram && (
           <div className="border-b border-slate-100 bg-slate-50 px-5 py-3">
             <div className="mb-1.5 flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5 font-medium text-slate-700">
@@ -187,7 +189,7 @@ export function CartDrawer({
                   {ui.freeshipUpsell}
                 </span>
                 <Link
-                  href="/?sort=popular"
+                  href="/?tag=bestseller"
                   onClick={closeCart}
                   className="shrink-0 rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-700 hover:bg-teal-50"
                 >
@@ -447,7 +449,7 @@ export function CartDrawer({
                     disabled
                     className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-300 px-4 py-3 text-xs font-bold text-slate-600"
                   >
-                    {ui.minOrderBtnBlocked}: +{formatPrice(remainingForMinOrder)} ({ui.minOrderLabel} {formatVnd(minOrderAmount)})
+                    {ui.minOrderBtnBlocked}: +{formatPrice(remainingForMinOrder)} ({ui.minOrderLabel} {formatPrice(minOrderAmount)})
                   </button>
                 ) : (
                   <Link

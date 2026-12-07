@@ -1,15 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { queryCatalog } from "@/lib/catalog";
+import { isValidLocale, type Locale } from "@/lib/i18n/config";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 
 export async function GET(request: NextRequest) {
   try {
-    const [user, locale] = await Promise.all([
+    const [user, cookieLocale] = await Promise.all([
       getSessionUser(),
       getServerLocale(),
     ]);
     const sp = request.nextUrl.searchParams;
+    const rawParam = sp.get("raw") === "1";
+    const explicitLocale = sp.get("locale");
+    const effectiveLocale: Locale = rawParam
+      ? "vi"
+      : isValidLocale(explicitLocale)
+        ? explicitLocale
+        : cookieLocale;
     const limitParam = sp.get("limit");
 
     const parsedLimit = limitParam !== null ? Number(limitParam) : NaN;
@@ -26,9 +34,10 @@ export async function GET(request: NextRequest) {
         tag: sp.get("tag") || undefined,
         sort: sp.get("sort") || undefined,
         limit: safeLimit,
+        compact: sp.get("compact") === "1",
       },
       canAccessWholesale(user),
-      locale
+      effectiveLocale
     );
 
     return NextResponse.json(data, {

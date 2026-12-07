@@ -28,13 +28,14 @@ const customerActionSchema = z.discriminatedUnion("action", [
 ]);
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const auth = await requireActiveUser();
     if (auth.response) return auth.response;
     const user = auth.user;
+    const isRaw = new URL(request.url).searchParams.get("raw") === "1";
 
     const { id } = await context.params;
     const order = await prisma.order.findUnique({
@@ -94,7 +95,7 @@ export async function GET(
       }),
     };
 
-    const locale = await getServerLocale();
+    const locale = isRaw ? "vi" : await getServerLocale();
     const localizedItems =
       locale !== "vi"
         ? await localizeLineItems(normalizedOrder.items, locale)

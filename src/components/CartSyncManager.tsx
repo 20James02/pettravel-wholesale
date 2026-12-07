@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useCartStore } from "@/store/cart-store";
+import { normalizeOrderQuantity } from "@/lib/text";
 import type { CartItem } from "@/types/wholesale";
 
 const CART_OWNER_KEY = "lyepet-cart-owner-v1";
@@ -121,9 +122,31 @@ export function CartSyncManager({
             useCartStore.setState({ items: serverItems });
           }
         } else if (serverItems.length > 0 && localItems.length > 0) {
+          // Always preserve fresh commercial & localized fields from server, taking only user quantity/note from newer local edits
+          const serverMap = new Map<string, CartItem>(
+            serverItems.map((si) => [si.variantId, si])
+          );
           const mergedMap = new Map<string, CartItem>();
           for (const si of serverItems) mergedMap.set(si.variantId, si);
-          for (const li of localItems) mergedMap.set(li.variantId, li);
+          for (const li of localItems) {
+            const fresh = serverMap.get(li.variantId);
+            if (fresh) {
+              const normQty = Math.min(
+                fresh.stockQty,
+                Math.max(
+                  1,
+                  normalizeOrderQuantity(li.quantity, fresh.moq, fresh.packSize)
+                )
+              );
+              mergedMap.set(li.variantId, {
+                ...fresh,
+                quantity: normQty,
+                note: li.note ?? fresh.note,
+              });
+            } else if (li.stockQty > 0) {
+              mergedMap.set(li.variantId, li);
+            }
+          }
           const merged = Array.from(mergedMap.values());
           useCartStore.setState({ items: merged });
           await pushToServer(merged);
@@ -137,10 +160,13 @@ export function CartSyncManager({
       }
     })();
 
-    // 2. Subscribe to Zustand cart updates (debounced 900ms) — ignore UI-only isOpen toggles
+    // 2. Subscribe to Zustand cart updates (debounced 900ms) — ignore UI-only isOpen/locale/liveStock updates
     const unsub = useCartStore.subscribe((state, prevState) => {
       if (!hydratedRef.current || cancelled) return;
       if (state.items === prevState.items) return;
+      if (serializeCompact(state.items) === serializeCompact(prevState.items)) {
+        return;
+      }
       if (typeof window !== "undefined") {
         window.localStorage.setItem(CART_LOCAL_TS_KEY, String(Date.now()));
       }

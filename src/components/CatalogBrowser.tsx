@@ -46,13 +46,16 @@ interface CatalogBrowserProps {
 
 const PAGE_SIZE = 36;
 
-function getProductOptions(product: CatalogProductDTO) {
+function getProductOptions(
+  product: CatalogProductDTO,
+  fallbackColor = "Standard"
+) {
   const sizes: string[] = [];
   const colors: string[] = [];
   for (const v of product.variants) {
     const s = v.size || v.variantName;
     if (!sizes.includes(s)) sizes.push(s);
-    const c = v.color || "Mặc định";
+    const c = v.color || fallbackColor;
     if (!colors.includes(c)) colors.push(c);
   }
   return { sizes, colors };
@@ -152,10 +155,11 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
     };
   };
 
-  // Selected (size, color) per product
-  const [selectedChoice, setSelectedChoice] = useState<
-    Record<string, { size: string; color: string }>
+  // Locale-invariant selected variantId per product (preserves chosen SKU across language switches)
+  const [selectedVariantById, setSelectedVariantById] = useState<
+    Record<string, string>
   >({});
+  const fallbackColorLabel = ui.variantStep;
 
   const activeQ = searchParams.get("q") || "";
   const activeCategory = searchParams.get("category") || "";
@@ -217,18 +221,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   };
 
   const getActiveVariant = (product: CatalogProductDTO): CatalogVariantDTO => {
-    const choice = selectedChoice[product.id];
-    if (choice) {
-      const exact = product.variants.find(
-        (v) =>
-          (v.size || v.variantName) === choice.size &&
-          (v.color || "Mặc định") === choice.color
-      );
+    const chosenId = selectedVariantById[product.id];
+    if (chosenId) {
+      const exact = product.variants.find((v) => v.id === chosenId);
       if (exact) return exact;
-      const bySize = product.variants.find(
-        (v) => (v.size || v.variantName) === choice.size
-      );
-      if (bySize) return bySize;
     }
     // Prefer first in-stock variant by default
     return (
@@ -243,8 +239,25 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   ) => {
     const current = getActiveVariant(product);
     const size = nextSize ?? (current.size || current.variantName);
-    const color = nextColor ?? (current.color || "Mặc định");
-    setSelectedChoice((prev) => ({ ...prev, [product.id]: { size, color } }));
+    const color = nextColor ?? (current.color || fallbackColorLabel);
+    const exact =
+      product.variants.find(
+        (v) =>
+          (v.size || v.variantName) === size &&
+          (v.color || fallbackColorLabel) === color
+      ) ||
+      (nextSize
+        ? product.variants.find((v) => (v.size || v.variantName) === nextSize)
+        : undefined) ||
+      (nextColor
+        ? product.variants.find(
+            (v) => (v.color || fallbackColorLabel) === nextColor
+          )
+        : undefined) ||
+      current;
+    if (exact) {
+      setSelectedVariantById((prev) => ({ ...prev, [product.id]: exact.id }));
+    }
   };
 
   // Real-time inventory & wholesale price sync from /api/products/live-stock
@@ -937,7 +950,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                       <tbody className="divide-y divide-slate-100">
                         {visibleProducts.map((product) => {
                           const activeVar = getActiveVariant(product);
-                          const { sizes, colors } = getProductOptions(product);
+                          const { sizes, colors } = getProductOptions(
+                            product,
+                            fallbackColorLabel
+                          );
                           const typedQty = inlineQty[activeVar.id] || 0;
                           const outOfStock = activeVar.stockQty <= 0;
                           const isJustAdded = justAddedId === activeVar.id;
@@ -1049,7 +1065,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                   {colors.length > 1 && (
                                     <select
                                       aria-label={`Chọn màu sắc ${product.code}`}
-                                      value={activeVar.color || "Mặc định"}
+                                      value={activeVar.color || fallbackColorLabel}
                                       onChange={(e) =>
                                         setProductSelection(
                                           product,
@@ -1065,7 +1081,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                             (v.size || v.variantName) ===
                                               (activeVar.size ||
                                                 activeVar.variantName) &&
-                                            (v.color || "Mặc định") === cl
+                                            (v.color || fallbackColorLabel) === cl
                                         );
                                         const qty = match?.stockQty ?? 0;
                                         return (
@@ -1245,7 +1261,10 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                 <div className="hidden grid-cols-3 gap-2.5 md:grid lg:grid-cols-5">
                   {visibleProducts.map((product) => {
                     const activeVar = getActiveVariant(product);
-                    const { sizes, colors } = getProductOptions(product);
+                    const { sizes, colors } = getProductOptions(
+                      product,
+                      fallbackColorLabel
+                    );
                     const isJustAdded = justAddedId === activeVar.id;
                     const outOfStock = activeVar.stockQty <= 0;
 
@@ -1350,7 +1369,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                     (v.size || v.variantName) ===
                                       (activeVar.size ||
                                         activeVar.variantName) &&
-                                    (v.color || "Mặc định") === cl
+                                    (v.color || fallbackColorLabel) === cl
                                 );
                                 const colorOut = (match?.stockQty ?? 0) <= 0;
                                 return (
@@ -1365,7 +1384,7 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
                                       )
                                     }
                                     className={`rounded border px-1.5 py-0.5 text-[9px] font-medium ${
-                                      (activeVar.color || "Mặc định") === cl
+                                      (activeVar.color || fallbackColorLabel) === cl
                                         ? "border-slate-900 bg-slate-900 text-white"
                                         : colorOut
                                         ? "border-slate-200 bg-slate-50 text-slate-400 line-through"

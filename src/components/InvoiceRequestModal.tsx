@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { X, FileText, CheckCircle2, AlertCircle, Send } from "lucide-react";
+import { useI18n } from "@/components/I18nProvider";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
 
 export interface InvoiceProfileData {
   businessType: "HOUSEHOLD" | "COMPANY" | "INDIVIDUAL";
@@ -30,6 +32,8 @@ export function InvoiceRequestModal({
   onClose,
   onSuccess,
 }: InvoiceRequestModalProps) {
+  const { locale } = useI18n();
+  const inv = getExtendedStrings(locale).invoice;
   const [businessType, setBusinessType] = useState<
     "HOUSEHOLD" | "COMPANY" | "INDIVIDUAL"
   >(initialProfile.businessType || "HOUSEHOLD");
@@ -52,7 +56,7 @@ export function InvoiceRequestModal({
     setError("");
 
     if (!businessName.trim() || !taxCode.trim() || !taxAddress.trim() || !invoiceEmail.trim()) {
-      setError("Vui lòng nhập đầy đủ Tên Hộ kinh doanh/Công ty, Mã số thuế, Địa chỉ và Email nhận hóa đơn.");
+      setError(inv.errMissingFields);
       return;
     }
 
@@ -74,17 +78,14 @@ export function InvoiceRequestModal({
         if (data.needsInvoiceInfo) {
           setEditing(true);
         }
-        setError(data.error || "Không thể gửi yêu cầu xuất hóa đơn");
+        setError(data.error || inv.errMissingFields);
         return;
       }
 
-      onSuccess(
-        data.message ||
-          "Đã gửi yêu cầu xuất Hóa đơn điện tử! Admin sẽ xử lý và tải bản PDF lên đơn hàng."
-      );
+      onSuccess(locale === "vi" && data.message ? data.message : inv.successMsg);
       onClose();
     } catch {
-      setError("Lỗi kết nối máy chủ");
+      setError(locale === "vi" ? "Lỗi kết nối máy chủ" : "Server connection error");
     } finally {
       setSubmitting(false);
     }
@@ -106,17 +107,17 @@ export function InvoiceRequestModal({
             </div>
             <div>
               <h2 id="invoice-modal-title" className="text-base font-bold">
-                Yêu cầu xuất Hóa đơn điện tử
+                {inv.title}
               </h2>
               <p className="text-xs text-teal-100">
-                Đơn hàng <span className="font-mono font-bold">{orderCode}</span>
+                {inv.orderPrefix} <span className="font-mono font-bold">{orderCode}</span>
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={inv.cancelBtn}
             className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -127,11 +128,7 @@ export function InvoiceRequestModal({
           {!isProfileComplete && (
             <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <span>
-                Hồ sơ của bạn chưa đủ thông tin xuất Hóa đơn điện tử. Vui lòng
-                bổ sung bên dưới — hệ thống sẽ <strong>tự lưu lại</strong> cho
-                các đơn hàng sau.
-              </span>
+              <span>{inv.incompleteNotice}</span>
             </div>
           )}
 
@@ -140,31 +137,31 @@ export function InvoiceRequestModal({
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold text-emerald-800">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  Thông tin xuất hóa đơn đã sẵn sàng
+                  {inv.readyTitle}
                 </span>
                 <button
                   type="button"
                   onClick={() => setEditing(true)}
                   className="font-semibold text-teal-700 hover:underline"
                 >
-                  Chỉnh sửa
+                  {inv.editBtn}
                 </button>
               </div>
               <div className="space-y-1 text-slate-700">
                 <div>
-                  <span className="text-slate-500">Đơn vị: </span>
+                  <span className="text-slate-500">{inv.entityLabel}: </span>
                   <strong>{businessName}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500">Mã số thuế: </span>
+                  <span className="text-slate-500">{inv.taxCodeLabel}: </span>
                   <strong className="font-mono">{taxCode}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500">Địa chỉ: </span>
+                  <span className="text-slate-500">{inv.addressLabel}: </span>
                   <span>{taxAddress}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500">Email nhận HĐ: </span>
+                  <span className="text-slate-500">{inv.emailLabel}: </span>
                   <strong>{invoiceEmail}</strong>
                 </div>
               </div>
@@ -174,7 +171,7 @@ export function InvoiceRequestModal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Loại hình *
+                    {inv.typeLabel} *
                   </label>
                   <select
                     value={businessType}
@@ -185,22 +182,22 @@ export function InvoiceRequestModal({
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                   >
-                    <option value="HOUSEHOLD">Hộ kinh doanh</option>
-                    <option value="COMPANY">Công ty / Doanh nghiệp</option>
-                    <option value="INDIVIDUAL">Cá nhân kinh doanh</option>
+                    <option value="HOUSEHOLD">{inv.typeHousehold}</option>
+                    <option value="COMPANY">{inv.typeCompany}</option>
+                    <option value="INDIVIDUAL">{inv.typeIndividual}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Mã số thuế *
+                    {inv.taxCodeLabel} *
                   </label>
                   <input
                     type="text"
                     required
                     value={taxCode}
                     onChange={(e) => setTaxCode(e.target.value)}
-                    placeholder="VD: 0312345678"
+                    placeholder={locale === "vi" ? "VD: 0312345678" : "e.g. 0312345678"}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
                 </div>
@@ -208,42 +205,42 @@ export function InvoiceRequestModal({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Tên Hộ kinh doanh / Tên Công ty *
+                  {inv.entityLabel} *
                 </label>
                 <input
                   type="text"
                   required
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="VD: Hộ Kinh Doanh PetHouse Quận 3"
+                  placeholder={locale === "vi" ? "VD: Hộ Kinh Doanh PetHouse Quận 3" : "e.g. Happy Paws Pet Co., Ltd."}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Địa chỉ xuất hóa đơn *
+                  {inv.addressLabel} *
                 </label>
                 <input
                   type="text"
                   required
                   value={taxAddress}
                   onChange={(e) => setTaxAddress(e.target.value)}
-                  placeholder="Địa chỉ ghi trên Giấy phép kinh doanh"
+                  placeholder={locale === "vi" ? "Địa chỉ ghi trên Giấy phép kinh doanh" : "Registered business billing address"}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Email nhận Hóa đơn điện tử *
+                  {inv.emailLabel} *
                 </label>
                 <input
                   type="email"
                   required
                   value={invoiceEmail}
                   onChange={(e) => setInvoiceEmail(e.target.value)}
-                  placeholder="ketoan@cuahang.vn"
+                  placeholder={locale === "vi" ? "ketoan@cuahang.vn" : "billing@yourshop.com"}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -262,7 +259,7 @@ export function InvoiceRequestModal({
               onClick={onClose}
               className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
-              Hủy
+              {inv.cancelBtn}
             </button>
             <button
               type="submit"
@@ -270,7 +267,7 @@ export function InvoiceRequestModal({
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" />
-              {submitting ? "Đang gửi yêu cầu..." : "Xác nhận yêu cầu xuất HĐĐT"}
+              {submitting ? inv.submittingBtn : inv.submitBtn}
             </button>
           </div>
         </form>

@@ -48,7 +48,7 @@ export function Header({
   useEffect(() => {
     if (useCartStore.getState().items.length === 0) return;
     let cancelled = false;
-    fetch("/api/products")
+    fetch("/api/products?compact=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { products?: CatalogProductDTO[] } | null) => {
         if (cancelled || !data?.products?.length) return;
@@ -143,7 +143,7 @@ export function Header({
     }, 180);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, locale]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

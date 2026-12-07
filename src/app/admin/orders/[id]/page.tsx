@@ -125,7 +125,7 @@ export default function AdminEditOrderPage({
   const [searchResults, setSearchResults] = useState<CatalogProductDTO[]>([]);
 
   useEffect(() => {
-    fetch(`/api/orders/${id}`)
+    fetch(`/api/orders/${id}?raw=1`)
       .then((r) => r.json())
       .then((data) => {
         if (data.order) {
@@ -171,7 +171,7 @@ export default function AdminEditOrderPage({
       return;
     }
     const timer = setTimeout(async () => {
-      const res = await fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6`);
+      const res = await fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&raw=1`);
       if (res.ok) {
         const data = await res.json();
         setSearchResults(data.products || []);

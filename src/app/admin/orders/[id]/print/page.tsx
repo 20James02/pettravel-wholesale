@@ -49,7 +49,7 @@ export default function AdminOrderPrintPage({
 
   useEffect(() => {
     setLoadErr("");
-    fetch(`/api/orders/${id}`, { cache: "no-store" })
+    fetch(`/api/orders/${id}?raw=1`, { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d?.order) {
@@ -88,7 +88,29 @@ export default function AdminOrderPrintPage({
   const totalQty = order.items.reduce((s, i) => s + i.quantity, 0);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto max-w-3xl space-y-4 print:max-w-none print:space-y-0">
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+          body {
+            background: #ffffff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          aside,
+          header,
+          nav {
+            display: none !important;
+          }
+          tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+        }
+      `}</style>
       {/* Controls (hidden when printing) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 print:hidden">
         <div className="flex items-center gap-2">

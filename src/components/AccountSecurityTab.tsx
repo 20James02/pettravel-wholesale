@@ -11,6 +11,9 @@ import {
   Circle,
   Loader2,
 } from "lucide-react";
+import { useI18n } from "@/components/I18nProvider";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
+import { formatDateTimeVN } from "@/lib/text";
 
 interface ActiveSession {
   id: string;
@@ -22,6 +25,10 @@ interface ActiveSession {
 }
 
 export function AccountSecurityTab() {
+  const { locale } = useI18n();
+  const ext = getExtendedStrings(locale);
+  const sec = ext.security;
+  const fpw = ext.forcePw;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -71,16 +78,22 @@ export function AccountSecurityTab() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setPwError(data.error || "Không thể đổi mật khẩu");
+        setPwError(
+          locale === "vi" && data.error
+            ? data.error
+            : fpw.errCriteria
+        );
         return;
       }
-      setPwMsg(data.message || "Đổi mật khẩu thành công!");
+      setPwMsg(
+        locale === "vi" && data.message ? data.message : fpw.successMsg
+      );
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       fetchSessions();
     } catch {
-      setPwError("Lỗi kết nối máy chủ");
+      setPwError(locale === "vi" ? "Lỗi kết nối máy chủ" : "Server connection error");
     } finally {
       setSavingPw(false);
     }
@@ -95,7 +108,7 @@ export function AccountSecurityTab() {
       });
       if (res.ok) {
         setSessions((prev) => prev.filter((s) => s.id !== id));
-        setSessionMsg("Đã đăng xuất thiết bị đã chọn.");
+        setSessionMsg(sec.revokedOneMsg);
       }
     } finally {
       setRevokingId(null);
@@ -111,7 +124,7 @@ export function AccountSecurityTab() {
         const data = await res.json();
         setSessions((prev) => prev.filter((s) => s.isCurrent));
         setSessionMsg(
-          `Đã đăng xuất ${data.revokedCount ?? 0} thiết bị khác.`
+          `${sec.revokeOthersPrefix} (${data.revokedCount ?? 0}).`
         );
       }
     } finally {
@@ -134,11 +147,10 @@ export function AccountSecurityTab() {
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Đổi mật khẩu tài khoản
+              {sec.changePwTitle}
             </h2>
             <p className="text-xs text-slate-500">
-              Khi đổi mật khẩu, tất cả các thiết bị khác sẽ tự động được đăng
-              xuất để đảm bảo an toàn.
+              {sec.changePwDesc}
             </p>
           </div>
         </div>
@@ -146,42 +158,42 @@ export function AccountSecurityTab() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Mật khẩu hiện tại *
+              {sec.currentPwLabel} *
             </label>
             <input
               type="password"
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Nhập mật khẩu hiện tại"
+              placeholder="••••••••"
               className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Mật khẩu mới *
+              {sec.newPwLabel} *
             </label>
             <input
               type="password"
               required
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Tối thiểu 8 ký tự, hoa/thường/số"
+              placeholder="••••••••"
               className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Xác nhận mật khẩu mới *
+              {sec.confirmPwLabel} *
             </label>
             <input
               type="password"
               required
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Nhập lại mật khẩu mới"
+              placeholder="••••••••"
               className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -189,10 +201,10 @@ export function AccountSecurityTab() {
 
         <div className="mt-3 grid grid-cols-2 gap-1.5 text-[11px] sm:grid-cols-4">
           {[
-            { ok: checks.minLength, label: "≥ 8 ký tự" },
-            { ok: checks.hasUpper, label: "Chữ in hoa" },
-            { ok: checks.hasLower, label: "Chữ thường" },
-            { ok: checks.hasNumber, label: "Chữ số" },
+            { ok: checks.minLength, label: fpw.ruleLen },
+            { ok: checks.hasUpper, label: fpw.ruleUpper },
+            { ok: checks.hasLower, label: fpw.ruleLower },
+            { ok: checks.hasNumber, label: fpw.ruleNum },
           ].map((c) => (
             <div
               key={c.label}
@@ -229,7 +241,7 @@ export function AccountSecurityTab() {
             className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-teal-700 px-5 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
-            {savingPw ? "Đang cập nhật..." : "Cập nhật mật khẩu"}
+            {savingPw ? sec.updatingBtn : sec.updatePwBtn}
           </button>
         </div>
       </form>
@@ -243,10 +255,10 @@ export function AccountSecurityTab() {
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Thiết bị đang đăng nhập ({sessions.length})
+                {sec.sessionsTitle} ({sessions.length})
               </h2>
               <p className="text-xs text-slate-500">
-                Kiểm soát và đăng xuất từ xa các phiên không nhận ra.
+                {sec.sessionsDesc}
               </p>
             </div>
           </div>
@@ -259,7 +271,7 @@ export function AccountSecurityTab() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Đăng xuất {otherSessionsCount} thiết bị khác
+              {sec.revokeOthersPrefix} ({otherSessionsCount})
             </button>
           )}
         </div>
@@ -273,11 +285,11 @@ export function AccountSecurityTab() {
         {loadingSessions ? (
           <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Đang tải danh sách thiết bị...
+            {sec.loadingSessions}
           </div>
         ) : sessions.length === 0 ? (
           <div className="py-6 text-center text-xs text-slate-500">
-            Không có phiên hoạt động nào.
+            {sec.noSessions}
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -288,16 +300,16 @@ export function AccountSecurityTab() {
               >
                 <div>
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                    <span>{s.deviceLabel || "Trình duyệt"}</span>
+                    <span>{s.deviceLabel || "Browser"}</span>
                     {s.isCurrent && (
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                        Thiết bị hiện tại
+                        {sec.currentDevice}
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500">
-                    IP: {s.ipAddress || "—"} · Hoạt động gần nhất:{" "}
-                    {new Date(s.lastActiveAt).toLocaleString("vi-VN")}
+                    IP: {s.ipAddress || "—"} · {sec.lastActive}:{" "}
+                    {formatDateTimeVN(s.lastActiveAt)}
                   </div>
                 </div>
 
@@ -309,7 +321,7 @@ export function AccountSecurityTab() {
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Đăng xuất
+                    {sec.revokeBtn}
                   </button>
                 )}
               </div>

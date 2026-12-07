@@ -88,11 +88,8 @@ export function ProductDetailClient({
   const defaultVar =
     product.variants.find((v) => v.stockQty > 0) || product.variants[0];
 
-  const [selectedColor, setSelectedColor] = useState(
-    defaultVar?.color || fallbackColor
-  );
-  const [selectedSize, setSelectedSize] = useState(
-    defaultVar?.size || defaultVar?.variantName || fallbackSize
+  const [selectedVariantId, setSelectedVariantId] = useState(
+    defaultVar?.id || ""
   );
   const [activeImage, setActiveImage] = useState(
     product.images[0] || product.imageUrl || "/brand-logo.png"
@@ -114,10 +111,11 @@ export function ProductDetailClient({
     const dv =
       product.variants.find((v) => v.stockQty > 0) || product.variants[0];
     if (dv) {
-      setSelectedColor(dv.color || fallbackColor);
-      setSelectedSize(dv.size || dv.variantName || fallbackSize);
+      setSelectedVariantId(dv.id);
     }
-  }, [product.variants, fallbackColor, fallbackSize]);
+    // Reset only when navigating to a different product, preserving variant across locale switches
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id]);
 
   const distinctSizesCount = useMemo(
     () =>
@@ -132,19 +130,22 @@ export function ProductDetailClient({
   );
   const supportsMatrix = nonDefaultColorsCount >= 2 && distinctSizesCount >= 2;
 
+  const activeVariant = useMemo(() => {
+    return (
+      product.variants.find((v) => v.id === selectedVariantId) ||
+      defaultVar ||
+      product.variants[0]
+    );
+  }, [product.variants, selectedVariantId, defaultVar]);
+
+  const selectedColor = activeVariant?.color || fallbackColor;
+
   const sizesForColor = useMemo(() => {
     const matched = product.variants.filter(
       (v) => (v.color || fallbackColor) === selectedColor
     );
     return matched.length > 0 ? matched : product.variants;
   }, [product.variants, selectedColor, fallbackColor]);
-
-  const activeVariant = useMemo(() => {
-    const exact = sizesForColor.find(
-      (v) => (v.size || v.variantName || fallbackSize) === selectedSize
-    );
-    return exact || sizesForColor[0] || product.variants[0];
-  }, [sizesForColor, selectedSize, product.variants, fallbackSize]);
 
   const effectivePrice =
     product.isAuthenticated &&
@@ -463,7 +464,10 @@ export function ProductDetailClient({
             variants={product.variants}
             isAuthenticated={product.isAuthenticated}
             onSelectColorImage={(imgUrl, color) => {
-              setSelectedColor(color);
+              const matched = product.variants.find(
+                (v) => (v.color || fallbackColor) === color
+              );
+              if (matched) setSelectedVariantId(matched.id);
               if (!product.hideStampedPhoto && imgUrl) {
                 setActiveImage(imgUrl);
               }
@@ -483,14 +487,26 @@ export function ProductDetailClient({
                     key={cl}
                     type="button"
                     onClick={() => {
-                      setSelectedColor(cl);
-                      const firstForColor = product.variants.find(
-                        (v) => (v.color || fallbackColor) === cl
+                      const curSize =
+                        activeVariant?.size ||
+                        activeVariant?.variantName ||
+                        fallbackSize;
+                      const exactForColor = product.variants.find(
+                        (v) =>
+                          (v.color || fallbackColor) === cl &&
+                          (v.size || v.variantName || fallbackSize) === curSize
                       );
-                      if (firstForColor) {
-                        setSelectedSize(
-                          firstForColor.size || firstForColor.variantName || fallbackSize
+                      const firstForColor =
+                        exactForColor ||
+                        product.variants.find(
+                          (v) =>
+                            (v.color || fallbackColor) === cl && v.stockQty > 0
+                        ) ||
+                        product.variants.find(
+                          (v) => (v.color || fallbackColor) === cl
                         );
+                      if (firstForColor) {
+                        setSelectedVariantId(firstForColor.id);
                         if (!product.hideStampedPhoto && firstForColor.imageUrl) {
                           setActiveImage(firstForColor.imageUrl);
                         }
@@ -538,7 +554,7 @@ export function ProductDetailClient({
                     key={v.id}
                     type="button"
                     onClick={() => {
-                      setSelectedSize(szLabel);
+                      setSelectedVariantId(v.id);
                       if (!product.hideStampedPhoto && v.imageUrl) {
                         setActiveImage(v.imageUrl);
                       }

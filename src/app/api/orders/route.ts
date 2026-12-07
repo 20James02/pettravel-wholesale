@@ -63,11 +63,12 @@ const createOrderSchema = z.object({
     .max(100),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const auth = await requireActiveUser();
     if (auth.response) return auth.response;
     const user = auth.user;
+    const isRaw = new URL(request.url).searchParams.get("raw") === "1";
 
     const orders = await prisma.order.findMany({
       where: hasPermission(user.role, "orders:view") ? undefined : { userId: user.id },
@@ -97,7 +98,7 @@ export async function GET() {
       take: 50,
     });
 
-    const locale = await getServerLocale();
+    const locale = isRaw ? "vi" : await getServerLocale();
     if (locale !== "vi" && orders.length > 0) {
       const flatItems = orders.flatMap((o) => o.items);
       const localizedFlat = await localizeLineItems(flatItems, locale);

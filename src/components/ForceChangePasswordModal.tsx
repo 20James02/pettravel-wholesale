@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCartStore } from "@/store/cart-store";
+import { useI18n } from "@/components/I18nProvider";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
 import {
   KeyRound,
   Eye,
@@ -26,6 +28,8 @@ export function ForceChangePasswordModal({
   onSuccess,
 }: ForceChangePasswordModalProps) {
   const router = useRouter();
+  const { locale } = useI18n();
+  const fp = getExtendedStrings(locale).forcePw;
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -53,11 +57,11 @@ export function ForceChangePasswordModal({
     setError("");
 
     if (!isStrong) {
-      setError("Vui lòng đặt mật khẩu đáp ứng đủ 4 tiêu chí bảo mật bên dưới");
+      setError(fp.errCriteria);
       return;
     }
     if (!isMatched) {
-      setError("Mật khẩu xác nhận chưa khớp");
+      setError(fp.errMismatch);
       return;
     }
 
@@ -70,13 +74,11 @@ export function ForceChangePasswordModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Không thể đổi mật khẩu");
+        setError(data.error || fp.errCriteria);
         return;
       }
 
-      setSuccessMsg(
-        data.message || "Đổi mật khẩu thành công! Đang chuyển về trang chính..."
-      );
+      setSuccessMsg(fp.successMsg);
 
       setTimeout(() => {
         setDismissed(true);
@@ -87,7 +89,7 @@ export function ForceChangePasswordModal({
         }
       }, 700);
     } catch {
-      setError("Không thể kết nối máy chủ");
+      setError("Connection error");
     } finally {
       setLoading(false);
     }
@@ -116,12 +118,10 @@ export function ForceChangePasswordModal({
             </div>
             <div>
               <h2 id="force-change-pw-title" className="text-base font-bold">
-                Đổi mật khẩu mới (Lần đầu đăng nhập)
+                {fp.title}
               </h2>
               <p className="text-xs text-white/90">
-                {phone
-                  ? `Tài khoản ${phone} cần đổi mật khẩu cá nhân trước khi sử dụng`
-                  : "Vui lòng đặt mật khẩu mới để bảo vệ tài khoản của bạn"}
+                {phone ? `${phone} · ${fp.subtitleDefault}` : fp.subtitleDefault}
               </p>
             </div>
           </div>
@@ -131,16 +131,12 @@ export function ForceChangePasswordModal({
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <span>
-              Mật khẩu bạn vừa dùng là <strong>mật khẩu tạm do Admin cấp</strong>
-              . Hãy đổi sang mật khẩu riêng để kích hoạt bảng giá sỉ và đặt
-              hàng.
-            </span>
+            <span>{fp.tempWarning}</span>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Mật khẩu mới
+              {fp.newPwLabel}
             </label>
             <div className="relative">
               <input
@@ -148,13 +144,13 @@ export function ForceChangePasswordModal({
                 required
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Nhập mật khẩu mới..."
+                placeholder="••••••••"
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 pr-10 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
               />
               <button
                 type="button"
                 onClick={() => setShowPass((v) => !v)}
-                aria-label="Hiện/ẩn mật khẩu"
+                aria-label={fp.newPwLabel}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
                 {showPass ? (
@@ -186,10 +182,10 @@ export function ForceChangePasswordModal({
             {/* Criteria Checklist */}
             <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
               {[
-                { ok: checks.minLength, label: "Ít nhất 8 ký tự" },
-                { ok: checks.hasUpper, label: "Có chữ in hoa (A-Z)" },
-                { ok: checks.hasLower, label: "Có chữ thường (a-z)" },
-                { ok: checks.hasNumber, label: "Có chữ số (0-9)" },
+                { ok: checks.minLength, label: fp.ruleLen },
+                { ok: checks.hasUpper, label: fp.ruleUpper },
+                { ok: checks.hasLower, label: fp.ruleLower },
+                { ok: checks.hasNumber, label: fp.ruleNum },
               ].map((item) => (
                 <div
                   key={item.label}
@@ -210,14 +206,14 @@ export function ForceChangePasswordModal({
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Xác nhận mật khẩu mới
+              {fp.confirmPwLabel}
             </label>
             <input
               type={showPass ? "text" : "password"}
               required
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Nhập lại mật khẩu mới..."
+              placeholder="••••••••"
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
             />
           </div>
@@ -240,7 +236,7 @@ export function ForceChangePasswordModal({
             disabled={loading || Boolean(successMsg)}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
           >
-            {loading ? "Đang cập nhật..." : "Xác nhận đổi mật khẩu & Vào trang chính"}
+            {loading ? fp.updatingBtn : fp.submitBtn}
             <ArrowRight className="h-4 w-4" />
           </button>
 
@@ -250,7 +246,7 @@ export function ForceChangePasswordModal({
             className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-700"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Đăng xuất tài khoản này
+            {fp.logoutBtn}
           </button>
         </form>
       </div>

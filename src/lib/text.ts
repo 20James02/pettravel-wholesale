@@ -17,28 +17,33 @@ export function normalizeVietnamese(input: string): string {
 export const DEFAULT_USD_RATE = 25500;
 
 export function formatVnd(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return new Intl.NumberFormat("vi-VN", {
     style: "currency",
     currency: "VND",
     maximumFractionDigits: 0,
-  }).format(Math.round(amount));
+  }).format(safe);
 }
 
 export function formatUsdApprox(
   vndAmount: number,
   usdRate: number = DEFAULT_USD_RATE
 ): string {
-  const safeRate = usdRate && usdRate >= 1000 ? usdRate : DEFAULT_USD_RATE;
-  const usd = Math.max(0, vndAmount) / safeRate;
-  if (usd === 0) return "~$0";
-  const decimals = usd < 100 ? 2 : 0;
+  const safeVnd = Number.isFinite(vndAmount) ? vndAmount : 0;
+  const safeRate =
+    Number.isFinite(usdRate) && usdRate >= 1000 ? usdRate : DEFAULT_USD_RATE;
+  if (safeVnd === 0) return "~$0";
+  const sign = safeVnd < 0 ? "-" : "";
+  const absUsd = Math.abs(safeVnd) / safeRate;
+  if (absUsd < 0.005) return `~${sign}<$0.01`;
+  const decimals = Math.round(absUsd * 100) < 10_000 ? 2 : 0;
   const formatted = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  }).format(usd);
-  return `~${formatted}`;
+  }).format(absUsd);
+  return `~${sign}${formatted}`;
 }
 
 export function formatPriceByLocale(

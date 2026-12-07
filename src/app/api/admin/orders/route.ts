@@ -236,12 +236,22 @@ export async function POST(request: Request) {
     const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
 
     const settings = await getWholesaleSettings();
-    const { depositAmount, codAmount } = computeDepositAndCod(
+    const baseCalc = computeDepositAndCod(
       totalAmount,
       d.paymentMethod as PaymentMethod,
       false,
       settings.firstOrderDepositAmount
     );
+    const depositAmount =
+      d.paymentStatus === "PAID"
+        ? totalAmount
+        : d.paymentStatus === "DEPOSIT_PAID" && baseCalc.depositAmount === 0
+          ? Math.min(totalAmount, settings.firstOrderDepositAmount)
+          : baseCalc.depositAmount;
+    const codAmount =
+      d.paymentStatus === "PAID"
+        ? 0
+        : Math.max(0, totalAmount - depositAmount);
 
     const orderCode = generateOrderCode();
     const nowIso = new Date().toISOString();

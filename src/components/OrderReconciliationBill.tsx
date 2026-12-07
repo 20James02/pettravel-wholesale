@@ -12,6 +12,9 @@ import {
 } from "lucide-react";
 import { formatDateTimeVN, formatDateVN, formatVnd } from "@/lib/text";
 import { useSettings } from "@/components/SettingsProvider";
+import { useI18n } from "@/components/I18nProvider";
+import { useContactChannel } from "@/components/ContactChannelProvider";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
 import {
   exportOrderBillPng,
   getBillPaymentInfo,
@@ -26,12 +29,27 @@ export function OrderReconciliationBill({
   backHref: string;
 }) {
   const settings = useSettings();
+  const contact = useContactChannel();
+  const { locale, usdRate, formatPrice, formatUsd } = useI18n();
+  const ext = getExtendedStrings(locale);
+  const b = ext.bill;
+
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [showImages, setShowImages] = useState(true);
 
+  const isWhatsAppBill =
+    locale !== "vi" || order.contactChannel === "WHATSAPP" || contact.isWhatsApp;
+  const adminContactLabel = isWhatsAppBill ? "WhatsApp" : "Zalo / Hotline";
+  const adminContactPhone = isWhatsAppBill
+    ? contact.adminPhone
+    : settings.zaloPhone || settings.supportHotline || "0868247625";
+
   const totalUnits = order.items.reduce((sum, it) => sum + it.quantity, 0);
-  const { statusLabel } = getBillPaymentInfo(order);
+  const { paidAmount, remainingAmount, statusLabel } = getBillPaymentInfo(
+    order,
+    locale
+  );
 
   const customerName = order.user?.shopName
     ? `${order.user.shopName} — ${order.shippingName}`
@@ -46,8 +64,8 @@ export function OrderReconciliationBill({
   const orderDateStr = formatDateVN(order.createdAt);
   const shipLabel =
     order.shippingMethod === "BUS_CARGO"
-      ? `Chành xe${order.trackingNote ? ` (${order.trackingNote})` : ""}`
-      : `Giao tận nơi${order.trackingNote ? ` (${order.trackingNote})` : ""}`;
+      ? `${b.shipCargo}${order.trackingNote ? ` (${order.trackingNote})` : ""}`
+      : `${b.shipDelivery}${order.trackingNote ? ` (${order.trackingNote})` : ""}`;
 
   const handleDownloadPng = async () => {
     setDownloading(true);
@@ -56,17 +74,21 @@ export function OrderReconciliationBill({
       await exportOrderBillPng(
         order,
         {
-          zaloPhone: settings.zaloPhone,
-          hotline: settings.supportHotline,
+          zaloPhone: settings.zaloPhone || "0868247625",
+          hotline: settings.supportHotline || "0868247625",
+          whatsappPhone: contact.adminPhone,
+          isWhatsApp: isWhatsAppBill,
         },
-        { showImages }
+        {
+          showImages,
+          locale,
+          usdRate,
+        }
       );
     } catch (err) {
       console.error("Export PNG bill failed:", err);
       setDownloadError(
-        err instanceof Error
-          ? err.message
-          : "Không thể tải ảnh Bill PNG. Vui lòng thử lại hoặc dùng nút In / Lưu PDF."
+        err instanceof Error ? err.message : "Failed to export PNG"
       );
     } finally {
       setDownloading(false);
@@ -97,7 +119,7 @@ export function OrderReconciliationBill({
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Quay lại đơn hàng
+          {b.backToOrder}
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -109,14 +131,13 @@ export function OrderReconciliationBill({
                 ? "border-teal-200 bg-teal-50 text-teal-800"
                 : "border-slate-200 bg-slate-50 text-slate-600"
             }`}
-            title="Ẩn ảnh để in PDF siêu gọn cho đơn nhiều sản phẩm"
           >
             {showImages ? (
               <ImageIcon className="h-3.5 w-3.5" />
             ) : (
               <ImageOff className="h-3.5 w-3.5" />
             )}
-            {showImages ? "Có ảnh nhỏ" : "Siêu gọn (không ảnh)"}
+            {showImages ? b.showThumbnails : b.compactNoPhoto}
           </button>
 
           <button
@@ -126,7 +147,7 @@ export function OrderReconciliationBill({
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-teal-800 disabled:opacity-60"
           >
             <Download className="h-3.5 w-3.5" />
-            {downloading ? "Đang xuất ảnh..." : "Tải ảnh Bill (PNG)"}
+            {downloading ? b.exportingPng : b.downloadPng}
           </button>
 
           <button
@@ -135,7 +156,7 @@ export function OrderReconciliationBill({
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
           >
             <Printer className="h-3.5 w-3.5" />
-            In / Lưu PDF
+            {b.printPdf}
           </button>
         </div>
       </div>
@@ -166,24 +187,25 @@ export function OrderReconciliationBill({
                     LyePet WholeSale
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    Tổng kho Phụ Kiện Thú Cưng
+                    {b.brandSubtitle}
                   </div>
                   <div className="text-[10.5px] text-slate-500">
-                    Zalo / Hotline:{" "}
-                    {settings.zaloPhone || settings.supportHotline}
+                    {adminContactLabel}: {adminContactPhone}
                   </div>
                 </div>
               </div>
 
               <div className="text-right">
                 <div className="text-sm font-extrabold uppercase tracking-wide text-teal-700">
-                  Bill Đối Chiếu Đơn Hàng
+                  {b.billTitle}
                 </div>
                 <div className="mt-0.5 font-mono text-xs font-bold text-slate-900">
-                  Mã đơn: {order.orderCode}
+                  {b.orderCodeLabel}: {order.orderCode}
                 </div>
                 <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[10.5px] text-slate-600">
-                  <span>Lập bill: {billDateStr}</span>
+                  <span>
+                    {b.issuedAtLabel}: {billDateStr}
+                  </span>
                   <span>·</span>
                   <span
                     className={`inline-flex items-center gap-0.5 font-bold ${
@@ -205,17 +227,17 @@ export function OrderReconciliationBill({
             <div className="mt-2.5 grid grid-cols-12 gap-x-4 gap-y-0.5 rounded-lg border border-slate-200 bg-slate-50/90 px-3 py-2 text-[11px] leading-snug">
               <div className="col-span-7 space-y-0.5">
                 <div className="truncate">
-                  <span className="text-slate-500">Khách hàng: </span>
+                  <span className="text-slate-500">{b.customerLabel}: </span>
                   <strong className="text-slate-900">{customerName}</strong>
                 </div>
                 <div className="truncate">
-                  <span className="text-slate-500">SĐT / Zalo: </span>
+                  <span className="text-slate-500">{b.contactLabel}: </span>
                   <strong className="text-slate-900">
                     {order.zaloPhone || order.shippingPhone}
                   </strong>
                 </div>
                 <div className="truncate">
-                  <span className="text-slate-500">Địa chỉ: </span>
+                  <span className="text-slate-500">{b.addressLabel}: </span>
                   <strong className="text-slate-900">
                     {order.shippingAddress || "—"}
                   </strong>
@@ -223,37 +245,45 @@ export function OrderReconciliationBill({
               </div>
               <div className="col-span-5 space-y-0.5">
                 <div className="truncate">
-                  <span className="text-slate-500">Ngày đặt: </span>
+                  <span className="text-slate-500">{b.orderDateLabel}: </span>
                   <strong className="text-slate-900">{orderDateStr}</strong>
                 </div>
                 <div className="truncate">
-                  <span className="text-slate-500">Vận chuyển: </span>
+                  <span className="text-slate-500">{b.shippingLabel}: </span>
                   <strong className="text-slate-900">{shipLabel}</strong>
                 </div>
                 <div className="truncate">
-                  <span className="text-slate-500">Tổng hàng: </span>
+                  <span className="text-slate-500">{b.totalItemsLabel}: </span>
                   <strong className="text-teal-800">
-                    {order.items.length} mã · {totalUnits} SP
+                    {order.items.length} {b.skusUnit} · {totalUnits} {b.pcsUnit}
                   </strong>
                 </div>
               </div>
             </div>
 
-            {/* High-Density Compact Product Table (Code instead of full product name) */}
+            {/* High-Density Product Table (includes SKU + Product Name + Variant + ~USD) */}
             <div className="mt-3 overflow-hidden rounded-lg border border-slate-300 print:rounded-lg">
               <table className="bill-pdf-table w-full border-collapse text-[11px]">
                 <thead>
                   <tr className="border-b border-teal-200 bg-teal-50/90 text-[10px] font-extrabold uppercase tracking-wide text-teal-900">
-                    <th className="w-9 px-2 py-1.5 text-center">STT</th>
+                    <th className="w-9 px-2 py-1.5 text-center">{b.colNo}</th>
                     {showImages && (
-                      <th className="w-10 px-1.5 py-1.5 text-center">Ảnh</th>
+                      <th className="w-10 px-1.5 py-1.5 text-center">
+                        {b.colPhoto}
+                      </th>
                     )}
-                    <th className="w-44 px-2.5 py-1.5 text-left">Mã SP</th>
-                    <th className="px-2.5 py-1.5 text-left">Phân loại</th>
-                    <th className="w-14 px-2 py-1.5 text-center">SL</th>
-                    <th className="w-24 px-2.5 py-1.5 text-right">Đơn giá</th>
+                    <th className="px-2.5 py-1.5 text-left">
+                      {b.colProductSku}
+                    </th>
+                    <th className="w-36 px-2.5 py-1.5 text-left">
+                      {b.colVariant}
+                    </th>
+                    <th className="w-14 px-2 py-1.5 text-center">{b.colQty}</th>
                     <th className="w-28 px-2.5 py-1.5 text-right">
-                      Thành tiền
+                      {b.colUnitPrice}
+                    </th>
+                    <th className="w-32 px-2.5 py-1.5 text-right">
+                      {b.colLineTotal}
                     </th>
                   </tr>
                 </thead>
@@ -282,9 +312,14 @@ export function OrderReconciliationBill({
                         </td>
                       )}
                       <td className="px-2.5 py-1">
-                        <span className="font-mono text-[11px] font-bold text-teal-800">
+                        <span className="font-mono text-[10.5px] font-bold text-teal-800">
                           {item.sku}
                         </span>
+                        {item.productName && (
+                          <div className="line-clamp-1 text-[10.5px] font-medium text-slate-800">
+                            {item.productName}
+                          </div>
+                        )}
                       </td>
                       <td className="px-2.5 py-1 font-medium text-slate-700">
                         {item.variantName}
@@ -293,10 +328,20 @@ export function OrderReconciliationBill({
                         {item.quantity}
                       </td>
                       <td className="px-2.5 py-1 text-right tabular-nums text-slate-600">
-                        {formatVnd(item.unitPrice)}
+                        <div>{formatVnd(item.unitPrice)}</div>
+                        {formatUsd(item.unitPrice) && (
+                          <div className="text-[9.5px] text-slate-400">
+                            {formatUsd(item.unitPrice)}
+                          </div>
+                        )}
                       </td>
                       <td className="px-2.5 py-1 text-right font-bold tabular-nums text-slate-900">
-                        {formatVnd(item.lineTotal)}
+                        <div>{formatVnd(item.lineTotal)}</div>
+                        {formatUsd(item.lineTotal) && (
+                          <div className="text-[9.5px] font-semibold text-slate-500">
+                            {formatUsd(item.lineTotal)}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -304,73 +349,104 @@ export function OrderReconciliationBill({
               </table>
             </div>
 
-            {/* Compact Summary & Notes (never splits across PDF pages) */}
+            {/* Compact Summary & Notes */}
             <div className="bill-keep-together mt-3 grid grid-cols-12 items-start gap-3">
               <div className="col-span-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[10.5px] leading-snug text-slate-600">
                 <div className="mb-0.5 font-bold text-slate-900">
-                  Ghi chú đối chiếu:
+                  {b.notesTitle}
                 </div>
-                <p>• Phiếu dùng để đối chiếu mã hàng &amp; số lượng thực giao.</p>
+                <p>{b.note1}</p>
                 <p>
-                  • Tổng thực giao:{" "}
+                  {b.note2Prefix}:{" "}
                   <strong className="text-slate-900">
-                    {totalUnits} sản phẩm
+                    {totalUnits} {b.pcsUnit}
                   </strong>{" "}
-                  ({order.items.length} phân loại).
+                  ({order.items.length} {b.skusUnit}).
                 </p>
                 <p>
-                  • Hỗ trợ HĐĐT (VAT) / kiểm tra hàng: Zalo{" "}
-                  <strong>{settings.zaloPhone}</strong> (mã đơn{" "}
+                  {b.note3Prefix}: {adminContactLabel}{" "}
+                  <strong>{adminContactPhone}</strong> ({b.orderCodeLabel}{" "}
                   <strong className="font-mono text-slate-900">
                     {order.orderCode}
                   </strong>
                   ).
                 </p>
+                {locale !== "vi" && (
+                  <p className="mt-0.5 text-[10px] text-slate-500">
+                    • {b.usdApproxNote}
+                  </p>
+                )}
               </div>
 
               <div className="col-span-6 rounded-lg border border-slate-300 bg-white px-3 py-2">
                 <div className="space-y-1 text-[11px] text-slate-600">
                   <div className="flex justify-between">
-                    <span>Tổng số lượng</span>
+                    <span>{b.totalQtyLabel}</span>
                     <strong className="tabular-nums text-slate-900">
-                      {totalUnits} sản phẩm
+                      {totalUnits} {b.pcsUnit}
                     </strong>
                   </div>
                   <div className="flex justify-between">
-                    <span>Tạm tính tiền hàng</span>
+                    <span>{b.subtotalLabel}</span>
                     <strong className="tabular-nums text-slate-900">
-                      {formatVnd(order.subtotal)}
+                      {formatPrice(order.subtotal)}
                     </strong>
                   </div>
                   {order.discountAmount > 0 && (
                     <div className="flex justify-between text-emerald-700">
                       <span>
-                        Giảm giá
+                        {b.discountLabel}
                         {order.voucherCode ? ` (${order.voucherCode})` : ""}
                       </span>
                       <strong className="tabular-nums">
-                        -{formatVnd(order.discountAmount)}
+                        -{formatPrice(order.discountAmount)}
                       </strong>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>Phí vận chuyển</span>
+                    <span>{b.shippingFeeLabel}</span>
                     <strong className="tabular-nums text-slate-900">
                       {order.shippingFee > 0
-                        ? formatVnd(order.shippingFee)
-                        : "Báo sau qua Zalo"}
+                        ? formatPrice(order.shippingFee)
+                        : isWhatsAppBill
+                          ? b.shippingQuotedWa
+                          : b.shippingQuotedZalo}
                     </strong>
                   </div>
+                  {paidAmount > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>{b.depositPaidLabel}</span>
+                      <strong className="tabular-nums">
+                        {formatPrice(paidAmount)}
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-1.5 flex items-baseline justify-between border-t-2 border-teal-700 pt-1.5">
                   <span className="text-[11px] font-extrabold uppercase text-slate-900">
-                    Tổng tiền
+                    {b.grandTotalLabel}
                   </span>
-                  <span className="text-base font-black tabular-nums text-teal-700">
-                    {formatVnd(order.totalAmount)}
-                  </span>
+                  <div className="text-right">
+                    <div className="text-base font-black tabular-nums text-teal-700">
+                      {formatVnd(order.totalAmount)}
+                    </div>
+                    {formatUsd(order.totalAmount) && (
+                      <div className="text-[11px] font-bold tabular-nums text-slate-500">
+                        {formatUsd(order.totalAmount)}
+                      </div>
+                    )}
+                  </div>
                 </div>
+
+                {paidAmount > 0 && remainingAmount > 0 && (
+                  <div className="mt-1 flex justify-between border-t border-slate-100 pt-1 text-[11px] font-bold text-amber-800">
+                    <span>{b.remainingCodLabel}</span>
+                    <span className="tabular-nums">
+                      {formatPrice(remainingAmount)}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -378,18 +454,16 @@ export function OrderReconciliationBill({
             <div className="bill-keep-together mt-3.5 flex items-end justify-between border-t border-slate-200 pt-2.5 text-[10.5px] text-slate-500">
               <div>
                 <div className="font-bold text-slate-900">
-                  Cảm ơn Quý Đại Lý đã tin tưởng nhập hàng tại LyePet WholeSale!
+                  {b.thankYouLine}
                 </div>
-                <div>
-                  Chứng từ được xuất tự động từ hệ thống Kho Sỉ LyePet WholeSale.
-                </div>
+                <div>{b.autoGeneratedLine}</div>
               </div>
               <div className="min-w-[170px] text-center">
                 <div className="mb-6 font-bold text-slate-700">
-                  Đại diện Đại lý / Người nhận
+                  {b.receiverSignTitle}
                 </div>
                 <div className="border-t border-dashed border-slate-400 pt-0.5 text-[9.5px] text-slate-500">
-                  Ký &amp; ghi rõ họ tên
+                  {b.receiverSignSub}
                 </div>
               </div>
             </div>

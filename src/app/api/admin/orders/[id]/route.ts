@@ -94,6 +94,57 @@ export async function PATCH(
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
+    if (
+      parsed.data.depositAmount !== undefined &&
+      parsed.data.depositAmount !== existing.depositAmount &&
+      !hasPermission(user.role, "orders:confirm_payment")
+    ) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền thay đổi số tiền đặt cọc của đơn hàng" },
+        { status: 403 }
+      );
+    }
+
+    if (user.role === "WAREHOUSE_STAFF") {
+      const changedDiscount =
+        parsed.data.discountAmount !== undefined &&
+        parsed.data.discountAmount !== existing.discountAmount;
+      const changedShippingFee =
+        parsed.data.shippingFee !== undefined &&
+        parsed.data.shippingFee !== existing.shippingFee;
+      let changedItems = false;
+      if (parsed.data.items !== undefined) {
+        if (parsed.data.items.length !== existing.items.length) {
+          changedItems = true;
+        } else {
+          const existingBySkuQty = new Map(
+            existing.items.map((it) => [
+              `${it.variantId || ""}:${it.sku}`,
+              `${it.quantity}:${it.unitPrice}`,
+            ])
+          );
+          for (const inc of parsed.data.items) {
+            const key = `${inc.variantId || ""}:${inc.sku}`;
+            if (existingBySkuQty.get(key) !== `${inc.quantity}:${inc.unitPrice}`) {
+              changedItems = true;
+              break;
+            }
+          }
+        }
+      }
+      if (changedDiscount || changedShippingFee || changedItems) {
+        return NextResponse.json(
+          {
+            error:
+              "Thủ kho chỉ có quyền cập nhật trạng thái đóng gói, hình thức giao hàng và mã vận đơn",
+          },
+          { status: 403 }
+        );
+      }
+      // Prevent unnecessary item delete/recreate for warehouse status updates
+      parsed.data.items = undefined;
+    }
+
     // CANCELLED is a terminal state: prevent reviving or editing items without re-deducting stock
     if (
       existing.status === "CANCELLED" &&
@@ -251,9 +302,20 @@ export async function PATCH(
         // Preserve snapshotted unitCost from existing items & load costPrice for any new variants
         const oldCostByVariantId = new Map<string, number>();
         const oldCostBySku = new Map<string, number>();
+        const oldMetaByVariantId = new Map<
+          string,
+          { productName: string; variantName: string; packUnit: string }
+        >();
         for (const oi of txOrder.items) {
-          if (oi.variantId && oi.unitCost > 0) {
-            oldCostByVariantId.set(oi.variantId, oi.unitCost);
+          if (oi.variantId) {
+            oldMetaByVariantId.set(oi.variantId, {
+              productName: oi.productName,
+              variantName: oi.variantName,
+              packUnit: oi.packUnit,
+            });
+            if (oi.unitCost > 0) {
+              oldCostByVariantId.set(oi.variantId, oi.unitCost);
+            }
           }
           if (oi.sku && oi.unitCost > 0) {
             oldCostBySku.set(oi.sku, oi.unitCost);
@@ -267,13 +329,28 @@ export async function PATCH(
           )
         );
         const variantCostMap = new Map<string, number>();
+        const canonicalVariantMeta = new Map<
+          string,
+          { productName: string; variantName: string; packUnit: string }
+        >();
         if (incomingVariantIds.length > 0) {
           const vs = await tx.productVariant.findMany({
             where: { id: { in: incomingVariantIds } },
-            select: { id: true, costPrice: true },
+            select: {
+              id: true,
+              costPrice: true,
+              variantName: true,
+              packUnit: true,
+              product: { select: { name: true } },
+            },
           });
           for (const v of vs) {
             variantCostMap.set(v.id, v.costPrice ?? 0);
+            canonicalVariantMeta.set(v.id, {
+              productName: v.product.name,
+              variantName: v.variantName,
+              packUnit: v.packUnit,
+            });
           }
         }
 
@@ -366,14 +443,18 @@ export async function PATCH(
             oldCostBySku.get(item.sku) ??
             (item.variantId ? variantCostMap.get(item.variantId) : undefined) ??
             0;
+          const canon = item.variantId
+            ? canonicalVariantMeta.get(item.variantId) ||
+              oldMetaByVariantId.get(item.variantId)
+            : undefined;
           return {
             orderId: id,
             variantId: item.variantId || null,
             sku: item.sku,
-            productName: item.productName,
-            variantName: item.variantName,
+            productName: canon?.productName || item.productName,
+            variantName: canon?.variantName || item.variantName,
             imageUrl: item.imageUrl || "",
-            packUnit: item.packUnit,
+            packUnit: canon?.packUnit || item.packUnit,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             unitCost: preservedCost,

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { CheckCircle2, MessageCircle, Send, Sparkles, Users } from "lucide-react";
 import { useContactChannel } from "@/components/ContactChannelProvider";
+import { useI18n } from "@/components/I18nProvider";
+import { getExtendedStrings } from "@/lib/i18n/extended-strings";
 import { getAttributionParams } from "@/lib/analytics-client";
 import { firePixelEvent } from "@/components/MarketingPixels";
 
@@ -24,6 +26,8 @@ const INTEREST_OPTIONS = [
 
 export function WholesaleLeadForm() {
   const contact = useContactChannel();
+  const { locale } = useI18n();
+  const extSec = getExtendedStrings(locale).security;
   const [shopName, setShopName] = useState("");
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
@@ -69,13 +73,21 @@ export function WholesaleLeadForm() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Không thể gửi yêu cầu");
+        setError(
+          locale === "vi"
+            ? json.error || "Không thể gửi yêu cầu"
+            : "Unable to submit registration. Please verify your phone number and store name."
+        );
         return;
       }
       firePixelEvent("Lead", {
         content_name: shopType,
       });
-      setSuccessMsg(json.message || "Đã gửi đăng ký thành công!");
+      setSuccessMsg(
+        locale === "vi"
+          ? json.message || "Đã gửi đăng ký thành công!"
+          : "Your wholesale registration has been received! Message our Admin on WhatsApp below for immediate activation."
+      );
       setShopName("");
       setContactName("");
       setPhone("");
@@ -137,7 +149,7 @@ export function WholesaleLeadForm() {
             onClick={() => setSuccessMsg("")}
             className="rounded-xl border border-emerald-300 bg-white px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
           >
-            Đăng ký thêm shop khác
+            {extSec.registerAnotherBtn}
           </button>
         </div>
       </div>

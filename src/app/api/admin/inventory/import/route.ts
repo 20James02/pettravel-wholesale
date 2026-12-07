@@ -148,11 +148,12 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (priceIdx === -1 && stockIdx === -1 && (!isSuperAdmin || costIdx === -1)) {
+    if (stockIdx === -1 && (!isSuperAdmin || (priceIdx === -1 && costIdx === -1))) {
       return NextResponse.json(
         {
-          error:
-            "File cần có ít nhất 1 cột cập nhật: GiaSi (giá sỉ), TonKho (tồn kho) hoặc GiaVon (giá vốn)",
+          error: isSuperAdmin
+            ? "File cần có ít nhất 1 cột cập nhật: GiaSi (giá sỉ), TonKho (tồn kho) hoặc GiaVon (giá vốn)"
+            : "Tài khoản Thủ kho chỉ được phép nhập cột TonKho (tồn kho)",
         },
         { status: 400 }
       );
@@ -174,7 +175,10 @@ export async function POST(request: Request) {
       const sku = (cells[skuIdx] || "").replace(/^'/, "").trim();
       if (!sku) continue;
 
-      const pCell = priceIdx >= 0 ? parseIntCellSafe(cells[priceIdx]) : { empty: true as const };
+      const pCell =
+        isSuperAdmin && priceIdx >= 0
+          ? parseIntCellSafe(cells[priceIdx])
+          : { empty: true as const };
       const cCell =
         isSuperAdmin && costIdx >= 0
           ? parseIntCellSafe(cells[costIdx])
@@ -254,12 +258,14 @@ export async function POST(request: Request) {
       }
       const data: Record<string, unknown> = {};
       const nextPrice =
-        row.wholesalePrice !== null ? row.wholesalePrice : cur.wholesalePrice;
+        isSuperAdmin && row.wholesalePrice !== null
+          ? row.wholesalePrice
+          : cur.wholesalePrice;
       const nextCost =
         isSuperAdmin && row.costPrice !== null ? row.costPrice : cur.costPrice;
       const nextStock = row.stockQty !== null ? row.stockQty : cur.stockQty;
 
-      if (nextPrice !== cur.wholesalePrice) data.wholesalePrice = nextPrice;
+      if (isSuperAdmin && nextPrice !== cur.wholesalePrice) data.wholesalePrice = nextPrice;
       if (isSuperAdmin && nextCost !== cur.costPrice) data.costPrice = nextCost;
       if (nextStock !== cur.stockQty) {
         data.stockQty = nextStock;

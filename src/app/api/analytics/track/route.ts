@@ -4,7 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isAdminPortalRole } from "@/lib/rbac";
 import { getClientMeta } from "@/lib/security";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, checkRateLimitPersistent } from "@/lib/rate-limit";
+
+let lastAnalyticsCleanupAt = 0;
+const ANALYTICS_RETENTION_DAYS = 180;
 
 // Note: PURCHASE events are recorded strictly server-side in POST /api/orders
 const trackSchema = z.object({
@@ -32,7 +35,12 @@ const trackSchema = z.object({
 export async function POST(request: Request) {
   try {
     const { ipAddress } = getClientMeta(request);
-    const rl = checkRateLimit(`analytics:${ipAddress}`, 120, 60 * 1000);
+    // Fast local pre-filter + serverless persistent rate limiter across Lambda instances
+    const fastRl = checkRateLimit(`analytics:${ipAddress}`, 120, 60 * 1000);
+    if (!fastRl.allowed) {
+      return NextResponse.json({ ok: false }, { status: 429 });
+    }
+    const rl = await checkRateLimitPersistent(`analytics:${ipAddress}`, 180, 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json({ ok: false }, { status: 429 });
     }
@@ -95,6 +103,33 @@ export async function POST(request: Request) {
         deviceType: d.deviceType,
       },
     });
+
+    // Periodic non-blocking DB hygiene (at most once every 30 min per instance):
+    // prune expired UserSessions and AnalyticsEvents older than 180 days
+    const nowMs = Date.now();
+    if (nowMs - lastAnalyticsCleanupAt > 30 * 60_000) {
+      lastAnalyticsCleanupAt = nowMs;
+      const nowDate = new Date(nowMs);
+      const staleRevokedCutoff = new Date(nowMs - 7 * 24 * 60 * 60 * 1000);
+      const analyticsCutoff = new Date(
+        nowMs - ANALYTICS_RETENTION_DAYS * 24 * 60 * 60 * 1000
+      );
+      prisma.userSession
+        .deleteMany({
+          where: {
+            OR: [
+              { expiresAt: { lt: nowDate } },
+              { revokedAt: { lt: staleRevokedCutoff } },
+            ],
+          },
+        })
+        .catch(() => {});
+      prisma.analyticsEvent
+        .deleteMany({
+          where: { createdAt: { lt: analyticsCutoff } },
+        })
+        .catch(() => {});
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {
