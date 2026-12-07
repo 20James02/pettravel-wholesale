@@ -38,6 +38,7 @@ import { QuickLeadModal } from "@/components/QuickLeadModal";
 import { useI18n } from "@/components/I18nProvider";
 import { subscribeInventoryUpdates } from "@/lib/inventory-sync";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { firePixelEvent } from "@/components/MarketingPixels";
 
 interface CatalogBrowserProps {
   initialData: CatalogResponseDTO;
@@ -390,6 +391,13 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
       productCode: product.code,
       sku: variant.sku,
       value: targetQty,
+    });
+    firePixelEvent("AddToCart", {
+      content_ids: [variant.sku],
+      content_name: product.name,
+      content_type: "product",
+      value: (variant.wholesalePrice ?? 0) * targetQty,
+      currency: "VND",
     });
     setInlineQty((prev) => ({ ...prev, [variant.id]: 0 }));
     setTimeout(() => setJustAddedId(null), 900);

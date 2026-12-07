@@ -277,7 +277,7 @@ export function OrderReconciliationBill({
                             />
                           ) : (
                             <div className="mx-auto flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[8px] font-bold text-slate-400 print:h-5 print:w-5">
-                              PT
+                              LP
                             </div>
                           )}
                         </td>

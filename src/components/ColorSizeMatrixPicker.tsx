@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice, type TierPrice } from "@/lib/text";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { firePixelEvent } from "@/components/MarketingPixels";
 import { useI18n } from "@/components/I18nProvider";
 
 export interface MatrixVariantItem {
@@ -208,12 +209,23 @@ export function ColorSizeMatrixPicker({
     );
 
     const addedUnits = valid.reduce((s, e) => s + e.qty, 0);
+    const addedValue = valid.reduce(
+      (s, e) => s + (e.variant.wholesalePrice ?? 0) * e.qty,
+      0
+    );
     trackAnalyticsEvent({
       eventType: "ADD_TO_CART",
       productId,
       productCode,
       sku: valid[0]?.variant.sku,
       value: addedUnits,
+    });
+    firePixelEvent("AddToCart", {
+      content_ids: valid.map((e) => e.variant.sku),
+      content_name: productName,
+      content_type: "product",
+      value: addedValue,
+      currency: "VND",
     });
 
     setQuantities({});

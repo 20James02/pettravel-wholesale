@@ -289,11 +289,41 @@ export function AdminInventoryClient({
     });
   };
 
+  const [pendingDeltas, setPendingDeltas] = useState<Record<string, number>>({});
+
+  const adjustRowDelta = (id: string, delta: number) => {
+    markDirty(id);
+    setPendingDeltas((prev) => ({ ...prev, [id]: (prev[id] || 0) + delta }));
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const nextQty = Math.max(0, it.stockQty + delta);
+        const nextStatus =
+          it.stockStatus === "INCOMING"
+            ? "INCOMING"
+            : nextQty <= 0
+              ? "OUT_OF_STOCK"
+              : nextQty <= 10
+                ? "LOW_STOCK"
+                : "IN_STOCK";
+        return { ...it, stockQty: nextQty, stockStatus: nextStatus };
+      })
+    );
+  };
+
   const updateRow = (
     id: string,
     patch: Partial<Pick<InventoryRow, "stockQty" | "stockStatus" | "wholesalePrice">>
   ) => {
     markDirty(id);
+    if (patch.stockQty !== undefined) {
+      setPendingDeltas((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     setItems((prev) =>
       prev.map((it) => {
         if (it.id !== id) return it;
@@ -302,7 +332,7 @@ export function AdminInventoryClient({
           next.stockStatus =
             patch.stockQty <= 0
               ? "OUT_OF_STOCK"
-              : patch.stockQty < 10
+              : patch.stockQty <= 10
                 ? "LOW_STOCK"
                 : "IN_STOCK";
         }
@@ -318,26 +348,53 @@ export function AdminInventoryClient({
 
     await Promise.all(
       rows.map(async (row) => {
+        const delta = pendingDeltas[row.id];
+        const payload =
+          delta !== undefined && delta !== 0
+            ? {
+                stockDelta: delta,
+                wholesalePrice: row.wholesalePrice,
+              }
+            : {
+                stockQty: row.stockQty,
+                stockStatus: row.stockStatus,
+                wholesalePrice: row.wholesalePrice,
+              };
         const res = await fetch(`/api/admin/variants/${row.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            stockQty: row.stockQty,
-            stockStatus: row.stockStatus,
-            wholesalePrice: row.wholesalePrice,
-          }),
+          body: JSON.stringify(payload),
         });
         if (res.ok) {
+          const data = await res.json().catch(() => null);
+          const v = data?.variant;
+          const finalQty = typeof v?.stockQty === "number" ? v.stockQty : row.stockQty;
+          const finalStatus = typeof v?.stockStatus === "string" ? v.stockStatus : row.stockStatus;
           succeededIds.push(row.id);
           updatedMap[row.id] = {
-            stockQty: row.stockQty,
-            stockStatus: row.stockStatus,
+            stockQty: finalQty,
+            stockStatus: finalStatus,
             wholesalePrice: row.wholesalePrice,
             imageUrl: row.imageUrl,
           };
         }
       })
     );
+    if (succeededIds.length > 0) {
+      setPendingDeltas((prev) => {
+        const next = { ...prev };
+        for (const sid of succeededIds) delete next[sid];
+        return next;
+      });
+      setItems((prev) =>
+        prev.map((it) => {
+          const synced = updatedMap[it.id];
+          return synced
+            ? { ...it, stockQty: synced.stockQty, stockStatus: synced.stockStatus }
+            : it;
+        })
+      );
+    }
 
     if (succeededIds.length > 0) {
       setDirtyIds((prev) => {
@@ -709,11 +766,7 @@ export function AdminInventoryClient({
                                 <div className="flex items-center gap-1">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      updateRow(row.id, {
-                                        stockQty: Math.max(0, row.stockQty - 1),
-                                      })
-                                    }
+                                    onClick={() => adjustRowDelta(row.id, -1)}
                                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 active:bg-slate-100"
                                   >
                                     <Minus className="h-3.5 w-3.5" />
@@ -734,11 +787,7 @@ export function AdminInventoryClient({
                                   />
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      updateRow(row.id, {
-                                        stockQty: row.stockQty + 1,
-                                      })
-                                    }
+                                    onClick={() => adjustRowDelta(row.id, 1)}
                                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 active:bg-teal-100"
                                   >
                                     <Plus className="h-3.5 w-3.5" />

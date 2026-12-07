@@ -9,6 +9,7 @@ import {
   getResolvedUserTier,
   isVoucherEligibleForUser,
 } from "@/lib/voucher-eligibility";
+import { LOYALTY_TIER_MAP, LOYALTY_TIERS } from "@/lib/loyalty";
 import type { OrderStatus, PaymentStatus } from "@/lib/order-workflow";
 
 export const dynamic = "force-dynamic";
@@ -67,9 +68,20 @@ export default async function AccountPage() {
     return true;
   });
 
+  const tierMeta = LOYALTY_TIER_MAP[userTierKey] || LOYALTY_TIER_MAP.STANDARD;
+  const tierIdx = LOYALTY_TIERS.findIndex((t) => t.key === tierMeta.key);
+  const nextTierMeta =
+    tierIdx >= 0 && tierIdx < LOYALTY_TIERS.length - 1
+      ? LOYALTY_TIERS[tierIdx + 1]
+      : null;
+
   let tMap = new Map<string, string>();
   if (locale !== "vi") {
-    const texts: string[] = [];
+    const texts: string[] = [
+      tierMeta.label,
+      tierMeta.perkSummary,
+      ...(nextTierMeta ? [nextTierMeta.label] : []),
+    ];
     for (const n of notifications) {
       texts.push(n.title, n.message);
     }
@@ -92,6 +104,15 @@ export default async function AccountPage() {
     >
       <AccountDashboard
         initialUser={user}
+        loyaltyTier={{
+          key: tierMeta.key,
+          label: tr(tierMeta.label),
+          discountPercent: tierMeta.discountPercent,
+          perkSummary: tr(tierMeta.perkSummary),
+          badgeClass: tierMeta.badgeClass,
+          nextTierLabel: nextTierMeta ? tr(nextTierMeta.label) : null,
+          nextTierMinSpent: nextTierMeta ? nextTierMeta.minSpent : null,
+        }}
         stats={{
           orderCount: orderAgg._count.id,
           totalSpent: orderAgg._sum.totalAmount ?? 0,

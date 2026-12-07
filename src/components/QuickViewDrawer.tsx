@@ -27,6 +27,7 @@ import {
 } from "@/lib/text";
 import { useI18n } from "@/components/I18nProvider";
 import { trackAnalyticsEvent } from "@/lib/analytics-client";
+import { firePixelEvent } from "@/components/MarketingPixels";
 
 interface QuickViewDrawerProps {
   product: CatalogProductDTO | null;
@@ -61,6 +62,11 @@ export function QuickViewDrawer({
         eventType: "VIEW_PRODUCT",
         productId: product.id,
         productCode: product.code,
+      });
+      firePixelEvent("ViewContent", {
+        content_ids: [product.code],
+        content_name: product.name,
+        content_type: "product",
       });
     }
   }, [product?.id, product?.code]);
@@ -168,6 +174,13 @@ export function QuickViewDrawer({
       productCode: product.code,
       sku: selectedEntries[0]?.variant.sku,
       value: selectedEntries.reduce((sum, e) => sum + e.qty, 0),
+    });
+    firePixelEvent("AddToCart", {
+      content_ids: selectedEntries.map((e) => e.variant.sku),
+      content_name: product.name,
+      content_type: "product",
+      value: previewTotal,
+      currency: "VND",
     });
     setTimeout(() => {
       setAddedFeedback(false);

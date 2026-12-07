@@ -326,22 +326,8 @@ export default function OrderDetailPage({
   }
 
   const statusMeta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.PENDING;
-  const paymentMeta =
-    PAYMENT_STATUS_META[order.paymentStatus] || PAYMENT_STATUS_META.UNPAID;
   const currentStepIdx = getStepIndex(order.status);
   const timeline = parseTimeline(order.timelineJson);
-  const transferAmount =
-    order.paymentMethod === "BANK_TRANSFER"
-      ? order.totalAmount
-      : order.depositAmount;
-  const transferContent = `PTPET ${order.orderCode}`;
-  const qrUrl = buildVietQrUrl(transferAmount, order.orderCode, {
-    bankName: settings.bankName,
-    accountNo: settings.bankAccountNumber,
-    accountName: settings.bankAccountName,
-  });
-  // Tạm tắt chức năng chuyển khoản VietQR — mọi giao dịch xử lý trực tiếp qua Zalo / WhatsApp
-  const showPaymentBox = false;
   const effectiveOrderChannel: "ZALO" | "WHATSAPP" =
     order.contactChannel === "WHATSAPP" || contact.isWhatsApp
       ? "WHATSAPP"
@@ -389,7 +375,10 @@ export default function OrderDetailPage({
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
-              Đặt lúc {new Date(order.createdAt).toLocaleString("vi-VN")}
+              {locale === "vi" ? "Đặt lúc" : "Placed on"}{" "}
+              {new Date(order.createdAt).toLocaleString(
+                locale === "vi" ? "vi-VN" : "en-US"
+              )}
             </p>
           </div>
         </div>
@@ -404,14 +393,15 @@ export default function OrderDetailPage({
             }`}
           >
             <Printer className="h-3.5 w-3.5" />
-            Xuất Bill Đối Chiếu
+            {locale === "vi" ? "Xuất Bill Đối Chiếu" : "Export Bill"}
           </Link>
           <button
             type="button"
             onClick={handleReorder}
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Đặt lại 1-Click
+            <RotateCcw className="h-3.5 w-3.5" />{" "}
+            {locale === "vi" ? "Đặt lại 1-Click" : "1-Click Reorder"}
           </button>
           {order.status === "PENDING" && (
             <button
@@ -420,7 +410,8 @@ export default function OrderDetailPage({
               onClick={handleCancelOrder}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
             >
-              <XCircle className="h-3.5 w-3.5" /> Hủy đơn
+              <XCircle className="h-3.5 w-3.5" />{" "}
+              {locale === "vi" ? "Hủy đơn" : "Cancel Order"}
             </button>
           )}
         </div>
@@ -469,25 +460,6 @@ export default function OrderDetailPage({
                 badgeClass: "bg-blue-700 text-white",
                 title: "Admin đã gửi bản nháp Hóa đơn điện tử — Vui lòng kiểm tra & xác nhận",
                 desc: "Kéo xuống mục Hóa đơn điện tử để xem file PDF nháp. Nếu đúng thông tin hãy bấm Xác nhận để Admin xuất hóa đơn chính thức.",
-              }
-            : showPaymentBox && order.paymentStatus === "UNPAID"
-            ? {
-                tone: "border-amber-300 bg-amber-50/90 text-amber-950",
-                badge: "Bước tiếp theo",
-                badgeClass: "bg-amber-600 text-white",
-                title:
-                  order.paymentMethod === "BANK_TRANSFER"
-                    ? `Quét mã VietQR chuyển khoản ${formatVnd(transferAmount)} & bấm "Tôi đã chuyển khoản"`
-                    : `Quét mã VietQR cọc ${formatVnd(transferAmount)} giữ hàng (đơn lần đầu)`,
-                desc: "Sau khi chuyển khoản, bấm xác nhận bên dưới để Admin kiểm tra sao kê và chốt đơn ngay. Các đơn sau sẽ được miễn cọc hoàn toàn.",
-              }
-            : showPaymentBox && order.paymentStatus === "AWAITING_CONFIRMATION"
-            ? {
-                tone: "border-blue-200 bg-blue-50/80 text-blue-950",
-                badge: "Đang đối chiếu",
-                badgeClass: "bg-blue-600 text-white",
-                title: "Đã ghi nhận thông báo chuyển khoản — Admin đang xác nhận",
-                desc: "Bạn có thể nhắn nhanh mã đơn qua Zalo Admin nếu cần ưu tiên đóng gói gấp trong ngày.",
               }
             : order.status === "PENDING"
             ? {
@@ -591,20 +563,58 @@ export default function OrderDetailPage({
       <div className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Tiến trình xử lý đơn hàng
+            {locale === "vi" ? "Tiến trình xử lý đơn hàng" : "Order Fulfillment Progress"}
           </h2>
           {order.status === "CANCELLED" && (
             <span className="text-xs font-bold text-rose-600">
-              Đơn hàng đã bị hủy — tồn kho đã được hoàn lại
+              {locale === "vi"
+                ? "Đơn hàng đã bị hủy — tồn kho đã được hoàn lại"
+                : "Order cancelled — stock has been restored"}
             </span>
           )}
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
           {ORDER_STEPS.map((s, idx) => {
+            const EN_STEP_LABELS: Record<string, { label: string; desc: string }> = {
+              PENDING: {
+                label: "Order Submitted",
+                desc: isOrderWhatsApp
+                  ? "Admin will confirm via WhatsApp"
+                  : "Admin will confirm via Zalo",
+              },
+              CONFIRMED: {
+                label: "Confirmed & Deposit",
+                desc: isOrderWhatsApp
+                  ? "Confirmed via WhatsApp"
+                  : "Confirmed via Zalo",
+              },
+              PACKING: {
+                label: "Packing",
+                desc: "Warehouse is preparing colors & sizes",
+              },
+              SHIPPED: {
+                label: "Shipped",
+                desc: "Handed over to carrier / cargo",
+              },
+              COMPLETED: {
+                label: "Completed",
+                desc: "Dealer received full shipment",
+              },
+            };
             const isDone =
               order.status !== "CANCELLED" && currentStepIdx >= idx;
             const isCurrent =
               order.status !== "CANCELLED" && currentStepIdx === idx;
+            const stepLabel =
+              locale === "vi"
+                ? s.label.replace(/^\d+\.\s*/, "")
+                : EN_STEP_LABELS[s.key]?.label || s.label.replace(/^\d+\.\s*/, "");
+            const stepDesc =
+              locale === "vi"
+                ? isOrderWhatsApp
+                  ? s.shortDesc.replace(/Zalo/gi, "WhatsApp")
+                  : s.shortDesc
+                : EN_STEP_LABELS[s.key]?.desc || s.shortDesc;
 
             return (
               <div
@@ -634,13 +644,11 @@ export default function OrderDetailPage({
                     )}
                   </span>
                   <span className="text-xs font-bold text-slate-900">
-                    {s.label.replace(/^\d+\.\s*/, "")}
+                    {stepLabel}
                   </span>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-                  {isOrderWhatsApp
-                    ? s.shortDesc.replace(/Zalo/gi, "WhatsApp")
-                    : s.shortDesc}
+                  {stepDesc}
                 </p>
               </div>
             );
@@ -724,138 +732,6 @@ export default function OrderDetailPage({
                 {isOrderWhatsApp ? "WhatsApp Group" : "Nhóm sỉ Zalo"}
               </a>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Payment QR & Transfer Confirmation Box */}
-      {showPaymentBox && (
-        <div className="rounded-2xl border border-teal-200 bg-white p-5 shadow-xs print:hidden">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-            <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 md:col-span-4">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <QrCode className="h-4 w-4 text-teal-700" />
-                Quét VietQR thanh toán nhanh
-              </div>
-              <img
-                src={qrUrl}
-                alt={`QR thanh toán ${order.orderCode}`}
-                className="h-48 w-48 rounded-lg border border-slate-200 bg-white object-contain p-1"
-              />
-              <span className="mt-2 text-[11px] text-slate-500">
-                Tự động điền sẵn số tiền & nội dung
-              </span>
-            </div>
-
-            <div className="flex flex-col justify-between space-y-4 md:col-span-8">
-              <div>
-                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <CreditCard className="h-4 w-4 text-teal-700" />
-                  Thông tin chuyển khoản{" "}
-                  {order.paymentMethod === "BANK_TRANSFER"
-                    ? "(Thanh toán 100%)"
-                    : "(Đặt cọc giữ hàng)"}
-                </h2>
-
-                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <div className="text-[11px] text-slate-500">Ngân hàng</div>
-                    <div className="mt-0.5 font-bold text-slate-900">
-                      {settings.bankName}
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <div>
-                      <div className="text-[11px] text-slate-500">
-                        Số tài khoản ({settings.bankAccountName})
-                      </div>
-                      <div className="mt-0.5 font-mono font-bold text-slate-900">
-                        {settings.bankAccountNumber}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copyText("acc", settings.bankAccountNumber)}
-                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:text-teal-700"
-                    >
-                      {copiedKey === "acc" ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/50 p-3">
-                    <div>
-                      <div className="text-[11px] text-teal-800">
-                        Số tiền cần chuyển
-                      </div>
-                      <div className="mt-0.5 text-sm font-bold tabular-nums text-teal-700">
-                        {formatVnd(transferAmount)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copyText("amt", String(transferAmount))}
-                      className="rounded-lg border border-teal-200 bg-white p-1.5 text-teal-700"
-                    >
-                      {copiedKey === "amt" ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <div>
-                      <div className="text-[11px] text-slate-500">
-                        Nội dung chuyển khoản
-                      </div>
-                      <div className="mt-0.5 font-mono font-bold text-slate-900">
-                        {transferContent}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copyText("ref", transferContent)}
-                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:text-teal-700"
-                    >
-                      {copiedKey === "ref" ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="text-xs font-bold text-slate-800">
-                  Sau khi chuyển khoản xong, bấm xác nhận để kho ưu tiên xử lý:
-                </div>
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                  <input
-                    type="text"
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value)}
-                    placeholder="Nhập mã giao dịch ngân hàng (tùy chọn)..."
-                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={handleMarkTransferred}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    {order.paymentStatus === "AWAITING_CONFIRMATION"
-                      ? "Cập nhật mã giao dịch"
-                      : "Tôi đã chuyển khoản"}
-                  </button>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       )}

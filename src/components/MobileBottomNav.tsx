@@ -108,7 +108,7 @@ export function MobileBottomNav({
                 }`}
               >
                 <Zap className="h-5 w-5" />
-                <span className="truncate max-w-[80px]">Đặt nhanh</span>
+                <span className="truncate max-w-[80px]">{dict.nav.quickOrder}</span>
               </Link>
 
               <Link

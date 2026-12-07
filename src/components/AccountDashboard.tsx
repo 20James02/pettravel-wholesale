@@ -66,8 +66,19 @@ export interface AccountVoucher {
   expiresAt: string;
 }
 
+export interface AccountLoyaltyTier {
+  key: string;
+  label: string;
+  discountPercent: number;
+  perkSummary: string;
+  badgeClass: string;
+  nextTierLabel: string | null;
+  nextTierMinSpent: number | null;
+}
+
 interface AccountDashboardProps {
   initialUser: SessionUser;
+  loyaltyTier?: AccountLoyaltyTier;
   stats: {
     orderCount: number;
     totalSpent: number;
@@ -82,6 +93,7 @@ type AccountTab = "profile" | "orders" | "notifications" | "vouchers" | "securit
 
 export function AccountDashboard({
   initialUser,
+  loyaltyTier,
   stats,
   initialOrders,
   initialNotifications,
@@ -306,7 +318,7 @@ export function AccountDashboard({
     router.refresh();
   };
 
-  const initials = (fullName || shopName || "PT")
+  const initials = (fullName || shopName || "LP")
     .split(" ")
     .slice(-2)
     .map((s) => s[0])
@@ -380,12 +392,43 @@ export function AccountDashboard({
               <h1 className="text-lg font-bold text-slate-900 sm:text-xl">
                 {shopName}
               </h1>
-              <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
-                {stats.orderCount === 0
-                  ? "Đại lý mới"
-                  : "Đại lý thân thiết"}
-              </span>
+              {loyaltyTier ? (
+                <>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${loyaltyTier.badgeClass}`}
+                  >
+                    {loyaltyTier.label}
+                  </span>
+                  {loyaltyTier.discountPercent > 0 && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                      -{loyaltyTier.discountPercent}% tự động
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                  {stats.orderCount === 0
+                    ? "Đại lý mới"
+                    : "Đại lý thân thiết"}
+                </span>
+              )}
             </div>
+            {loyaltyTier?.perkSummary && (
+              <p className="mt-0.5 text-[11px] font-medium text-teal-700">
+                {loyaltyTier.perkSummary}
+                {loyaltyTier.nextTierLabel &&
+                  loyaltyTier.nextTierMinSpent &&
+                  stats.totalSpent < loyaltyTier.nextTierMinSpent && (
+                    <span className="ml-1.5 text-slate-500">
+                      · Cần thêm{" "}
+                      <strong className="tabular-nums text-slate-700">
+                        {formatVnd(loyaltyTier.nextTierMinSpent - stats.totalSpent)}
+                      </strong>{" "}
+                      lên {loyaltyTier.nextTierLabel}
+                    </span>
+                  )}
+              </p>
+            )}
             <p className="mt-0.5 text-xs text-slate-600">
               {fullName} · {initialUser.email} · Zalo:{" "}
               <strong>{zaloPhone || phone}</strong>

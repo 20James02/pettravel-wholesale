@@ -20,12 +20,6 @@ import {
 } from "lucide-react";
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
-import {
-  BANK_INFO,
-  FIRST_ORDER_DEPOSIT_VND,
-  computeDepositAndCod,
-  type PaymentMethod,
-} from "@/lib/order-workflow";
 import { useI18n } from "@/components/I18nProvider";
 import { useSettings } from "@/components/SettingsProvider";
 import { useContactChannel } from "@/components/ContactChannelProvider";
@@ -62,8 +56,6 @@ function CheckoutContent() {
   const [shippingPhone, setShippingPhone] = useState("");
   const [zaloPhone, setZaloPhone] = useState("");
   const [shippingAddress, setShippingAddress] = useState("");
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>("DEPOSIT_300K");
   const [note, setNote] = useState("");
   const [vouchers, setVouchers] = useState<VoucherDTO[]>([]);
   const [voucherCode, setVoucherCode] = useState(voucherFromUrl.toUpperCase());
@@ -99,9 +91,7 @@ function CheckoutContent() {
             setNote(data.user.busCargoNote);
           }
         }
-        const first = Boolean(data.isFirstOrder);
-        setIsFirstOrder(first);
-        setPaymentMethod(first ? "DEPOSIT_300K" : "COD");
+        setIsFirstOrder(Boolean(data.isFirstOrder));
       })
       .catch(() => {});
 
@@ -172,12 +162,6 @@ function CheckoutContent() {
     0,
     summary.subtotal - loyaltyDiscount - voucherDiscount
   );
-  const { depositAmount, codAmount } = computeDepositAndCod(
-    totalAmount,
-    paymentMethod,
-    isFirstOrder,
-    settings.firstOrderDepositAmount
-  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,7 +180,7 @@ function CheckoutContent() {
           shippingPhone: shippingPhone.trim(),
           zaloPhone: (zaloPhone || shippingPhone).trim(),
           shippingAddress: shippingAddress.trim(),
-          paymentMethod,
+          paymentMethod: "COD",
           contactChannel: contact.channel,
           countryCode: contact.geoCountry,
           orderLocale: locale,

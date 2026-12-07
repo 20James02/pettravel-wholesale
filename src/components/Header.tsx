@@ -394,7 +394,7 @@ export function Header({
             <div className="flex items-center gap-1.5">
               <Link
                 href="/account?tab=notifications"
-                aria-label="Thông báo"
+                aria-label={dict.account.tabNotifications}
                 className="relative hidden h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900 text-slate-300 hover:border-teal-500 hover:text-white sm:inline-flex"
               >
                 <Bell className="h-4 w-4" />
@@ -432,8 +432,8 @@ export function Header({
 
               <button
                 onClick={handleLogout}
-                title="Đăng xuất"
-                aria-label="Đăng xuất"
+                title={dict.nav.logout}
+                aria-label={dict.nav.logout}
                 className="hidden items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900 p-1.5 text-slate-400 hover:border-slate-600 hover:bg-slate-800 hover:text-white sm:inline-flex"
               >
                 <LogOut className="h-4 w-4" />

@@ -251,17 +251,19 @@ function OrdersContent() {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">
             <ClipboardList className="h-5 w-5 text-teal-700" />
-            Danh sách đơn hàng
+            {locale === "vi" ? "Danh sách đơn hàng" : "Wholesale Orders"}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            Bấm chọn từng đơn hàng để xem thông tin chi tiết, tiến trình xử lý và xuất bill
+            {locale === "vi"
+              ? "Bấm chọn từng đơn hàng để xem thông tin chi tiết, tiến trình xử lý và xuất bill"
+              : "Click any order to view details, fulfillment progress, and reconciliation bill"}
           </p>
         </div>
         <Link
           href="/"
           className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-800"
         >
-          + Lên đơn mới
+          {locale === "vi" ? "+ Lên đơn mới" : "+ New Wholesale Order"}
         </Link>
       </div>
 
@@ -305,7 +307,11 @@ function OrdersContent() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm mã đơn, tên sản phẩm, SKU..."
+              placeholder={
+                locale === "vi"
+                  ? "Tìm mã đơn, tên sản phẩm, SKU..."
+                  : "Search order code, product, SKU..."
+              }
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
             />
           </div>
@@ -361,11 +367,21 @@ function OrdersContent() {
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold tracking-wide text-slate-500 uppercase">
-                  <th className="px-4 py-3">Tên đơn / Sản phẩm</th>
-                  <th className="px-4 py-3">Mã đơn & Ngày</th>
-                  <th className="px-4 py-3 text-right">Tổng tiền</th>
-                  <th className="px-4 py-3">Trạng thái</th>
-                  <th className="px-4 py-3 text-right">Thao tác</th>
+                  <th className="px-4 py-3">
+                    {locale === "vi" ? "Tên đơn / Sản phẩm" : "Order / Products"}
+                  </th>
+                  <th className="px-4 py-3">
+                    {locale === "vi" ? "Mã đơn & Ngày" : "Order Code & Date"}
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    {locale === "vi" ? "Tổng tiền" : "Total"}
+                  </th>
+                  <th className="px-4 py-3">
+                    {locale === "vi" ? "Trạng thái" : "Status"}
+                  </th>
+                  <th className="px-4 py-3 text-right">
+                    {locale === "vi" ? "Thao tác" : "Actions"}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -467,12 +483,12 @@ function OrdersContent() {
                             className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-teal-800"
                           >
                             <Eye className="h-3.5 w-3.5" />
-                            Chi tiết
+                            {locale === "vi" ? "Chi tiết" : "Details"}
                           </button>
                           <Link
                             href={`/orders/${order.id}/bill`}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-600 hover:text-teal-700"
-                            title="Xuất bill đối chiếu"
+                            title={locale === "vi" ? "Xuất bill đối chiếu" : "Export Reconciliation Bill"}
                           >
                             <FileSpreadsheet className="h-3.5 w-3.5" />
                             Bill
@@ -482,10 +498,14 @@ function OrdersContent() {
                             disabled={reorderingId === order.id}
                             onClick={() => handleReorder(order.id)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-600 hover:text-teal-700 disabled:opacity-50"
-                            title="Đặt lại 1-Click"
+                            title={locale === "vi" ? "Đặt lại 1-Click" : "1-Click Reorder"}
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            {reorderingId === order.id ? "..." : "Đặt lại"}
+                            {reorderingId === order.id
+                              ? "..."
+                              : locale === "vi"
+                                ? "Đặt lại"
+                                : "Reorder"}
                           </button>
                         </div>
                       </td>

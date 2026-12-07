@@ -10,6 +10,7 @@ const updateVariantSchema = z.object({
   wholesalePrice: z.number().int().positive().optional(),
   costPrice: z.number().int().min(0).max(500_000_000).optional(),
   stockQty: z.number().int().min(0).optional(),
+  stockDelta: z.number().int().min(-100_000).max(100_000).optional(),
   moq: z.number().int().positive().optional(),
   packSize: z.number().int().positive().optional(),
   packUnit: z.string().trim().min(1).max(30).optional(),
@@ -63,30 +64,75 @@ export async function PATCH(
       );
     }
 
-    const { tierPrices, ...rest } = parsed.data;
+    const { tierPrices, stockDelta, ...rest } = parsed.data;
     const data: Record<string, unknown> = { ...rest };
-
-    if (rest.stockQty !== undefined) {
-      if (rest.stockStatus === "INCOMING") {
-        data.stockStatus = "INCOMING";
-      } else if (rest.stockQty <= 0) {
-        data.stockStatus = "OUT_OF_STOCK";
-      } else if (rest.stockQty <= 10) {
-        data.stockStatus = "LOW_STOCK";
-      } else if (!rest.stockStatus || rest.stockStatus === "OUT_OF_STOCK" || rest.stockStatus === "LOW_STOCK") {
-        data.stockStatus = "IN_STOCK";
-      }
-    }
 
     if (tierPrices !== undefined) {
       const sorted = [...tierPrices].sort((a, b) => a.minQty - b.minQty);
       data.tierPricesJson = JSON.stringify(sorted);
     }
 
-    const updated = await prisma.productVariant.update({
-      where: { id },
-      data,
-    });
+    let updated;
+    if (stockDelta !== undefined && rest.stockQty === undefined) {
+      // Atomic relative stock adjustment so concurrent order deductions are never clobbered
+      updated = await prisma.$transaction(async (tx) => {
+        if (stockDelta > 0) {
+          await tx.productVariant.update({
+            where: { id },
+            data: { stockQty: { increment: stockDelta } },
+          });
+        } else if (stockDelta < 0) {
+          const dec = Math.abs(stockDelta);
+          const decRes = await tx.productVariant.updateMany({
+            where: { id, stockQty: { gte: dec } },
+            data: { stockQty: { decrement: dec } },
+          });
+          if (decRes.count === 0) {
+            await tx.productVariant.update({
+              where: { id },
+              data: { stockQty: 0 },
+            });
+          }
+        }
+        const current = await tx.productVariant.findUniqueOrThrow({
+          where: { id },
+          select: { stockQty: true, stockStatus: true },
+        });
+        const nextStatus =
+          rest.stockStatus === "INCOMING" || current.stockStatus === "INCOMING"
+            ? "INCOMING"
+            : current.stockQty <= 0
+              ? "OUT_OF_STOCK"
+              : current.stockQty <= 10
+                ? "LOW_STOCK"
+                : "IN_STOCK";
+        return tx.productVariant.update({
+          where: { id },
+          data: { ...data, stockStatus: nextStatus },
+        });
+      });
+    } else {
+      if (rest.stockQty !== undefined) {
+        if (rest.stockStatus === "INCOMING") {
+          data.stockStatus = "INCOMING";
+        } else if (rest.stockQty <= 0) {
+          data.stockStatus = "OUT_OF_STOCK";
+        } else if (rest.stockQty <= 10) {
+          data.stockStatus = "LOW_STOCK";
+        } else if (
+          !rest.stockStatus ||
+          rest.stockStatus === "OUT_OF_STOCK" ||
+          rest.stockStatus === "LOW_STOCK"
+        ) {
+          data.stockStatus = "IN_STOCK";
+        }
+      }
+
+      updated = await prisma.productVariant.update({
+        where: { id },
+        data,
+      });
+    }
 
     const { ipAddress, userAgent } = getClientMeta(request);
     await recordAuditLog({
@@ -97,7 +143,8 @@ export async function PATCH(
       metadata: {
         sku: updated.sku,
         wholesalePrice: rest.wholesalePrice,
-        stockQty: rest.stockQty,
+        stockQty: updated.stockQty,
+        stockDelta,
         costUpdated: rest.costPrice !== undefined,
       },
     });
