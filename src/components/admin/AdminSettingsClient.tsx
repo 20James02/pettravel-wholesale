@@ -21,18 +21,24 @@ export function AdminSettingsClient({
   initialSettings,
   initialTelegramMasked = "",
   initialHasTelegramToken = false,
+  initialTelegramBotId = "",
 }: {
   initialSettings: WholesaleSettings;
   initialTelegramMasked?: string;
   initialHasTelegramToken?: boolean;
+  initialTelegramBotId?: string;
 }) {
   const [form, setForm] = useState(initialSettings);
   const [telegramMasked, setTelegramMasked] = useState(initialTelegramMasked);
   const [hasTelegramToken, setHasTelegramToken] = useState(
     initialHasTelegramToken
   );
+  const [savedBotId, setSavedBotId] = useState(initialTelegramBotId);
   const [clearTelegramToken, setClearTelegramToken] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
+  const [detectingChatId, setDetectingChatId] = useState(false);
+  const [telegramBotUsername, setTelegramBotUsername] = useState("");
+  const [telegramStatusOk, setTelegramStatusOk] = useState<boolean | null>(null);
   const [telegramMsg, setTelegramMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingOg, setUploadingOg] = useState(false);
@@ -95,10 +101,12 @@ export function AdminSettingsClient({
       const savedSettings = (data.settings as WholesaleSettings & {
         telegramBotTokenMasked?: string;
         hasTelegramBotToken?: boolean;
+        telegramBotId?: string;
       }) || form;
       setForm({ ...savedSettings, telegramBotToken: "" });
       setTelegramMasked(savedSettings.telegramBotTokenMasked || "");
       setHasTelegramToken(Boolean(savedSettings.hasTelegramBotToken));
+      setSavedBotId(savedSettings.telegramBotId || "");
       setClearTelegramToken(false);
       broadcastSettingsUpdate(savedSettings);
       setMsg("Đã lưu cấu hình & đồng bộ thời gian thực tới toàn bộ khách hàng!");
@@ -603,18 +611,100 @@ export function AdminSettingsClient({
             )}
           </div>
           <div>
-            <label className="mb-1 block font-semibold text-slate-700">
-              Chat ID / Group ID nhận tin
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="font-semibold text-slate-700">
+                Chat ID / Group ID nhận tin
+              </label>
+              <button
+                type="button"
+                disabled={detectingChatId || (!hasTelegramToken && !form.telegramBotToken.trim())}
+                onClick={async () => {
+                  setDetectingChatId(true);
+                  setTelegramMsg("");
+                  setTelegramStatusOk(null);
+                  try {
+                    const res = await fetch("/api/admin/settings/test-telegram", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "detect",
+                        telegramBotToken: form.telegramBotToken,
+                      }),
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.ok) {
+                      setTelegramStatusOk(false);
+                      setTelegramMsg(json.error || "Không thể tự lấy Chat ID");
+                      return;
+                    }
+                    if (json.botUsername) setTelegramBotUsername(json.botUsername);
+                    if (json.botId) setSavedBotId(String(json.botId));
+                    const chats = Array.isArray(json.chats) ? json.chats : [];
+                    if (chats.length === 0) {
+                      const handle = json.botUsername ? `@${json.botUsername}` : "Bot Telegram";
+                      setTelegramStatusOk(false);
+                      setTelegramMsg(
+                        `Bot ${handle} đang hoạt động nhưng chưa có ai nhắn tin cho Bot! Hãy bấm mở t.me/${json.botUsername || ""} trên Telegram, bấm nút Start (/start), rồi bấm lại "Tự lấy Chat ID".`
+                      );
+                      return;
+                    }
+                    const latest = chats[0];
+                    setForm((prev) => ({ ...prev, telegramChatId: String(latest.id) }));
+                    setTelegramStatusOk(true);
+                    setTelegramMsg(
+                      `Đã tự điền Chat ID ${latest.id} (${latest.title} — ${latest.type === "private" ? "Cá nhân" : "Nhóm"}). Hãy bấm "Gửi tin nhắn thử" và "Lưu cấu hình hệ thống" bên dưới!`
+                    );
+                  } catch {
+                    setTelegramStatusOk(false);
+                    setTelegramMsg("Lỗi kết nối khi lấy Chat ID từ Telegram.");
+                  } finally {
+                    setDetectingChatId(false);
+                  }
+                }}
+                className="text-[11px] font-bold text-teal-700 hover:text-teal-800 hover:underline disabled:cursor-not-allowed disabled:text-slate-400"
+              >
+                {detectingChatId ? "Đang dò..." : "⚡ Tự lấy Chat ID"}
+              </button>
+            </div>
             <input
               type="text"
-              placeholder="-1001234567890"
+              placeholder="VD: 5123456789 hoặc -1001234567890"
               value={form.telegramChatId || ""}
               onChange={(e) =>
                 setForm({ ...form, telegramChatId: e.target.value })
               }
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+              className={`w-full rounded-xl border px-3 py-2 font-mono ${
+                (() => {
+                  const typedPrefix = form.telegramBotToken.includes(":")
+                    ? form.telegramBotToken.trim().split(":")[0]
+                    : "";
+                  const activeBotId = typedPrefix || savedBotId;
+                  return Boolean(
+                    activeBotId &&
+                      (form.telegramChatId || "").trim() === activeBotId
+                  );
+                })()
+                  ? "border-rose-400 bg-rose-50/60 text-rose-900"
+                  : "border-slate-200"
+              }`}
             />
+            {(() => {
+              const typedPrefix = form.telegramBotToken.includes(":")
+                ? form.telegramBotToken.trim().split(":")[0]
+                : "";
+              const activeBotId = typedPrefix || savedBotId;
+              if (
+                activeBotId &&
+                (form.telegramChatId || "").trim() === activeBotId
+              ) {
+                return (
+                  <p className="mt-1 text-[10.5px] font-semibold text-rose-600">
+                    ⚠️ Số {activeBotId} là ID của chính con Bot (không phải ID người nhận). Hãy mở Bot trên Telegram bấm Start rồi nhấn &ldquo;⚡ Tự lấy Chat ID&rdquo;.
+                  </p>
+                );
+              }
+              return null;
+            })()}
           </div>
           <div>
             <label className="mb-1 block font-semibold text-slate-700">
@@ -683,8 +773,16 @@ export function AdminSettingsClient({
             type="button"
             disabled={testingTelegram}
             onClick={async () => {
+              if (clearTelegramToken && !form.telegramBotToken.trim()) {
+                setTelegramStatusOk(false);
+                setTelegramMsg(
+                  "Bạn vừa chọn xóa Bot Token. Hãy nhập Bot Token mới hoặc tải lại trang để giữ token cũ."
+                );
+                return;
+              }
               setTestingTelegram(true);
               setTelegramMsg("");
+              setTelegramStatusOk(null);
               try {
                 const res = await fetch("/api/admin/settings/test-telegram", {
                   method: "POST",
@@ -695,11 +793,15 @@ export function AdminSettingsClient({
                   }),
                 });
                 const json = await res.json();
+                setTelegramStatusOk(res.ok && Boolean(json.ok));
                 setTelegramMsg(
                   res.ok
-                    ? "Đã gửi tin nhắn thử tới Telegram thành công!"
+                    ? "✅ Đã gửi tin nhắn thử tới Telegram thành công! Hãy bấm \"Lưu cấu hình hệ thống\" bên dưới nếu bạn vừa thay đổi thông tin."
                     : json.error || "Không gửi được tin nhắn thử"
                 );
+              } catch {
+                setTelegramStatusOk(false);
+                setTelegramMsg("Lỗi kết nối máy chủ khi gửi tin nhắn thử.");
               } finally {
                 setTestingTelegram(false);
               }
@@ -712,8 +814,24 @@ export function AdminSettingsClient({
         </div>
 
         {telegramMsg && (
-          <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
-            {telegramMsg}
+          <div
+            className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold leading-relaxed ${
+              telegramStatusOk
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-amber-200 bg-amber-50 text-amber-900"
+            }`}
+          >
+            <div>{telegramMsg}</div>
+            {telegramBotUsername && !telegramStatusOk && (
+              <a
+                href={`https://t.me/${telegramBotUsername}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+              >
+                Mở @{telegramBotUsername} trên Telegram để bấm Start ↗
+              </a>
+            )}
           </div>
         )}
       </div>

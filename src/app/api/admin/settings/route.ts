@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdminPermission } from "@/lib/auth";
-import { getWholesaleSettings, saveWholesaleSettings } from "@/lib/settings";
+import {
+  getFreshWholesaleSettings,
+  saveWholesaleSettings,
+} from "@/lib/settings";
 import { maskSecretToken } from "@/lib/settings-types";
 import { recordAuditLog } from "@/lib/audit";
 import { getClientMeta, isSafeMediaUrl } from "@/lib/security";
@@ -90,20 +93,23 @@ const settingsSchema = z.object({
 });
 
 function formatAdminSettingsResponse(
-  full: Awaited<ReturnType<typeof getWholesaleSettings>>
+  full: Awaited<ReturnType<typeof getFreshWholesaleSettings>>
 ) {
   return {
     ...full,
     telegramBotToken: "", // Never echo raw secret token back to browser
     telegramBotTokenMasked: maskSecretToken(full.telegramBotToken),
     hasTelegramBotToken: Boolean(full.telegramBotToken.trim()),
+    telegramBotId: full.telegramBotToken.includes(":")
+      ? full.telegramBotToken.split(":")[0]
+      : "",
   };
 }
 
 export async function GET() {
   const auth = await requireAdminPermission("settings:manage");
   if (auth.response) return auth.response;
-  const settings = await getWholesaleSettings();
+  const settings = await getFreshWholesaleSettings();
   return NextResponse.json(
     { settings: formatAdminSettingsResponse(settings) },
     { headers: { "Cache-Control": "private, no-store" } }
@@ -126,7 +132,7 @@ export async function PUT(request: Request) {
       );
     }
 
-    const current = await getWholesaleSettings();
+    const current = await getFreshWholesaleSettings();
     const { clearTelegramToken, telegramBotToken, ...rest } = parsed.data;
 
     let nextToken = current.telegramBotToken;
@@ -140,6 +146,16 @@ export async function PUT(request: Request) {
         );
       }
       nextToken = telegramBotToken.trim();
+    }
+
+    const nextChatId = (rest.telegramChatId || "").trim();
+    if (nextToken && nextChatId && nextChatId === nextToken.split(":")[0]) {
+      return NextResponse.json(
+        {
+          error: `Chat ID (${nextChatId}) đang trùng với ID của chính con Bot Telegram. Vui lòng mở Bot trên Telegram bấm Start (/start), sau đó bấm "Tự lấy Chat ID" để lấy đúng ID người nhận hoặc nhóm nhận tin.`,
+        },
+        { status: 400 }
+      );
     }
 
     const saved = await saveWholesaleSettings({

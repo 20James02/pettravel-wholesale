@@ -8,10 +8,38 @@ import {
 export { DEFAULT_WHOLESALE_SETTINGS, type WholesaleSettings };
 
 const SETTINGS_KEY = "wholesale_config";
-const SETTINGS_TTL_MS = 60_000;
+const SETTINGS_TTL_MS = 15_000;
 
 let cachedSettings: WholesaleSettings | null = null;
 let cachedSettingsAt = 0;
+
+/**
+ * Always reads the latest settings directly from PostgreSQL (bypassing Lambda memory cache)
+ * and refreshes the local instance cache. Use this for Admin Settings read/write & Telegram alerts.
+ */
+export async function getFreshWholesaleSettings(): Promise<WholesaleSettings> {
+  const now = Date.now();
+  try {
+    const row = await prisma.systemSetting.findUnique({
+      where: { key: SETTINGS_KEY },
+    });
+    if (!row) {
+      cachedSettings = DEFAULT_WHOLESALE_SETTINGS;
+      cachedSettingsAt = now;
+      return DEFAULT_WHOLESALE_SETTINGS;
+    }
+    const parsed = JSON.parse(row.valueJson) as Partial<WholesaleSettings>;
+    const merged: WholesaleSettings = {
+      ...DEFAULT_WHOLESALE_SETTINGS,
+      ...parsed,
+    };
+    cachedSettings = merged;
+    cachedSettingsAt = now;
+    return merged;
+  } catch {
+    return cachedSettings || DEFAULT_WHOLESALE_SETTINGS;
+  }
+}
 
 export const getWholesaleSettings = cache(
   async (): Promise<WholesaleSettings> => {
@@ -19,33 +47,14 @@ export const getWholesaleSettings = cache(
     if (cachedSettings && now - cachedSettingsAt < SETTINGS_TTL_MS) {
       return cachedSettings;
     }
-    try {
-      const row = await prisma.systemSetting.findUnique({
-        where: { key: SETTINGS_KEY },
-      });
-      if (!row) {
-        cachedSettings = DEFAULT_WHOLESALE_SETTINGS;
-        cachedSettingsAt = now;
-        return DEFAULT_WHOLESALE_SETTINGS;
-      }
-      const parsed = JSON.parse(row.valueJson) as Partial<WholesaleSettings>;
-      const merged: WholesaleSettings = {
-        ...DEFAULT_WHOLESALE_SETTINGS,
-        ...parsed,
-      };
-      cachedSettings = merged;
-      cachedSettingsAt = now;
-      return merged;
-    } catch {
-      return cachedSettings || DEFAULT_WHOLESALE_SETTINGS;
-    }
+    return getFreshWholesaleSettings();
   }
 );
 
 export async function saveWholesaleSettings(
   partial: Partial<WholesaleSettings>
 ): Promise<WholesaleSettings> {
-  const current = await getWholesaleSettings();
+  const current = await getFreshWholesaleSettings();
   const next: WholesaleSettings = {
     ...current,
     ...partial,
