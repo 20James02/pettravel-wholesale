@@ -62,12 +62,12 @@ export async function POST(request: Request) {
   invalidateCatalogCache();
   revalidatePath("/", "layout");
   const copy = getCategorySeoCopy(created.name, created.slug, 0);
-  prewarmAllLocales([
+  await prewarmAllLocales([
     created.name,
     copy.headline,
     copy.intro,
     ...copy.faqs.flatMap((f) => [f.q, f.a]),
-  ]).catch(() => {});
+  ]);
   return NextResponse.json({ category: created }, { status: 201 });
 }
 
@@ -100,12 +100,12 @@ export async function PATCH(request: Request) {
       updated.slug,
       updated._count.products
     );
-    prewarmAllLocales([
+    await prewarmAllLocales([
       updated.name,
       copy.headline,
       copy.intro,
       ...copy.faqs.flatMap((f) => [f.q, f.a]),
-    ]).catch(() => {});
+    ]);
   }
   return NextResponse.json({ category: updated });
 }

@@ -294,18 +294,19 @@ export async function POST(request: Request) {
 
     invalidateCatalogCache();
     revalidatePath("/", "layout");
-    prewarmAllLocales([
+    await prewarmAllLocales([
       name,
       description,
       dimensions,
       d.stockNote.trim(),
+      created.category.name,
       ...variantsToCreate.flatMap((v) => [
         v.color,
         v.size,
         v.packUnit,
         v.dimensions,
       ]),
-    ]).catch(() => {});
+    ]);
 
     return NextResponse.json(
       { product: sanitizeProductForRole(created, auth.user.role) },

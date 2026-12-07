@@ -274,23 +274,33 @@ function hashText(text: string): string {
   return crypto.createHash("sha256").update(text).digest("hex").slice(0, 32);
 }
 
-async function fetchGoogleTranslate(
-  text: string,
-  targetLang: Locale
+async function fetchSingleEndpoint(
+  url: string,
+  mode: "single" | "clients5",
+  timeoutMs = 4500
 ): Promise<string | null> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const sourceLang = targetLang === "vi" ? "auto" : "vi";
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${encodeURIComponent(
-      targetLang
-    )}&dt=t&q=${encodeURIComponent(text)}`;
     const res = await fetch(url, {
       signal: controller.signal,
       headers: { "User-Agent": "Mozilla/5.0" },
     });
     if (!res.ok) return null;
     const data = await res.json();
+    if (mode === "clients5") {
+      if (Array.isArray(data) && typeof data[0] === "string") {
+        return data[0].trim() || null;
+      }
+      if (
+        Array.isArray(data) &&
+        Array.isArray(data[0]) &&
+        typeof data[0][0] === "string"
+      ) {
+        return data[0][0].trim() || null;
+      }
+      return null;
+    }
     if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
     const joined = (data[0] as Array<[string]>)
       .map((part) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
@@ -301,6 +311,32 @@ async function fetchGoogleTranslate(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function fetchGoogleTranslate(
+  text: string,
+  targetLang: Locale
+): Promise<string | null> {
+  const sourceLang = targetLang === "vi" ? "auto" : "vi";
+  const tl = encodeURIComponent(targetLang);
+  const q = encodeURIComponent(text);
+
+  const primary = await fetchSingleEndpoint(
+    `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${tl}&dt=t&q=${q}`,
+    "single"
+  );
+  if (primary) return primary;
+
+  const fallbackClients5 = await fetchSingleEndpoint(
+    `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sourceLang}&tl=${tl}&q=${q}`,
+    "clients5"
+  );
+  if (fallbackClients5) return fallbackClients5;
+
+  return fetchSingleEndpoint(
+    `https://translate.google.com/translate_a/single?client=at&sl=${sourceLang}&tl=${tl}&dt=t&q=${q}`,
+    "single"
+  );
 }
 
 /**
@@ -433,21 +469,26 @@ export async function translateTexts(
             });
           });
         } else {
-          // Fallback: translate items individually and ONLY persist successful translations
-          for (const c of chunk) {
-            const single = await fetchGoogleTranslate(c.text, targetLang);
-            if (single) {
-              result.set(c.text, single);
-              memCache.set(`${targetLang}:${c.hash}`, single);
-              toPersist.push({
-                sourceHash: c.hash,
-                targetLang,
-                sourceText: c.text,
-                translatedText: single,
-              });
-            } else {
-              result.set(c.text, c.text);
-            }
+          // Fallback: translate items in small parallel groups and ONLY persist successful translations
+          for (let j = 0; j < chunk.length; j += 4) {
+            const sub = chunk.slice(j, j + 4);
+            await Promise.all(
+              sub.map(async (c) => {
+                const single = await fetchGoogleTranslate(c.text, targetLang);
+                if (single) {
+                  result.set(c.text, single);
+                  memCache.set(`${targetLang}:${c.hash}`, single);
+                  toPersist.push({
+                    sourceHash: c.hash,
+                    targetLang,
+                    sourceText: c.text,
+                    translatedText: single,
+                  });
+                } else {
+                  result.set(c.text, c.text);
+                }
+              })
+            );
           }
         }
       })
@@ -485,18 +526,42 @@ export async function translateTexts(
 }
 
 /**
- * Called when Admin creates or edits a product in any 1 language:
- * automatically translates into all 7 Southeast Asian languages in parallel.
+ * Called when Admin creates or edits a product/category/tag/post in Vietnamese:
+ * automatically translates into all 6 foreign ASEAN languages in parallel and
+ * persists into Prisma `TranslationCache` within a bounded serverless timeout.
  */
-export async function prewarmAllLocales(texts: string[]): Promise<void> {
-  const clean = texts.map((t) => (t || "").trim()).filter(Boolean);
+export async function prewarmAllLocales(
+  texts: string[],
+  timeoutMs = 6500
+): Promise<void> {
+  const clean = Array.from(
+    new Set(texts.map((t) => (t || "").trim()).filter(Boolean))
+  );
   if (clean.length === 0) return;
 
-  await Promise.all(
-    SUPPORTED_LOCALES.map((loc) =>
+  const foreignLocales = SUPPORTED_LOCALES.filter((loc) => loc.code !== "vi");
+  const work = Promise.all(
+    foreignLocales.map((loc) =>
       translateTexts(clean, loc.code).catch(() => {})
     )
-  );
+  ).then(() => {});
+
+  if (timeoutMs <= 0) {
+    await work;
+    return;
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**

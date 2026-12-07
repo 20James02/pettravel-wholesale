@@ -299,18 +299,19 @@ export async function PATCH(
 
     invalidateCatalogCache();
     revalidatePath("/", "layout");
-    prewarmAllLocales([
+    await prewarmAllLocales([
       updated.name,
       updated.description,
       updated.dimensions,
       updated.stockNote,
+      updated.category.name,
       ...updated.variants.flatMap((v) => [
         v.color,
         v.size,
         v.packUnit,
         v.dimensions,
       ]),
-    ]).catch(() => {});
+    ]);
     return NextResponse.json({
       product: sanitizeProductForRole(updated, auth.user.role),
     });

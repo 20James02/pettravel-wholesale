@@ -23,29 +23,39 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const guide = await getPublishedGuideBySlug(slug);
+  const [guide, locale] = await Promise.all([
+    getPublishedGuideBySlug(slug),
+    getServerLocale(),
+  ]);
   if (!guide) {
     return { title: "Không tìm thấy bài viết | LyePet WholeSale" };
+  }
+  let metaTitle = guide.title;
+  let metaDesc = guide.description;
+  if (locale !== "vi") {
+    const tMap = await translateTexts([guide.title, guide.description], locale);
+    metaTitle = tMap.get(guide.title.trim()) || guide.title;
+    metaDesc = tMap.get(guide.description.trim()) || guide.description;
   }
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/kien-thuc/${guide.slug}`;
   return {
-    title: `${guide.title} | LyePet WholeSale`,
-    description: guide.description,
+    title: `${metaTitle} | LyePet WholeSale`,
+    description: metaDesc,
     alternates: { canonical },
     openGraph: {
       type: "article",
-      locale: "vi_VN",
+      locale: locale === "vi" ? "vi_VN" : locale,
       url: canonical,
       siteName: "LyePet WholeSale",
-      title: guide.title,
-      description: guide.description,
+      title: metaTitle,
+      description: metaDesc,
       images: [
         {
           url: `${siteUrl}/brand-logo.png`,
           width: 1200,
           height: 630,
-          alt: guide.title,
+          alt: metaTitle,
         },
       ],
     },

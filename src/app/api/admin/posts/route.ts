@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
-import { slugifyVietnamese } from "@/lib/blog";
+import { parseMarkdownToSections, slugifyVietnamese } from "@/lib/blog";
 import { prewarmAllLocales } from "@/lib/i18n/translator";
 
 export async function GET() {
@@ -90,7 +90,17 @@ export async function POST(req: NextRequest) {
     revalidatePath("/kien-thuc");
     revalidatePath(`/kien-thuc/${post.slug}`);
     revalidatePath("/sitemap.xml");
-    prewarmAllLocales([post.title, post.description, post.tag]).catch(() => {});
+    const postSections = parseMarkdownToSections(post.contentMarkdown);
+    await prewarmAllLocales([
+      post.title,
+      post.description,
+      post.tag,
+      ...postSections.flatMap((s) => [
+        s.heading,
+        ...s.paragraphs,
+        ...(s.bullets || []),
+      ]),
+    ]);
 
     return NextResponse.json({ post }, { status: 201 });
   } catch (err) {
@@ -205,7 +215,17 @@ export async function PATCH(req: NextRequest) {
     revalidatePath(`/kien-thuc/${existing.slug}`);
     revalidatePath(`/kien-thuc/${updated.slug}`);
     revalidatePath("/sitemap.xml");
-    prewarmAllLocales([updated.title, updated.description, updated.tag]).catch(() => {});
+    const updatedSections = parseMarkdownToSections(updated.contentMarkdown);
+    await prewarmAllLocales([
+      updated.title,
+      updated.description,
+      updated.tag,
+      ...updatedSections.flatMap((s) => [
+        s.heading,
+        ...s.paragraphs,
+        ...(s.bullets || []),
+      ]),
+    ]);
 
     return NextResponse.json({ post: updated });
   } catch (err) {

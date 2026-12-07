@@ -97,7 +97,7 @@ export async function POST(request: Request) {
 
   invalidateCatalogCache();
   revalidatePath("/", "layout");
-  prewarmAllLocales([created.name]).catch(() => {});
+  await prewarmAllLocales([created.name]);
   return NextResponse.json(
     { tag: { ...created, productCount: 0 } },
     { status: 201 }
@@ -134,7 +134,7 @@ export async function PATCH(request: Request) {
   invalidateCatalogCache();
   revalidatePath("/", "layout");
   if (parsed.data.name !== undefined) {
-    prewarmAllLocales([updated.name]).catch(() => {});
+    await prewarmAllLocales([updated.name]);
   }
   return NextResponse.json({ tag: updated });
 }
