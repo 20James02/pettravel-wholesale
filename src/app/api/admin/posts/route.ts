@@ -4,15 +4,121 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { isSafeMediaUrl } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
-import { parseMarkdownToSections, slugifyVietnamese } from "@/lib/blog";
+import {
+  parseMarkdownToSections,
+  promoteDueScheduledPosts,
+  slugifyVietnamese,
+} from "@/lib/blog";
 import { prewarmAllLocales } from "@/lib/i18n/translator";
+
+type PublishMode = "PUBLISH_NOW" | "SCHEDULE" | "DRAFT";
+
+function resolvePublishState(
+  body: Record<string, unknown>,
+  existing?: {
+    isPublished: boolean;
+    scheduledAt: Date | null;
+    publishedAt: Date | null;
+  }
+):
+  | {
+      ok: true;
+      mode: PublishMode;
+      isPublished: boolean;
+      scheduledAt: Date | null;
+      publishedAt: Date | null;
+    }
+  | { ok: false; error: string } {
+  const now = new Date();
+  const rawMode =
+    typeof body.publishMode === "string" ? body.publishMode.trim() : "";
+
+  let mode: PublishMode;
+  if (
+    rawMode === "PUBLISH_NOW" ||
+    rawMode === "SCHEDULE" ||
+    rawMode === "DRAFT"
+  ) {
+    mode = rawMode;
+  } else if (body.scheduledAt && body.isPublished !== false) {
+    mode = "SCHEDULE";
+  } else if (typeof body.isPublished === "boolean") {
+    mode = body.isPublished ? "PUBLISH_NOW" : "DRAFT";
+  } else if (existing) {
+    if (!existing.isPublished) mode = "DRAFT";
+    else if (existing.scheduledAt && existing.scheduledAt > now)
+      mode = "SCHEDULE";
+    else mode = "PUBLISH_NOW";
+  } else {
+    mode = "PUBLISH_NOW";
+  }
+
+  if (mode === "DRAFT") {
+    return {
+      ok: true,
+      mode,
+      isPublished: false,
+      scheduledAt: null,
+      publishedAt: existing?.publishedAt ?? null,
+    };
+  }
+
+  if (mode === "SCHEDULE") {
+    const rawSched =
+      body.scheduledAt !== undefined
+        ? String(body.scheduledAt || "").trim()
+        : existing?.scheduledAt?.toISOString() || "";
+    if (!rawSched) {
+      return {
+        ok: false,
+        error: "Vui lòng chọn ngày giờ hẹn đăng bài viết.",
+      };
+    }
+    const parsed = new Date(rawSched);
+    if (Number.isNaN(parsed.getTime())) {
+      return {
+        ok: false,
+        error: "Định dạng ngày giờ hẹn đăng không hợp lệ.",
+      };
+    }
+    if (parsed.getTime() <= now.getTime() + 5_000) {
+      return {
+        ok: false,
+        error: "Thời gian hẹn đăng phải lớn hơn thời điểm hiện tại.",
+      };
+    }
+    return {
+      ok: true,
+      mode,
+      isPublished: true,
+      scheduledAt: parsed,
+      publishedAt: parsed,
+    };
+  }
+
+  // PUBLISH_NOW
+  const keepExistingPub =
+    existing &&
+    existing.isPublished &&
+    (!existing.scheduledAt || existing.scheduledAt <= now) &&
+    existing.publishedAt;
+  return {
+    ok: true,
+    mode: "PUBLISH_NOW",
+    isPublished: true,
+    scheduledAt: null,
+    publishedAt: keepExistingPub ? existing.publishedAt : now,
+  };
+}
 
 export async function GET() {
   const auth = await requireAdminPermission("marketing:manage");
   if (auth.response) return auth.response;
 
+  await promoteDueScheduledPosts(new Date());
+
   const posts = await prisma.blogPost.findMany({
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }],
   });
 
   return NextResponse.json({ posts });
@@ -65,7 +171,10 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const isPublished = body.isPublished !== false;
+    const pubState = resolvePublishState(body);
+    if (!pubState.ok) {
+      return NextResponse.json({ error: pubState.error }, { status: 400 });
+    }
 
     const existing = await prisma.blogPost.findUnique({ where: { slug } });
     if (existing) {
@@ -85,15 +194,26 @@ export async function POST(req: NextRequest) {
         readMinutes,
         relatedCategorySlug,
         contentMarkdown,
-        isPublished,
+        isPublished: pubState.isPublished,
+        scheduledAt: pubState.scheduledAt,
+        publishedAt: pubState.publishedAt,
         authorName: user.shopName || "LyePet WholeSale",
       },
     });
 
     await recordAuditLog({
       actorUserId: user.id,
-      action: "ADMIN_CREATED_BLOG_POST",
-      metadata: { postId: post.id, slug: post.slug, title: post.title },
+      action:
+        pubState.mode === "SCHEDULE"
+          ? "ADMIN_SCHEDULED_BLOG_POST"
+          : "ADMIN_CREATED_BLOG_POST",
+      metadata: {
+        postId: post.id,
+        slug: post.slug,
+        title: post.title,
+        mode: pubState.mode,
+        scheduledAt: post.scheduledAt ? post.scheduledAt.toISOString() : null,
+      },
     });
 
     revalidatePath("/kien-thuc");
@@ -211,8 +331,22 @@ export async function PATCH(req: NextRequest) {
       }
       data.contentMarkdown = md;
     }
-    if (typeof body.isPublished === "boolean") {
-      data.isPublished = body.isPublished;
+    if (
+      body.publishMode !== undefined ||
+      body.scheduledAt !== undefined ||
+      typeof body.isPublished === "boolean"
+    ) {
+      const pubState = resolvePublishState(body, {
+        isPublished: existing.isPublished,
+        scheduledAt: existing.scheduledAt,
+        publishedAt: existing.publishedAt,
+      });
+      if (!pubState.ok) {
+        return NextResponse.json({ error: pubState.error }, { status: 400 });
+      }
+      data.isPublished = pubState.isPublished;
+      data.scheduledAt = pubState.scheduledAt;
+      data.publishedAt = pubState.publishedAt;
     }
 
     const updated = await prisma.blogPost.update({
@@ -222,12 +356,18 @@ export async function PATCH(req: NextRequest) {
 
     await recordAuditLog({
       actorUserId: user.id,
-      action: "ADMIN_UPDATED_BLOG_POST",
+      action:
+        updated.isPublished && updated.scheduledAt
+          ? "ADMIN_SCHEDULED_BLOG_POST"
+          : "ADMIN_UPDATED_BLOG_POST",
       metadata: {
         postId: updated.id,
         slug: updated.slug,
         title: updated.title,
         isPublished: updated.isPublished,
+        scheduledAt: updated.scheduledAt
+          ? updated.scheduledAt.toISOString()
+          : null,
       },
     });
 

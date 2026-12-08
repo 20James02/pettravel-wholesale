@@ -370,19 +370,21 @@ model UserCart {
 }
 
 model BlogPost {
-  id                  String   @id @default(cuid())
-  slug                String   @unique
+  id                  String    @id @default(cuid())
+  slug                String    @unique
   title               String
-  description         String   @default("")
-  coverImage          String   @default("")
-  tag                 String   @default("Kinh nghiệm Pet Shop")
-  readMinutes         Int      @default(4)
-  relatedCategorySlug String   @default("")
-  contentMarkdown     String   @default("")
-  isPublished         Boolean  @default(true)
-  authorName          String   @default("LyePet WholeSale")
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  description         String    @default("")
+  coverImage          String    @default("")
+  tag                 String    @default("Kinh nghiệm Pet Shop")
+  readMinutes         Int       @default(4)
+  relatedCategorySlug String    @default("")
+  contentMarkdown     String    @default("")
+  isPublished         Boolean   @default(true)
+  scheduledAt         DateTime?
+  publishedAt         DateTime?
+  authorName          String    @default("LyePet WholeSale")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
-  @@index([isPublished, createdAt])
+  @@index([isPublished, scheduledAt, createdAt])
 }

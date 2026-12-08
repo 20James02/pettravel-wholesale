@@ -1,10 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, Clock, ArrowRight, Package } from "lucide-react";
+import {
+  ChevronRight,
+  Clock,
+  ArrowRight,
+  Package,
+  CalendarClock,
+  EyeOff,
+} from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
-import { getAllPublishedGuides, getPublishedGuideBySlug } from "@/lib/blog";
+import { hasPermission } from "@/lib/rbac";
+import {
+  getAllPublishedGuides,
+  getPreviewGuideBySlug,
+  getPublishedGuideBySlug,
+} from "@/lib/blog";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { translateTexts } from "@/lib/i18n/translator";
 import { getUiStrings } from "@/lib/i18n/ui-strings";
@@ -19,14 +31,33 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ preview?: string }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
-  const [guide, locale] = await Promise.all([
-    getPublishedGuideBySlug(slug),
-    getServerLocale(),
-  ]);
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const isPreviewReq = sp?.preview === "1";
+
+  let guide = await getPublishedGuideBySlug(slug);
+  let isUnpublishedPreview = false;
+  if (!guide && isPreviewReq) {
+    const user = await getSessionUser();
+    if (
+      user &&
+      user.status === "ACTIVE" &&
+      !user.mustChangePassword &&
+      hasPermission(user.role, "marketing:manage")
+    ) {
+      const preview = await getPreviewGuideBySlug(slug);
+      if (preview) {
+        guide = preview.guide;
+        isUnpublishedPreview = preview.status !== "PUBLISHED";
+      }
+    }
+  }
+
+  const locale = await getServerLocale();
   if (!guide) {
     return { title: "Không tìm thấy bài viết | LyePet WholeSale" };
   }
@@ -48,6 +79,9 @@ export async function generateMetadata({
     title: `${metaTitle} | LyePet WholeSale`,
     description: metaDesc,
     alternates: { canonical },
+    ...(isUnpublishedPreview
+      ? { robots: { index: false, follow: false } }
+      : {}),
     openGraph: {
       type: "article",
       locale: locale === "vi" ? "vi_VN" : locale,
@@ -67,23 +101,63 @@ export async function generateMetadata({
   };
 }
 
+function formatScheduledVn(iso: string): string {
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
 export default async function GuideDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ preview?: string }>;
 }) {
-  const { slug } = await params;
-  const [rawGuide, rawAllGuides, locale] = await Promise.all([
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const isPreviewReq = sp?.preview === "1";
+
+  const [publishedGuide, rawAllGuides, locale, user] = await Promise.all([
     getPublishedGuideBySlug(slug),
     getAllPublishedGuides(),
     getServerLocale(),
+    getSessionUser(),
   ]);
+
+  let rawGuide = publishedGuide;
+  let previewMeta: {
+    status: "PUBLISHED" | "SCHEDULED" | "DRAFT";
+    scheduledAt: string | null;
+  } | null = null;
+
+  const canPreview = Boolean(
+    isPreviewReq &&
+      user &&
+      user.status === "ACTIVE" &&
+      !user.mustChangePassword &&
+      hasPermission(user.role, "marketing:manage")
+  );
+
+  if (!rawGuide && canPreview) {
+    const previewData = await getPreviewGuideBySlug(slug);
+    if (previewData) {
+      rawGuide = previewData.guide;
+      previewMeta = {
+        status: previewData.status,
+        scheduledAt: previewData.scheduledAt,
+      };
+    }
+  }
+
   if (!rawGuide) notFound();
   const ui = getUiStrings(locale);
 
-  const [user, rawRelatedProducts] = await Promise.all([
-    getSessionUser(),
-    prisma.product.findMany({
+  const rawRelatedProducts = await prisma.product.findMany({
       where: {
         isActive: true,
         ...(rawGuide.relatedCategorySlug
@@ -100,8 +174,7 @@ export default async function GuideDetailPage({
       },
       orderBy: { code: "asc" },
       take: 6,
-    }),
-  ]);
+    });
 
   let guide = rawGuide;
   let relatedProducts = rawRelatedProducts;
@@ -236,6 +309,37 @@ export default async function GuideDetailPage({
         <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
         <span className="truncate font-bold text-slate-900">{guide.tag}</span>
       </nav>
+
+      {previewMeta && previewMeta.status !== "PUBLISHED" && (
+        <div
+          className={`mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+            previewMeta.status === "SCHEDULED"
+              ? "border-indigo-200 bg-indigo-50 text-indigo-950"
+              : "border-amber-200 bg-amber-50 text-amber-950"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {previewMeta.status === "SCHEDULED" ? (
+              <CalendarClock className="h-4 w-4 shrink-0 text-indigo-700" />
+            ) : (
+              <EyeOff className="h-4 w-4 shrink-0 text-amber-700" />
+            )}
+            <span>
+              {previewMeta.status === "SCHEDULED" && previewMeta.scheduledAt
+                ? `CHẾ ĐỘ XEM TRƯỚC NỘI BỘ — Bài viết đang hẹn giờ tự động xuất bản lúc ${formatScheduledVn(
+                    previewMeta.scheduledAt
+                  )} (GMT+7). Khách ngoài chưa thể xem.`
+                : "CHẾ ĐỘ XEM TRƯỚC NỘI BỘ — Đây là bản nháp đang ẩn, chưa công khai trên /kien-thuc."}
+            </span>
+          </div>
+          <Link
+            href="/admin/posts"
+            className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 shadow-2xs hover:bg-slate-100"
+          >
+            Quản lý lịch đăng →
+          </Link>
+        </div>
+      )}
 
       <article className="mx-auto max-w-4xl space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7">
         <div className="space-y-2 border-b border-slate-100 pb-4">

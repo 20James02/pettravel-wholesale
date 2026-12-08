@@ -34,6 +34,8 @@ export type AuditAction =
   | "ADMIN_UPDATED_CUSTOMER_CRM"
   | "ADMIN_CREATED_BLOG_POST"
   | "ADMIN_UPDATED_BLOG_POST"
+  | "ADMIN_SCHEDULED_BLOG_POST"
+  | "BLOG_POST_AUTO_PUBLISHED"
   | "ADMIN_DELETED_BLOG_POST";
 
 export async function recordAuditLog(params: {
