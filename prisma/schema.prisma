@@ -374,6 +374,7 @@ model BlogPost {
   slug                String   @unique
   title               String
   description         String   @default("")
+  coverImage          String   @default("")
   tag                 String   @default("Kinh nghiệm Pet Shop")
   readMinutes         Int      @default(4)
   relatedCategorySlug String   @default("")

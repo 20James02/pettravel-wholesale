@@ -1,7 +1,13 @@
+export interface GuideIllustration {
+  url: string;
+  caption: string;
+}
+
 export interface PetShopGuide {
   slug: string;
   title: string;
   description: string;
+  coverImage?: string;
   tag: string;
   readMinutes: number;
   publishedAt: string;
@@ -10,6 +16,7 @@ export interface PetShopGuide {
     heading: string;
     paragraphs: string[];
     bullets?: string[];
+    images?: GuideIllustration[];
   }>;
   faqs: Array<{ q: string; a: string }>;
 }
@@ -20,6 +27,8 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
     title: "Bảng Size Quần Áo Chó Mèo Chuẩn XS–2XL & Cách Lên Dây Size Không Tồn Kho",
     description:
       "Hướng dẫn đo vòng ngực, dài lưng chuẩn cho Poodle, Phốc Sóc, Corgi, Mèo Anh lông ngắn và tỷ lệ nhập dây size quần áo thú cưng giúp Pet Shop quay vòng vốn nhanh.",
+    coverImage:
+      "https://pub-cf3b2c48595b49209c4a6d7b66af0d79.r2.dev/blog/1796710060739-cd449721.webp",
     tag: "Kinh nghiệm nhập sỉ Áo",
     readMinutes: 5,
     publishedAt: "2026-12-06",
@@ -45,6 +54,13 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
           "Sai lầm phổ biến nhất của shop mới nhập sỉ là chia đều số lượng từ XS đến 2XL (mỗi size lấy 2 cái), dẫn đến tồn đọng XS và 2XL trong khi S–M–L hết hàng ngay tuần đầu tiên.",
           "Tại các Pet Shop khu vực đô thị, tỷ lệ bán thực tế thường tập trung 70% ở nhóm S – M – L. Nếu nhập 10 áo cho một mã mẫu mới, tỷ lệ tối ưu là: 1 XS – 2 S – 3 M – 2 L – 1 XL – 1 2XL (hoặc bỏ XS nếu tệp khách của shop chủ yếu nuôi mèo ALN & Corgi).",
         ],
+        images: [
+          {
+            url: "https://pub-cf3b2c48595b49209c4a6d7b66af0d79.r2.dev/blog/1796710179364-11ee080e.webp",
+            caption:
+              "Sơ đồ đo chuẩn 2 thông số (dài lưng - vòng ngực) và tỷ lệ lên dây size vàng 1 : 2 : 3 : 2 : 1 : 1 cho Pet Shop",
+          },
+        ],
       },
       {
         heading: "3. Lợi thế nhập trộn màu trộn size tại LyePet WholeSale",
@@ -69,6 +85,8 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
     title: "Kinh Nghiệm Chọn Nguồn Sỉ Balo & Túi Vận Chuyển Thú Cưng Biên Lợi Nhuận Cao",
     description:
       "Phân biệt các dòng balo phi hành gia, balo lưới 5 mặt, túi đeo chéo dễ bán nhất tại Pet Shop và lưu ý kiểm tra form, khóa kéo, đóng kiện gửi chành xe.",
+    coverImage:
+      "https://pub-cf3b2c48595b49209c4a6d7b66af0d79.r2.dev/blog/1796710180103-b49f650c.webp",
     tag: "Nguồn sỉ Balo & Túi",
     readMinutes: 4,
     publishedAt: "2026-12-06",
@@ -83,6 +101,18 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
           "Balo lưới thoáng khí 5 mặt / vải rèm che: Dễ bán nhất cho chủ mèo nhát (có rèm che giảm stress), nhẹ, gấp gọn được khi không dùng.",
           "Balo phi hành gia / mặt trong suốt: Bắt mắt khi trưng bày trên kệ, cực thu hút khách trẻ nuôi mèo con hoặc chó nhỏ dưới 6kg.",
           "Túi xách tay / túi đeo chéo gấp gọn: Giá dễ tiếp cận, thích hợp làm sản phẩm bán kèm khi khách mua thức ăn hoặc cát vệ sinh.",
+        ],
+        images: [
+          {
+            url: "/catalog-images/s01-1.webp",
+            caption:
+              "Balo vận chuyển Moorpet tai mèo (Mã S01) mặt lưới thoáng khí dễ bán tại Pet Shop",
+          },
+          {
+            url: "/catalog-images/s02-1.webp",
+            caption:
+              "Balo vận chuyển cao cấp (Mã S02) khoang đứng rộng rãi, xếp phẳng tiện gửi chành xe",
+          },
         ],
       },
       {
@@ -104,6 +134,8 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
     title: "Mở Pet Shop Cần Nhập Những Nhóm Phụ Kiện Nào Để Quay Vòng Vốn Nhanh?",
     description:
       "Cơ cấu nhập hàng 60–30–10 thực chiến cho người mới mở Pet Shop hoặc Spa Grooming: tối ưu ngân sách phụ kiện, tránh tồn kho chết và tăng giá trị hóa đơn.",
+    coverImage:
+      "https://pub-cf3b2c48595b49209c4a6d7b66af0d79.r2.dev/blog/1796710061829-d9c13581.webp",
     tag: "Mở Pet Shop",
     readMinutes: 5,
     publishedAt: "2026-12-06",
@@ -117,6 +149,13 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
           "60% Hàng thiết yếu quay vòng nhanh: Dây dắt kèm yếm chống tuột, vòng cổ, bát ăn, lược chải lông, bình nước di động — nhu cầu mua quanh năm.",
           "30% Hàng biên lợi nhuận cao (Upsell): Quần áo thú cưng theo mùa (tập trung size S–M–L), balo/túi vận chuyển — bán cực mạnh ngay sau khi khách làm dịch vụ tắm cắt tỉa tại Spa.",
           "10% Hàng điểm nhấn hút mắt (Hero items): Một vài mẫu balo trong suốt, áo thiết kế nổi bật trưng bày ở tủ kính mặt tiền để kéo khách vãng lai bước vào shop.",
+        ],
+        images: [
+          {
+            url: "https://pub-cf3b2c48595b49209c4a6d7b66af0d79.r2.dev/blog/1796710179894-2cd62a0f.webp",
+            caption:
+              "Công thức phân bổ ngân sách 60% Thiết yếu - 30% Upsell lãi cao - 10% Hero trưng bày mặt tiền",
+          },
         ],
       },
       {
@@ -138,6 +177,8 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
     title: "Cách Định Giá Bán Lẻ & Quản Lý Tồn Kho Phụ Kiện Thú Cưng Cho Chủ Pet Shop",
     description:
       "Khung biên lợi nhuận thực tế cho từng nhóm phụ kiện thú cưng (áo, balo, dây dắt) và cách kết hợp combo tại quầy thu ngân giúp tăng 30% doanh thu.",
+    coverImage:
+      "https://pub-cf3b2c48595b49209c4a6d7b66af0d79.r2.dev/blog/1796710180276-8aee9c9a.webp",
     tag: "Vận hành Pet Shop",
     readMinutes: 4,
     publishedAt: "2026-12-06",
@@ -151,6 +192,18 @@ export const PETSHOP_GUIDES: PetShopGuide[] = [
           "Quần áo thú cưng: Biên lãi bán lẻ phổ biến 45%–70% (dễ bán combo 'Mua 2 áo tặng vòng cổ' hoặc giảm 10% khi làm combo tắm Spa).",
           "Balo & Túi vận chuyển: Biên lãi 35%–55%, giá trị đơn cao nên chỉ cần bán 1–2 chiếc/ngày đã gánh tốt chi phí mặt bằng.",
           "Dây dắt, vòng cổ, phụ kiện nhỏ: Biên lãi 50%–80%, đặt ngay kệ gần quầy thanh toán để khách tiện tay lấy thêm.",
+        ],
+        images: [
+          {
+            url: "/catalog-images/a03-2.webp",
+            caption:
+              "Dây dắt kèm yếm bông hoa chống tuột (Mã A03) nhỏ gọn, biên lãi cao khi đặt kệ cạnh quầy thu ngân",
+          },
+          {
+            url: "/catalog-images/h20-1.webp",
+            caption:
+              "Lược chải lông nút bấm có hộp (Mã H20) dễ kết hợp bán combo sau dịch vụ tắm cắt tỉa Spa",
+          },
         ],
       },
       {

@@ -39,6 +39,11 @@ export async function generateMetadata({
   }
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/kien-thuc/${guide.slug}`;
+  const ogImage = guide.coverImage
+    ? guide.coverImage.startsWith("https://")
+      ? guide.coverImage
+      : `${siteUrl}${guide.coverImage}`
+    : `${siteUrl}/brand-logo.png`;
   return {
     title: `${metaTitle} | LyePet WholeSale`,
     description: metaDesc,
@@ -52,9 +57,9 @@ export async function generateMetadata({
       description: metaDesc,
       images: [
         {
-          url: `${siteUrl}/brand-logo.png`,
+          url: ogImage,
           width: 1200,
-          height: 630,
+          height: 675,
           alt: metaTitle,
         },
       ],
@@ -107,7 +112,12 @@ export default async function GuideDetailPage({
   if (locale !== "vi") {
     const texts: string[] = [rawGuide.title, rawGuide.description, rawGuide.tag];
     for (const s of rawGuide.sections) {
-      texts.push(s.heading, ...s.paragraphs, ...(s.bullets || []));
+      texts.push(
+        s.heading,
+        ...s.paragraphs,
+        ...(s.bullets || []),
+        ...(s.images || []).map((img) => img.caption)
+      );
     }
     for (const f of rawGuide.faqs) {
       texts.push(f.q, f.a);
@@ -127,6 +137,14 @@ export default async function GuideDetailPage({
         heading: tr(s.heading),
         paragraphs: s.paragraphs.map(tr),
         ...(s.bullets ? { bullets: s.bullets.map(tr) } : {}),
+        ...(s.images
+          ? {
+              images: s.images.map((img) => ({
+                ...img,
+                caption: tr(img.caption),
+              })),
+            }
+          : {}),
       })),
       faqs: rawGuide.faqs.map((f) => ({ q: tr(f.q), a: tr(f.a) })),
     };
@@ -150,11 +168,18 @@ export default async function GuideDetailPage({
     { name: guide.title, path: `/kien-thuc/${guide.slug}` },
   ]);
 
+  const articleImage = guide.coverImage
+    ? guide.coverImage.startsWith("https://")
+      ? guide.coverImage
+      : `${siteUrl}${guide.coverImage}`
+    : `${siteUrl}/brand-logo.png`;
+
   const articleLd = {
     "@context": "https://schema.org",
     "@type": "Article",
     headline: guide.title,
     description: guide.description,
+    image: [articleImage],
     datePublished: guide.publishedAt,
     author: {
       "@type": "Organization",
@@ -230,9 +255,21 @@ export default async function GuideDetailPage({
           </p>
         </div>
 
-        <div className="space-y-5 text-xs leading-relaxed text-slate-700 sm:text-sm">
+        {guide.coverImage && (
+          <figure className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100">
+            <div className="aspect-[16/9] w-full overflow-hidden">
+              <img
+                src={guide.coverImage}
+                alt={guide.title}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </figure>
+        )}
+
+        <div className="space-y-6 text-xs leading-relaxed text-slate-700 sm:text-sm">
           {guide.sections.map((sec, idx) => (
-            <section key={idx} className="space-y-2.5">
+            <section key={idx} className="space-y-3">
               <h2 className="text-base font-bold text-slate-900">
                 {sec.heading}
               </h2>
@@ -248,6 +285,50 @@ export default async function GuideDetailPage({
                     </li>
                   ))}
                 </ul>
+              )}
+              {sec.images && sec.images.length > 0 && (
+                <div
+                  className={
+                    sec.images.length >= 2
+                      ? "grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2"
+                      : "pt-1"
+                  }
+                >
+                  {sec.images.map((img, iIdx) => {
+                    const isCatalogProduct =
+                      img.url.startsWith("/catalog-images/");
+                    return (
+                      <figure
+                        key={iIdx}
+                        className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs"
+                      >
+                        <div
+                          className={
+                            isCatalogProduct
+                              ? "aspect-[4/3] w-full overflow-hidden bg-slate-50/70 p-2"
+                              : "aspect-[16/9] w-full overflow-hidden bg-slate-100"
+                          }
+                        >
+                          <img
+                            src={img.url}
+                            alt={img.caption || sec.heading}
+                            loading="lazy"
+                            className={
+                              isCatalogProduct
+                                ? "h-full w-full object-contain"
+                                : "h-full w-full object-cover"
+                            }
+                          />
+                        </div>
+                        {img.caption && (
+                          <figcaption className="border-t border-slate-100 bg-slate-50/70 px-3 py-2 text-center text-[11px] leading-snug text-slate-600 italic">
+                            {img.caption}
+                          </figcaption>
+                        )}
+                      </figure>
+                    );
+                  })}
+                </div>
               )}
             </section>
           ))}
@@ -347,16 +428,28 @@ export default async function GuideDetailPage({
       {/* Other Guides */}
       <section className="mx-auto max-w-4xl space-y-2.5">
         <h2 className="text-sm font-bold text-slate-900">{ui.otherGuides}</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {otherGuides.map((og) => (
             <Link
               key={og.slug}
               href={`/kien-thuc/${og.slug}`}
-              className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs transition-colors hover:border-teal-500"
+              className="group overflow-hidden rounded-xl border border-slate-200 bg-white text-xs transition-all hover:border-teal-500 hover:shadow-xs"
             >
-              <div className="text-[10px] font-bold text-teal-700">{og.tag}</div>
-              <div className="mt-1 line-clamp-2 font-bold text-slate-900">
-                {og.title}
+              {og.coverImage && (
+                <div className="aspect-[16/9] w-full overflow-hidden border-b border-slate-100 bg-slate-100">
+                  <img
+                    src={og.coverImage}
+                    alt={og.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                </div>
+              )}
+              <div className="p-3">
+                <div className="text-[10px] font-bold text-teal-700">{og.tag}</div>
+                <div className="mt-1 line-clamp-2 font-bold text-slate-900 group-hover:text-teal-700">
+                  {og.title}
+                </div>
               </div>
             </Link>
           ))}

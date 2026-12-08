@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { isSafeMediaUrl } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 import { parseMarkdownToSections, slugifyVietnamese } from "@/lib/blog";
 import { prewarmAllLocales } from "@/lib/i18n/translator";
@@ -42,6 +43,13 @@ export async function POST(req: NextRequest) {
     }
 
     const description = String(body.description || "").trim().slice(0, 400);
+    const coverImage = String(body.coverImage || "").trim().slice(0, 500);
+    if (coverImage && !isSafeMediaUrl(coverImage)) {
+      return NextResponse.json(
+        { error: "Đường dẫn ảnh bìa không hợp lệ." },
+        { status: 400 }
+      );
+    }
     const tag = String(body.tag || "Kinh nghiệm Pet Shop").trim().slice(0, 60);
     const readMinutes = Math.min(
       60,
@@ -72,6 +80,7 @@ export async function POST(req: NextRequest) {
         slug,
         title,
         description,
+        coverImage,
         tag,
         readMinutes,
         relatedCategorySlug,
@@ -99,6 +108,7 @@ export async function POST(req: NextRequest) {
         s.heading,
         ...s.paragraphs,
         ...(s.bullets || []),
+        ...(s.images || []).map((img) => img.caption),
       ]),
     ]);
 
@@ -169,6 +179,16 @@ export async function PATCH(req: NextRequest) {
     if (typeof body.description === "string") {
       data.description = body.description.trim().slice(0, 400);
     }
+    if (typeof body.coverImage === "string") {
+      const nextCover = body.coverImage.trim().slice(0, 500);
+      if (nextCover && !isSafeMediaUrl(nextCover)) {
+        return NextResponse.json(
+          { error: "Đường dẫn ảnh bìa không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      data.coverImage = nextCover;
+    }
     if (typeof body.tag === "string") {
       data.tag = body.tag.trim().slice(0, 60) || "Kinh nghiệm Pet Shop";
     }
@@ -224,6 +244,7 @@ export async function PATCH(req: NextRequest) {
         s.heading,
         ...s.paragraphs,
         ...(s.bullets || []),
+        ...(s.images || []).map((img) => img.caption),
       ]),
     ]);
 

@@ -18,7 +18,8 @@ export async function POST(request: Request) {
       user.status !== "ACTIVE" ||
       user.mustChangePassword ||
       (!hasPermission(user.role, "products:manage") &&
-        !hasPermission(user.role, "settings:manage"))
+        !hasPermission(user.role, "settings:manage") &&
+        !hasPermission(user.role, "marketing:manage"))
     ) {
       return NextResponse.json(
         { error: "Bạn không có quyền tải ảnh lên" },
@@ -37,7 +38,12 @@ export async function POST(request: Request) {
     const formData = await request.formData();
     const file = formData.get("file");
     const rawFolder = String(formData.get("folder") || "products").trim();
-    const folder = rawFolder === "branding" ? "branding" : "products";
+    const folder: "products" | "branding" | "blog" =
+      rawFolder === "branding"
+        ? "branding"
+        : rawFolder === "blog"
+          ? "blog"
+          : "products";
     if (!file || !(file instanceof File)) {
       return NextResponse.json(
         { error: "Vui lòng chọn tệp hình ảnh" },

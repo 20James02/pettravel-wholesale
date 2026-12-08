@@ -502,24 +502,18 @@ export async function translateTexts(
     }
   }
 
-  // Persist new translations into SQLite/Postgres cache
+  // Persist new translations in a single bulk SQL query (safe under serverless connection_limit=1)
   if (toPersist.length > 0) {
-    await Promise.all(
-      toPersist.map((row) =>
-        prisma.translationCache
-          .upsert({
-            where: {
-              sourceHash_targetLang: {
-                sourceHash: row.sourceHash,
-                targetLang: row.targetLang,
-              },
-            },
-            update: { translatedText: row.translatedText },
-            create: row,
-          })
-          .catch(() => {})
-      )
-    );
+    const dedupMap = new Map<string, (typeof toPersist)[number]>();
+    for (const row of toPersist) {
+      dedupMap.set(`${row.targetLang}:${row.sourceHash}`, row);
+    }
+    await prisma.translationCache
+      .createMany({
+        data: Array.from(dedupMap.values()),
+        skipDuplicates: true,
+      })
+      .catch(() => {});
   }
 
   return result;

@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
+import { isSafeMediaUrl } from "@/lib/security";
 import {
   getGuideBySlug as getStaticGuideBySlug,
   PETSHOP_GUIDES,
+  type GuideIllustration,
   type PetShopGuide,
 } from "@/lib/petshop-guides";
 
@@ -18,7 +20,7 @@ export function slugifyVietnamese(input: string): string {
 }
 
 /**
- * Safely parses simple Markdown (`## Heading`, `- bullet`, paragraphs)
+ * Safely parses simple Markdown (`## Heading`, `- bullet`, `![caption](url)`, paragraphs)
  * into structured React-safe sections (never renders raw HTML).
  */
 export function parseMarkdownToSections(
@@ -30,6 +32,7 @@ export function parseMarkdownToSections(
   let currentHeading = "Nội dung chi tiết";
   let currentParagraphs: string[] = [];
   let currentBullets: string[] = [];
+  let currentImages: GuideIllustration[] = [];
   let paragraphBuf: string[] = [];
 
   const flushParagraph = () => {
@@ -41,15 +44,21 @@ export function parseMarkdownToSections(
 
   const flushSection = () => {
     flushParagraph();
-    if (currentParagraphs.length > 0 || currentBullets.length > 0) {
+    if (
+      currentParagraphs.length > 0 ||
+      currentBullets.length > 0 ||
+      currentImages.length > 0
+    ) {
       sections.push({
         heading: currentHeading,
         paragraphs: currentParagraphs,
         ...(currentBullets.length > 0 ? { bullets: currentBullets } : {}),
+        ...(currentImages.length > 0 ? { images: currentImages } : {}),
       });
     }
     currentParagraphs = [];
     currentBullets = [];
+    currentImages = [];
   };
 
   for (const rawLine of lines) {
@@ -63,6 +72,20 @@ export function parseMarkdownToSections(
     if (headingMatch) {
       flushSection();
       currentHeading = headingMatch[1].trim();
+      continue;
+    }
+
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (imgMatch) {
+      const caption = imgMatch[1].trim();
+      const url = imgMatch[2].trim();
+      if (url && isSafeMediaUrl(url)) {
+        flushParagraph();
+        currentImages.push({
+          url,
+          caption: caption || currentHeading,
+        });
+      }
       continue;
     }
 
@@ -92,6 +115,7 @@ function mapDbPostToGuide(post: {
   slug: string;
   title: string;
   description: string;
+  coverImage?: string;
   tag: string;
   readMinutes: number;
   relatedCategorySlug: string;
@@ -99,15 +123,25 @@ function mapDbPostToGuide(post: {
   createdAt: Date;
   updatedAt: Date;
 }): PetShopGuide {
+  const sections = parseMarkdownToSections(post.contentMarkdown);
+  const cleanCover =
+    post.coverImage && isSafeMediaUrl(post.coverImage)
+      ? post.coverImage.trim()
+      : "";
+  const fallbackInlineImg =
+    sections.find((s) => s.images && s.images.length > 0)?.images?.[0]?.url ||
+    undefined;
+
   return {
     slug: post.slug,
     title: post.title,
     description: post.description || post.title,
+    coverImage: cleanCover || fallbackInlineImg,
     tag: post.tag || "Kinh nghiệm Pet Shop",
     readMinutes: Math.max(1, post.readMinutes || 4),
     publishedAt: post.createdAt.toISOString().slice(0, 10),
     relatedCategorySlug: post.relatedCategorySlug || undefined,
-    sections: parseMarkdownToSections(post.contentMarkdown),
+    sections,
     faqs: [],
   };
 }

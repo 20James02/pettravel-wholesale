@@ -11,12 +11,15 @@ export const dynamic = "force-dynamic";
 
 const SITE_URL = getSiteUrl();
 
-export const metadata: Metadata = {
-  title: "Cẩm Nang Mở Pet Shop & Nhập Sỉ Phụ Kiện Thú Cưng | LyePet WholeSale",
-  description:
-    "Tổng hợp kinh nghiệm thực chiến cho chủ Pet Shop & Spa Grooming: bảng size quần áo chó mèo XS–2XL, cơ cấu nhập hàng quay vòng nhanh, chọn nguồn sỉ balo & phụ kiện tận kho.",
-  alternates: { canonical: `${SITE_URL}/kien-thuc` },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getServerLocale();
+  const ui = getUiStrings(locale);
+  return {
+    title: `${ui.hubTitle} | LyePet WholeSale`,
+    description: ui.hubSubtitle,
+    alternates: { canonical: `${SITE_URL}/kien-thuc` },
+  };
+}
 
 export default async function KnowledgeHubPage() {
   const [rawGuides, locale] = await Promise.all([
@@ -79,31 +82,46 @@ export default async function KnowledgeHubPage() {
         </p>
       </section>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {guides.map((g) => (
           <Link
             key={g.slug}
             href={`/kien-thuc/${g.slug}`}
-            className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition-all hover:border-teal-500 hover:shadow-md"
+            className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-all hover:border-teal-500 hover:shadow-md"
           >
             <div>
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 font-bold text-teal-800">
-                  {g.tag}
-                </span>
-                <span className="inline-flex items-center gap-1 text-slate-400">
-                  <Clock className="h-3 w-3" /> {g.readMinutes} {ui.minRead}
-                </span>
+              {g.coverImage && (
+                <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-slate-100 bg-slate-100">
+                  <img
+                    src={g.coverImage}
+                    alt={g.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                </div>
+              )}
+              <div className="p-5 pb-0">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="rounded-full bg-teal-50 px-2.5 py-0.5 font-bold text-teal-800">
+                    {g.tag}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-400">
+                    <Clock className="h-3 w-3" /> {g.readMinutes} {ui.minRead}
+                  </span>
+                </div>
+                <h2 className="mt-3 text-base font-bold leading-snug text-slate-900 group-hover:text-teal-700">
+                  {g.title}
+                </h2>
+                <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-600">
+                  {g.description}
+                </p>
               </div>
-              <h2 className="mt-3 text-base font-bold leading-snug text-slate-900 group-hover:text-teal-700">
-                {g.title}
-              </h2>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                {g.description}
-              </p>
             </div>
-            <div className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-teal-700">
-              {ui.readDetail} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            <div className="p-5 pt-4">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-teal-700">
+                {ui.readDetail}{" "}
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
             </div>
           </Link>
         ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatDateVN } from "@/lib/text";
 import {
@@ -17,6 +17,8 @@ import {
   AlertCircle,
   Loader2,
   FileText,
+  ImagePlus,
+  UploadCloud,
 } from "lucide-react";
 
 export interface AdminBlogPostDTO {
@@ -24,6 +26,7 @@ export interface AdminBlogPostDTO {
   slug: string;
   title: string;
   description: string;
+  coverImage?: string;
   tag: string;
   readMinutes: number;
   relatedCategorySlug: string;
@@ -56,6 +59,7 @@ const EMPTY_FORM = {
   id: "",
   title: "",
   slug: "",
+  coverImage: "",
   tag: "Kinh nghiệm Pet Shop",
   readMinutes: 4,
   relatedCategorySlug: "",
@@ -63,6 +67,37 @@ const EMPTY_FORM = {
   contentMarkdown: `## 1. Vì sao chủ Pet Shop cần chú ý điểm này?\nViết đoạn mở đầu ngắn gọn, đi thẳng vào vấn đề vận hành hoặc nhập hàng của Pet Shop.\n\n## 2. Gợi ý cơ cấu nhập sỉ thực chiến\n- Ưu tiên các mã quay vòng nhanh (size S–M–L hoặc phụ kiện thiết yếu).\n- Giữ tồn kho hợp lý, chia ngân sách theo từng nhóm sản phẩm.\n- Kiểm tra tồn kho live trước khi chốt đơn trên hệ thống sỉ.`,
   isPublished: true,
 };
+
+function parsePreviewMarkdown(md: string) {
+  const lines = (md || "").replace(/\r\n/g, "\n").split("\n");
+  const blocks: Array<
+    | { type: "h2"; text: string }
+    | { type: "p"; text: string }
+    | { type: "li"; text: string }
+    | { type: "img"; url: string; caption: string }
+  > = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const h = line.match(/^#{1,3}\s+(.+)$/);
+    if (h) {
+      blocks.push({ type: "h2", text: h[1].trim() });
+      continue;
+    }
+    const im = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (im) {
+      blocks.push({ type: "img", caption: im[1].trim(), url: im[2].trim() });
+      continue;
+    }
+    const b = line.match(/^[-*•]\s+(.+)$/);
+    if (b) {
+      blocks.push({ type: "li", text: b[1].trim() });
+      continue;
+    }
+    blocks.push({ type: "p", text: line });
+  }
+  return blocks;
+}
 
 export function AdminPostsClient({
   initialPosts,
@@ -75,6 +110,12 @@ export function AdminPostsClient({
   const [form, setForm] = useState(EMPTY_FORM);
   const [slugTouched, setSlugTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingInline, setUploadingInline] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+  const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const coverFileRef = useRef<HTMLInputElement | null>(null);
+  const inlineFileRef = useRef<HTMLInputElement | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{
@@ -99,6 +140,7 @@ export function AdminPostsClient({
   const openCreateModal = () => {
     setForm(EMPTY_FORM);
     setSlugTouched(false);
+    setPreviewMode(false);
     setBanner(null);
     setModalOpen(true);
   };
@@ -108,6 +150,7 @@ export function AdminPostsClient({
       id: post.id,
       title: post.title,
       slug: post.slug,
+      coverImage: post.coverImage || "",
       tag: post.tag,
       readMinutes: post.readMinutes,
       relatedCategorySlug: post.relatedCategorySlug || "",
@@ -116,8 +159,81 @@ export function AdminPostsClient({
       isPublished: post.isPublished,
     });
     setSlugTouched(true);
+    setPreviewMode(false);
     setBanner(null);
     setModalOpen(true);
+  };
+
+  const uploadBlogImage = async (file: File): Promise<string | null> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("folder", "blog");
+    const res = await fetch("/api/admin/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok || !data.url) {
+      setBanner({
+        type: "error",
+        text: data.error || "Không thể tải ảnh lên Cloudflare R2.",
+      });
+      return null;
+    }
+    return String(data.url);
+  };
+
+  const handleCoverFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingCover(true);
+    try {
+      const url = await uploadBlogImage(file);
+      if (url) {
+        setForm((prev) => ({ ...prev, coverImage: url }));
+      }
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const handleInlineFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingInline(true);
+    try {
+      const url = await uploadBlogImage(file);
+      if (!url) return;
+      const caption =
+        window.prompt(
+          "Nhập chú thích minh họa cho ảnh (sẽ tự dịch sang 7 ngôn ngữ ASEAN):",
+          form.title || "Ảnh minh họa thực tế tại kho sỉ LyePet WholeSale"
+        ) || "Ảnh minh họa thực tế tại kho sỉ LyePet WholeSale";
+      const snippet = `\n![${caption.trim()}](${url})\n`;
+      const el = contentTextareaRef.current;
+      if (el) {
+        const start = el.selectionStart ?? form.contentMarkdown.length;
+        const end = el.selectionEnd ?? form.contentMarkdown.length;
+        const nextMd =
+          form.contentMarkdown.slice(0, start) +
+          snippet +
+          form.contentMarkdown.slice(end);
+        setForm((prev) => ({ ...prev, contentMarkdown: nextMd }));
+      } else {
+        setForm((prev) => ({
+          ...prev,
+          contentMarkdown: `${prev.contentMarkdown}\n${snippet}`,
+        }));
+      }
+    } finally {
+      setUploadingInline(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -133,6 +249,7 @@ export function AdminPostsClient({
           ...(isEdit ? { id: form.id } : {}),
           title: form.title,
           slug: form.slug || toSlugPreview(form.title),
+          coverImage: form.coverImage.trim(),
           tag: form.tag,
           readMinutes: Number(form.readMinutes) || 4,
           relatedCategorySlug: form.relatedCategorySlug,
@@ -374,11 +491,26 @@ export function AdminPostsClient({
                 {filteredPosts.map((post) => (
                   <tr key={post.id} className="hover:bg-slate-50/70">
                     <td className="px-3 py-3">
-                      <div className="font-bold text-slate-900">
-                        {post.title}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-slate-500">
-                        /kien-thuc/{post.slug}
+                      <div className="flex items-center gap-3">
+                        {post.coverImage ? (
+                          <img
+                            src={post.coverImage}
+                            alt={post.title}
+                            className="h-9 w-16 shrink-0 rounded-lg border border-slate-200 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-9 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-[10px] text-slate-400">
+                            16:9
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-slate-900">
+                            {post.title}
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
+                            /kien-thuc/{post.slug}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="px-3 py-3">
@@ -574,6 +706,65 @@ export function AdminPostsClient({
               </div>
 
               <div>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label className="block font-bold text-slate-700">
+                    Ảnh bìa bài viết (Tỉ lệ 16:9 — Hiển thị trên danh sách &amp; OpenGraph SEO)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={coverFileRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleCoverFileChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => coverFileRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+                    >
+                      {uploadingCover ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <UploadCloud className="h-3.5 w-3.5" />
+                      )}
+                      Tải ảnh bìa lên R2
+                    </button>
+                    {form.coverImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({ ...prev, coverImage: "" }))
+                        }
+                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                      >
+                        Xóa ảnh
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={form.coverImage}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, coverImage: e.target.value }))
+                  }
+                  placeholder="https://... hoặc bấm nút Tải ảnh bìa lên R2"
+                  className="h-10 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                />
+                {form.coverImage && (
+                  <div className="mt-2 aspect-[16/9] max-h-44 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                    <img
+                      src={form.coverImage}
+                      alt="Xem trước ảnh bìa"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
                 <label className="mb-1 block font-bold text-slate-700">
                   Mô tả ngắn SEO (Meta Description — tối đa 160–300 ký tự)
                 </label>
@@ -589,21 +780,113 @@ export function AdminPostsClient({
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-slate-700">
-                  Nội dung bài viết (Hỗ trợ tiêu đề <code>## Mục</code> và gạch đầu dòng <code>- Ý chính</code>) *
-                </label>
-                <textarea
-                  rows={10}
-                  required
-                  value={form.contentMarkdown}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      contentMarkdown: e.target.value,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs leading-relaxed text-slate-900 focus:border-teal-600 focus:outline-none"
-                />
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <label className="block font-bold text-slate-700">
+                    Nội dung bài viết (<code>## Mục</code>, <code>- Ý chính</code>, <code>![Chú thích](url)</code>) *
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={inlineFileRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleInlineFileChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingInline}
+                      onClick={() => inlineFileRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+                    >
+                      {uploadingInline ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" />
+                      )}
+                      Chèn ảnh minh họa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode((v) => !v)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                        previewMode
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {previewMode ? "Quay lại soạn thảo" : "Xem trước bài viết"}
+                    </button>
+                  </div>
+                </div>
+
+                {previewMode ? (
+                  <div className="max-h-96 space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                    {parsePreviewMarkdown(form.contentMarkdown).map((b, idx) => {
+                      if (b.type === "h2") {
+                        return (
+                          <h3
+                            key={idx}
+                            className="pt-1 text-sm font-bold text-slate-900"
+                          >
+                            {b.text}
+                          </h3>
+                        );
+                      }
+                      if (b.type === "li") {
+                        return (
+                          <div
+                            key={idx}
+                            className="flex items-start gap-2 pl-1 text-xs text-slate-700"
+                          >
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-600" />
+                            <span>{b.text}</span>
+                          </div>
+                        );
+                      }
+                      if (b.type === "img") {
+                        return (
+                          <figure
+                            key={idx}
+                            className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                          >
+                            <img
+                              src={b.url}
+                              alt={b.caption}
+                              className="max-h-56 w-full object-contain bg-slate-50"
+                            />
+                            {b.caption && (
+                              <figcaption className="border-t border-slate-100 px-3 py-1.5 text-center text-[11px] italic text-slate-500">
+                                {b.caption}
+                              </figcaption>
+                            )}
+                          </figure>
+                        );
+                      }
+                      return (
+                        <p
+                          key={idx}
+                          className="text-xs leading-relaxed text-slate-700"
+                        >
+                          {b.text}
+                        </p>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <textarea
+                    ref={contentTextareaRef}
+                    rows={10}
+                    required
+                    value={form.contentMarkdown}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        contentMarkdown: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs leading-relaxed text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                )}
               </div>
 
               <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-semibold text-slate-800">
