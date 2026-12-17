@@ -8,7 +8,11 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // 1. Strict CSRF check on mutating API calls (Origin -> Referer fallback + Sec-Fetch-Site)
-  if (pathname.startsWith("/api/") && MUTATING_METHODS.has(request.method)) {
+  // Allow Bearer-authenticated server-to-server cron calls to /api/cron/* (verified with CRON_SECRET inside route)
+  const isBearerCron =
+    pathname.startsWith("/api/cron/") &&
+    (request.headers.get("authorization") || "").startsWith("Bearer ");
+  if (pathname.startsWith("/api/") && MUTATING_METHODS.has(request.method) && !isBearerCron) {
     const secFetchSite = request.headers.get("sec-fetch-site");
     if (secFetchSite === "cross-site") {
       return NextResponse.json(

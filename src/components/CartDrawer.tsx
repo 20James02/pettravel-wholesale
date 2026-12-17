@@ -32,8 +32,16 @@ export function CartDrawer({
   const { dict, ui, locale, formatPrice, formatUsd } = useI18n();
   const settings = useSettings();
   const contact = useContactChannel();
-  const { items, isOpen, closeCart, updateQuantity, removeItem, clearCart } =
-    useCartStore();
+  const {
+    items,
+    isOpen,
+    mergeTarget,
+    clearMergeTarget,
+    closeCart,
+    updateQuantity,
+    removeItem,
+    clearCart,
+  } = useCartStore();
   const [copiedQuote, setCopiedQuote] = useState(false);
 
   // Sync live stock whenever CartDrawer opens or Admin updates inventory
@@ -64,6 +72,7 @@ export function CartDrawer({
   const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
   const isBelowMinOrder =
     isAuthenticated &&
+    !mergeTarget &&
     !allowBelowMinOrder &&
     minOrderAmount > 0 &&
     baseSummary.subtotal < minOrderAmount;
@@ -420,6 +429,24 @@ export function CartDrawer({
               </div>
             )}
 
+            {mergeTarget && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-900">
+                <span>
+                  {locale === "vi"
+                    ? `Đang gộp thêm vào đơn `
+                    : `Merging into order `}
+                  <strong className="font-mono">{mergeTarget.orderCode}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={clearMergeTarget}
+                  className="text-[11px] font-semibold text-teal-700 underline hover:text-rose-600"
+                >
+                  {locale === "vi" ? "Hủy gộp" : "Cancel"}
+                </button>
+              </div>
+            )}
+
             {isBelowMinOrder && (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 <div className="flex items-center justify-between font-bold">
@@ -457,7 +484,11 @@ export function CartDrawer({
                     onClick={closeCart}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
                   >
-                    {dict.cart.checkoutCta}
+                    {mergeTarget
+                      ? locale === "vi"
+                        ? `Gộp vào đơn ${mergeTarget.orderCode}`
+                        : `Merge into ${mergeTarget.orderCode}`
+                      : dict.cart.checkoutCta}
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 )}

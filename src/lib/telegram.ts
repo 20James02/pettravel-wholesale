@@ -386,3 +386,32 @@ export async function notifyNewLeadTelegram(params: {
     // Never fail caller
   }
 }
+
+export async function notifyOrderMergedTelegram(params: {
+  orderCode: string;
+  customerName: string;
+  shopName: string;
+  phone: string;
+  addedUnits: number;
+  addedValue: number;
+  newTotalAmount: number;
+  addedSummary: string;
+}) {
+  try {
+    const settings = await getFreshWholesaleSettings();
+    if (!settings.telegramAlertOnOrder || !settings.telegramBotToken || !settings.telegramChatId) return;
+    const msg =
+      `➕ <b>GỘP THÊM HÀNG VÀO ĐƠN — LyePet WholeSale</b>\n` +
+      `• Mã đơn: <code>${escapeTelegramHtml(params.orderCode)}</code>\n` +
+      `• Đại lý: <b>${escapeTelegramHtml(params.shopName || params.customerName)}</b> (${escapeTelegramHtml(params.phone)})\n` +
+      `• Bổ sung: <b>+${params.addedUnits}</b> SP (+<b>${escapeTelegramHtml(formatVnd(params.addedValue))}</b>)\n` +
+      `• Chi tiết: ${escapeTelegramHtml(params.addedSummary.slice(0, 260))}\n` +
+      `• Tổng đơn mới: <b>${escapeTelegramHtml(formatVnd(params.newTotalAmount))}</b>`;
+    await sendTelegramAlert(msg, {
+      botToken: settings.telegramBotToken,
+      chatId: settings.telegramChatId,
+    });
+  } catch {
+    // Never fail caller
+  }
+}

@@ -66,8 +66,15 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { dict, ui, locale, tCategory, formatUsd } = useI18n();
-  const { items: cartItems, addItem, addManyItems, updateQuantity, openCart } =
-    useCartStore();
+  const {
+    items: cartItems,
+    addItem,
+    addManyItems,
+    updateQuantity,
+    openCart,
+    mergeTarget,
+    clearMergeTarget,
+  } = useCartStore();
   const cartQtyByVariant = useMemo(() => {
     const map = new Map<string, number>();
     for (const it of cartItems) {
@@ -490,6 +497,44 @@ export function CatalogBrowser({ initialData }: CatalogBrowserProps) {
 
   return (
     <div className="space-y-3 sm:space-y-4">
+      {/* Active Merge-Into-Order Mode Banner */}
+      {initialData.isAuthenticated && mergeTarget && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-teal-300 bg-teal-50/90 px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white">
+              <Layers className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-teal-950 sm:text-sm">
+                {locale === "vi"
+                  ? `Đang chọn thêm hàng để gộp vào đơn ${mergeTarget.orderCode}`
+                  : `Selecting additional items to merge into ${mergeTarget.orderCode}`}
+              </p>
+              <p className="mt-0.5 text-[11px] text-teal-800">
+                {locale === "vi"
+                  ? "Thêm sản phẩm vào giỏ rồi bấm Đi gộp ngay — không giới hạn giá trị tối thiểu."
+                  : "Add products to cart then proceed to merge — no minimum order required."}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/checkout"
+              className="inline-flex min-h-[38px] items-center rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800"
+            >
+              {locale === "vi" ? "Đi gộp ngay" : "Proceed to Merge"}
+            </Link>
+            <button
+              type="button"
+              onClick={clearMergeTarget}
+              className="inline-flex min-h-[38px] items-center rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-teal-800 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+            >
+              {locale === "vi" ? "Hủy chế độ gộp" : "Cancel Merge"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Guest Notice Banner */}
       {!initialData.isAuthenticated && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 sm:px-5">

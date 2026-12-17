@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
@@ -6,10 +7,17 @@ import { promoteDueScheduledPosts } from "@/lib/blog";
 
 export const dynamic = "force-dynamic";
 
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 async function isAuthorizedCronOrAdmin(req: NextRequest): Promise<boolean> {
   const cronSecret = process.env.CRON_SECRET?.trim();
   const authHeader = req.headers.get("authorization") || "";
-  if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
+  if (cronSecret && safeEqual(authHeader, `Bearer ${cronSecret}`)) {
     return true;
   }
   const user = await getSessionUser();

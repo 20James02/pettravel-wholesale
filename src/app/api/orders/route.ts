@@ -29,6 +29,7 @@ import {
 } from "@/lib/telegram";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { localizeLineItems } from "@/lib/i18n/translator";
+import { invalidateCatalogCache } from "@/lib/catalog";
 
 class OutOfStockError extends Error {
   constructor(message: string) {
@@ -463,8 +464,13 @@ export async function POST(request: Request) {
       }> = [];
       const lowThreshold = Math.max(1, settings.lowStockThreshold || 10);
 
+      // Sort deterministically by variantId to prevent PostgreSQL deadlocks under concurrent orders
+      const sortedOrderItems = [...orderItemsData].sort((a, b) =>
+        a.variantId.localeCompare(b.variantId)
+      );
+
       // Atomic conditional stock decrement prevents TOCTOU race conditions & negative stock
-      for (const item of orderItemsData) {
+      for (const item of sortedOrderItems) {
         const decremented = await tx.productVariant.updateMany({
           where: {
             id: item.variantId,
@@ -564,6 +570,7 @@ export async function POST(request: Request) {
     }, { timeout: 15000 });
 
     const createdOrder = txResult.order;
+    invalidateCatalogCache();
 
     // Create in-app customer notification synchronously; defer non-critical analytics & Telegram alerts with after()
     const reqUa = request.headers.get("user-agent") || "";

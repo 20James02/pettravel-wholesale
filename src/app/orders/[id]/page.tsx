@@ -2,7 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Copy,
@@ -21,6 +21,7 @@ import {
   ExternalLink,
   ShieldCheck,
   MessageCircle,
+  PlusCircle,
 } from "lucide-react";
 import { InvoiceRequestModal } from "@/components/InvoiceRequestModal";
 import { useSettings } from "@/components/SettingsProvider";
@@ -122,9 +123,11 @@ export default function OrderDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const router = useRouter();
   const searchParams = useSearchParams();
   const isJustCreated = searchParams.get("created") === "1";
-  const { addManyItems, openCart } = useCartStore();
+  const isJustMerged = searchParams.get("merged") === "1";
+  const { addManyItems, openCart, setMergeTarget } = useCartStore();
   const settings = useSettings();
   const contact = useContactChannel();
   const { locale, dict, ui, formatPrice, formatUsd } = useI18n();
@@ -426,6 +429,25 @@ export default function OrderDetailPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {(order.status === "PENDING" || order.status === "CONFIRMED") &&
+            order.invoiceStatus !== "DRAFT_SENT" &&
+            order.invoiceStatus !== "CUSTOMER_CONFIRMED" &&
+            order.invoiceStatus !== "ISSUED" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMergeTarget({
+                    orderId: order.id,
+                    orderCode: order.orderCode,
+                  });
+                  router.push("/");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700"
+              >
+                <PlusCircle className="h-3.5 w-3.5" />
+                {isVi ? "Đặt thêm vào đơn này" : "Add More to Order"}
+              </button>
+            )}
           <Link
             href={`/orders/${order.id}/bill`}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
@@ -458,6 +480,25 @@ export default function OrderDetailPage({
           )}
         </div>
       </div>
+
+      {/* Merged Success Banner */}
+      {isJustMerged && (
+        <div className="flex items-start gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-5 py-4 text-teal-950">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
+          <div className="text-xs leading-relaxed">
+            <div className="text-sm font-bold">
+              {isVi
+                ? `Đã gộp thêm sản phẩm vào đơn ${order.orderCode} thành công!`
+                : `Items merged into order ${order.orderCode} successfully!`}
+            </div>
+            <p className="mt-0.5 text-teal-800">
+              {isVi
+                ? "Tồn kho và tổng tiền đơn hàng đã được cập nhật tự động. Admin đã nhận thông báo về các sản phẩm bạn vừa bổ sung."
+                : "Inventory and order total have been updated automatically. Admin has been notified of your added items."}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Created Success Banner */}
       {isJustCreated && (

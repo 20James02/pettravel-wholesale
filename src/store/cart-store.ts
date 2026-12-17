@@ -6,12 +6,20 @@ import type { CartItem } from "@/types/wholesale";
 import { getEffectiveUnitPrice, normalizeOrderQuantity } from "@/lib/text";
 import type { LiveStockMap } from "@/lib/inventory-sync";
 
+export interface MergeTargetOrder {
+  orderId: string;
+  orderCode: string;
+}
+
 interface CartState {
   items: CartItem[];
   isOpen: boolean;
+  mergeTarget: MergeTargetOrder | null;
   openCart: () => void;
   closeCart: () => void;
   toggleCart: () => void;
+  setMergeTarget: (target: MergeTargetOrder | null) => void;
+  clearMergeTarget: () => void;
   addItem: (item: Omit<CartItem, "quantity">, qty: number) => void;
   addManyItems: (entries: Array<{ item: Omit<CartItem, "quantity">; qty: number }>) => void;
   updateQuantity: (variantId: string, qty: number) => void;
@@ -32,9 +40,12 @@ export const useCartStore = create<CartState>()(
     (set) => ({
       items: [],
       isOpen: false,
+      mergeTarget: null,
       openCart: () => set({ isOpen: true }),
       closeCart: () => set({ isOpen: false }),
       toggleCart: () => set((s) => ({ isOpen: !s.isOpen })),
+      setMergeTarget: (target) => set({ mergeTarget: target }),
+      clearMergeTarget: () => set({ mergeTarget: null }),
 
       addItem: (item, qty) =>
         set((state) => {
@@ -168,11 +179,11 @@ export const useCartStore = create<CartState>()(
           items: state.items.filter((i) => i.variantId !== variantId),
         })),
 
-      clearCart: () => set({ items: [] }),
+      clearCart: () => set({ items: [], mergeTarget: null }),
     }),
     {
       name: "ptw-wholesale-cart-v1",
-      partialize: (state) => ({ items: state.items }),
+      partialize: (state) => ({ items: state.items, mergeTarget: state.mergeTarget }),
     }
   )
 );

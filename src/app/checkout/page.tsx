@@ -17,6 +17,8 @@ import {
   ShieldAlert,
   Ticket,
   StickyNote,
+  Layers,
+  PlusCircle,
 } from "lucide-react";
 import { computeCartSummary, useCartStore } from "@/store/cart-store";
 import { formatVnd, getEffectiveUnitPrice } from "@/lib/text";
@@ -37,6 +39,21 @@ interface VoucherDTO {
   maxDiscount: number | null;
 }
 
+interface MergeableOrderDTO {
+  id: string;
+  orderCode: string;
+  status: string;
+  paymentStatus: string;
+  invoiceStatus: string;
+  subtotal: number;
+  discountAmount: number;
+  shippingFee: number;
+  depositAmount: number;
+  totalAmount: number;
+  itemCount: number;
+  createdAt: string;
+}
+
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -45,9 +62,21 @@ function CheckoutContent() {
   const settings = useSettings();
   const contact = useContactChannel();
   const voucherFromUrl = searchParams.get("voucher") || "";
-  const { items, updateQuantity, updateNote, removeItem, clearCart } =
-    useCartStore();
+  const {
+    items,
+    mergeTarget,
+    clearMergeTarget,
+    updateQuantity,
+    updateNote,
+    removeItem,
+    clearCart,
+  } = useCartStore();
   const summary = computeCartSummary(items);
+
+  const [mergeableOrders, setMergeableOrders] = useState<MergeableOrderDTO[]>([]);
+  const [checkoutMode, setCheckoutMode] = useState<"NEW" | "MERGE">("NEW");
+  const [selectedMergeOrderId, setSelectedMergeOrderId] = useState<string>("");
+  const [mergeNote, setMergeNote] = useState("");
 
   const [isFirstOrder, setIsFirstOrder] = useState(true);
   const [shippingMethod, setShippingMethod] = useState<
@@ -104,6 +133,24 @@ function CheckoutContent() {
       .then((data) => setVouchers(data.vouchers || []))
       .catch(() => {});
 
+    fetch("/api/orders/mergeable", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { orders: [] }))
+      .then((data) => {
+        const list: MergeableOrderDTO[] = data.orders || [];
+        setMergeableOrders(list);
+        if (list.length > 0) {
+          const storeTarget = useCartStore.getState().mergeTarget;
+          const matchedTarget = storeTarget
+            ? list.find((o) => o.id === storeTarget.orderId)
+            : null;
+          setSelectedMergeOrderId(matchedTarget ? matchedTarget.id : list[0].id);
+          setCheckoutMode("MERGE");
+        } else {
+          useCartStore.getState().clearMergeTarget();
+        }
+      })
+      .catch(() => {});
+
     // Sync cart stock & wholesale prices with live inventory
     const pullStock = () => {
       fetch("/api/products/live-stock", { cache: "no-store" })
@@ -155,21 +202,32 @@ function CheckoutContent() {
     }
   }
 
+  const selectedMergeOrder =
+    checkoutMode === "MERGE"
+      ? mergeableOrders.find((o) => o.id === selectedMergeOrderId) ||
+        mergeableOrders[0] ||
+        null
+      : null;
+  const isMergeMode = Boolean(selectedMergeOrder);
+
   const minOrderAmount = Math.max(0, settings.minOrderAmount ?? 2_000_000);
   const isBelowMinOrder =
+    !isMergeMode &&
     !allowBelowMinOrder &&
     minOrderAmount > 0 &&
     summary.subtotal < minOrderAmount;
   const remainingToMinOrder = Math.max(0, minOrderAmount - summary.subtotal);
 
   const loyaltyDiscount =
-    loyaltyTier && loyaltyTier.discountPercent > 0
+    !isMergeMode && loyaltyTier && loyaltyTier.discountPercent > 0
       ? Math.round((summary.subtotal * loyaltyTier.discountPercent) / 100)
       : 0;
-  const totalAmount = Math.max(
-    0,
-    summary.subtotal - loyaltyDiscount - voucherDiscount
-  );
+  const totalAmount = isMergeMode
+    ? summary.subtotal
+    : Math.max(0, summary.subtotal - loyaltyDiscount - voucherDiscount);
+  const mergedNewTotal = selectedMergeOrder
+    ? selectedMergeOrder.totalAmount + summary.subtotal
+    : totalAmount;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,6 +242,33 @@ function CheckoutContent() {
         setError("Các sản phẩm trong giỏ vừa hết hàng, vui lòng kiểm tra lại giỏ hàng.");
         return;
       }
+
+      if (isMergeMode && selectedMergeOrder) {
+        const res = await fetch(`/api/orders/${selectedMergeOrder.id}/merge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            note: mergeNote.trim(),
+            items: activeItems.map((i) => ({
+              variantId: i.variantId,
+              quantity: i.quantity,
+              note: i.note || "",
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "Không thể gộp sản phẩm vào đơn hiện tại");
+          return;
+        }
+        setOrderSubmitted(true);
+        clearCart();
+        clearMergeTarget();
+        router.push(`/orders/${selectedMergeOrder.id}?merged=1`);
+        router.refresh();
+        return;
+      }
+
       const resolvedPhone = (zaloPhone || shippingPhone).trim();
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -300,6 +385,101 @@ function CheckoutContent() {
         </Link>
       </div>
 
+      {/* Merge into Existing Open Order vs Create New Order */}
+      {mergeableOrders.length > 0 && (
+        <div className="rounded-2xl border-2 border-teal-200 bg-white p-4 shadow-xs sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Layers className="h-4 w-4 text-teal-700" />
+              {isVi
+                ? "Bạn đang có đơn hàng chờ xử lý — muốn gộp thêm hàng không?"
+                : "You have an open order — merge these items into it?"}
+            </div>
+            {mergeTarget && (
+              <span className="rounded-full bg-teal-100 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                {isVi ? `Đang gộp vào ${mergeTarget.orderCode}` : `Merging into ${mergeTarget.orderCode}`}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setCheckoutMode("MERGE")}
+              className={`rounded-xl border-2 p-3.5 text-left transition-colors ${
+                checkoutMode === "MERGE"
+                  ? "border-teal-700 bg-teal-50/70"
+                  : "border-slate-200 bg-white hover:border-slate-300"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <PlusCircle className="h-4 w-4 text-teal-700" />
+                  {isVi ? "Gộp vào đơn hiện tại" : "Merge into Existing Order"}
+                </span>
+                <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {isVi ? "Khuyên dùng" : "Recommended"}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-600">
+                {isVi
+                  ? "Cộng dồn sản phẩm vào đơn đang đợi, không cần đạt mức tối thiểu mới, giao chung 1 chuyến."
+                  : "Combine items into your open order, no new minimum order required, ship together."}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCheckoutMode("NEW");
+                clearMergeTarget();
+              }}
+              className={`rounded-xl border-2 p-3.5 text-left transition-colors ${
+                checkoutMode === "NEW"
+                  ? "border-teal-700 bg-teal-50/70"
+                  : "border-slate-200 bg-white hover:border-slate-300"
+              }`}
+            >
+              <div className="text-xs font-bold text-slate-900">
+                {isVi ? "Tạo đơn hàng mới riêng biệt" : "Create Separate New Order"}
+              </div>
+              <p className="mt-1 text-[11px] text-slate-600">
+                {isVi
+                  ? "Tách thành mã đơn mới độc lập với địa chỉ hoặc ghi chú riêng."
+                  : "Create a separate order code with independent shipping details."}
+              </p>
+            </button>
+          </div>
+
+          {checkoutMode === "MERGE" && (
+            <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/50 p-3">
+              <label className="mb-1.5 block text-[11px] font-bold text-teal-900">
+                {isVi ? "Chọn đơn hàng cần gộp thêm:" : "Select target order to merge into:"}
+              </label>
+              <select
+                value={selectedMergeOrder?.id || ""}
+                onChange={(e) => setSelectedMergeOrderId(e.target.value)}
+                className="min-h-[40px] w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-teal-700 focus:outline-none"
+              >
+                {mergeableOrders.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.orderCode} ·{" "}
+                    {o.status === "CONFIRMED"
+                      ? isVi
+                        ? "Đã xác nhận (đợi đóng gói)"
+                        : "Confirmed (awaiting packing)"
+                      : isVi
+                      ? "Chờ xác nhận"
+                      : "Pending"}{" "}
+                    · {o.itemCount} SKU · {formatPrice(o.totalAmount)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Direct Zalo / WhatsApp confirmation notice */}
       <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-teal-200 bg-teal-50/70 px-5 py-3.5 text-xs text-teal-950">
         <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
@@ -327,8 +507,39 @@ function CheckoutContent() {
         className="grid grid-cols-1 gap-5 pb-36 lg:grid-cols-12 lg:pb-0"
       >
         <div className="space-y-4 lg:col-span-7">
-          {/* 1. Contact & Zalo */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          {isMergeMode && selectedMergeOrder ? (
+            <div className="rounded-2xl border border-teal-200 bg-white p-5">
+              <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-slate-900">
+                <Layers className="h-4 w-4 text-teal-700" />
+                {isVi
+                  ? `1. Gộp thêm vào đơn ${selectedMergeOrder.orderCode}`
+                  : `1. Merging into order ${selectedMergeOrder.orderCode}`}
+              </h2>
+              <p className="text-xs text-slate-600">
+                {isVi
+                  ? "Thông tin giao nhận và tiền cọc (nếu có) sẽ giữ nguyên theo đơn gốc. Sản phẩm trùng mã SKU sẽ tự động cộng dồn số lượng và áp bậc giá tốt hơn."
+                  : "Shipping details and existing deposit remain unchanged. Matching SKUs will combine quantities automatically."}
+              </p>
+              <div className="mt-3">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {isVi ? "Ghi chú bổ sung cho lần gộp này (tùy chọn)" : "Additional merge note (optional)"}
+                </label>
+                <input
+                  type="text"
+                  value={mergeNote}
+                  onChange={(e) => setMergeNote(e.target.value)}
+                  placeholder={
+                    isVi
+                      ? "VD: Gộp thêm gấp giúp shop, gửi chung kiện hôm nay..."
+                      : "e.g. Pack together with original order..."
+                  }
+                  className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            /* 1. Contact & Zalo */
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
               <Truck className="h-4 w-4 text-teal-700" />
               {contact.isWhatsApp
@@ -429,6 +640,7 @@ function CheckoutContent() {
               </div>
             </div>
           </div>
+          )}
 
           {/* 2. Quick Inline Item Review */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -550,7 +762,8 @@ function CheckoutContent() {
         {/* Right: Voucher Picker + Sticky Submit Summary */}
         <aside className="lg:col-span-5">
           <div className="sticky top-20 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            {/* Voucher Section */}
+            {/* Voucher Section (only for new orders) */}
+            {!isMergeMode && (
             <div>
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-900">
                 <Ticket className="h-4 w-4 text-teal-700" />
@@ -596,8 +809,40 @@ function CheckoutContent() {
                 </p>
               )}
             </div>
+            )}
 
             <div className="space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+              {isMergeMode && selectedMergeOrder ? (
+                <>
+                  <div className="flex justify-between">
+                    <span>
+                      {isVi
+                        ? `Đơn hiện tại (${selectedMergeOrder.orderCode})`
+                        : `Current order (${selectedMergeOrder.orderCode})`}
+                    </span>
+                    <span className="font-semibold tabular-nums text-slate-900">
+                      {formatPrice(selectedMergeOrder.totalAmount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-teal-800">
+                    <span>
+                      {isVi
+                        ? `Hàng gộp thêm (+${summary.totalUnits} ${ui.pcsUnit})`
+                        : `Items being added (+${summary.totalUnits} ${ui.pcsUnit})`}
+                    </span>
+                    <span className="font-bold tabular-nums">
+                      +{formatPrice(summary.subtotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900">
+                    <span>{isVi ? "Tổng đơn mới dự kiến" : "New Estimated Total"}</span>
+                    <span className="tabular-nums text-teal-700">
+                      {formatPrice(mergedNewTotal)}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
               <div className="flex justify-between">
                 <span>
                   {dict.cart.subtotal} ({summary.totalUnits} {ui.pcsUnit})
@@ -652,6 +897,8 @@ function CheckoutContent() {
                   {formatPrice(totalAmount)}
                 </span>
               </div>
+                </>
+              )}
               {!isVi && (
                 <p className="text-[10px] leading-snug text-slate-400">
                   {ui.usdApproxNote}
@@ -704,10 +951,18 @@ function CheckoutContent() {
             >
               <CheckCircle2 className="h-4 w-4" />
               {submitting
-                ? dict.cart.placingOrder
-                : isBelowMinOrder
-                  ? `${ui.minOrderBtnBlocked}: +${formatPrice(remainingToMinOrder)}`
-                  : dict.cart.placeOrderBtn}
+                ? isMergeMode
+                  ? isVi
+                    ? "Đang gộp vào đơn..."
+                    : "Merging into order..."
+                  : dict.cart.placingOrder
+                : isMergeMode && selectedMergeOrder
+                  ? isVi
+                    ? `Gộp thêm vào đơn ${selectedMergeOrder.orderCode}`
+                    : `Merge into ${selectedMergeOrder.orderCode}`
+                  : isBelowMinOrder
+                    ? `${ui.minOrderBtnBlocked}: +${formatPrice(remainingToMinOrder)}`
+                    : dict.cart.placeOrderBtn}
             </button>
           </div>
         </aside>
@@ -718,10 +973,14 @@ function CheckoutContent() {
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[10px] font-medium text-slate-500">
-              {dict.cart.estimatedTotal} ({summary.totalUnits} {ui.pcsUnit})
+              {isMergeMode
+                ? isVi
+                  ? `Tổng đơn mới (+${summary.totalUnits} ${ui.pcsUnit})`
+                  : `New Total (+${summary.totalUnits} ${ui.pcsUnit})`
+                : `${dict.cart.estimatedTotal} (${summary.totalUnits} ${ui.pcsUnit})`}
             </div>
             <div className="truncate text-base font-bold tabular-nums text-teal-700">
-              {formatPrice(totalAmount)}
+              {formatPrice(isMergeMode ? mergedNewTotal : totalAmount)}
             </div>
           </div>
           <button
@@ -733,9 +992,13 @@ function CheckoutContent() {
             <CheckCircle2 className="h-4 w-4" />
             {submitting
               ? dict.cart.placingOrder
-              : isBelowMinOrder
-                ? `+${formatPrice(remainingToMinOrder)}`
-                : dict.cart.placeOrderBtn}
+              : isMergeMode && selectedMergeOrder
+                ? isVi
+                  ? `Gộp vào ${selectedMergeOrder.orderCode}`
+                  : `Merge ${selectedMergeOrder.orderCode}`
+                : isBelowMinOrder
+                  ? `+${formatPrice(remainingToMinOrder)}`
+                  : dict.cart.placeOrderBtn}
           </button>
         </div>
       </div>
