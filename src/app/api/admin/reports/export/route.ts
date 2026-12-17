@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
 
   const headers = [
     "Mã đơn",
+    "Nhánh Admin (Tag)",
     "Ngày tạo",
     "Đại lý / Shop",
     "SĐT",
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest) {
   const rows = orders.map((o) =>
     [
       o.orderCode,
+      o.ownerAdminTag || "Kho Tổng",
       o.createdAt.toISOString(),
       o.user?.shopName || `${o.shippingName} (Chưa có TK)`,
       o.shippingPhone,

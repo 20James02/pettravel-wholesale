@@ -2,7 +2,8 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
+import { canMutateOrder, resolveOrderBankInfo } from "@/lib/admin-scope";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
 import { sanitizeOrderForRole } from "@/lib/security";
 import { notifyOrderCancelledTelegram } from "@/lib/telegram";
@@ -70,7 +71,7 @@ export async function GET(
 
     if (
       !order ||
-      (order.userId !== user.id && !hasPermission(user.role, "orders:view"))
+      (order.userId !== user.id && !hasUserPermission(user, "orders:view"))
     ) {
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
@@ -95,7 +96,10 @@ export async function GET(
       }),
     };
 
-    const locale = isRaw ? "vi" : await getServerLocale();
+    const [locale, bankInfo] = await Promise.all([
+      isRaw ? Promise.resolve("vi" as const) : getServerLocale(),
+      resolveOrderBankInfo(order.ownerAdminId),
+    ]);
     const localizedItems =
       locale !== "vi"
         ? await localizeLineItems(normalizedOrder.items, locale)
@@ -105,6 +109,8 @@ export async function GET(
       order: {
         ...normalizedOrder,
         items: localizedItems,
+        bankInfo,
+        canMutate: canMutateOrder(user, order),
       },
     });
   } catch (err) {
@@ -136,7 +142,8 @@ export async function PATCH(
 
     if (
       !order ||
-      (order.userId !== user.id && !hasPermission(user.role, "orders:edit"))
+      (order.userId !== user.id &&
+        (!hasUserPermission(user, "orders:edit") || !canMutateOrder(user, order)))
     ) {
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
@@ -264,6 +271,8 @@ export async function PATCH(
         cancelledBy: `${user.fullName} (Đại lý)`,
         totalAmount: order.totalAmount,
         reason: cancelReason,
+        ownerAdminId: order.ownerAdminId,
+        ownerAdminTag: order.ownerAdminTag || undefined,
       });
     });
 

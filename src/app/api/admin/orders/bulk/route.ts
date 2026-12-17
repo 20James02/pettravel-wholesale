@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { canMutateOrder } from "@/lib/admin-scope";
 import { recordAuditLog } from "@/lib/audit";
 import { getClientMeta } from "@/lib/security";
 
@@ -46,12 +47,16 @@ export async function POST(request: Request) {
             id: true,
             orderCode: true,
             status: true,
+            ownerAdminId: true,
             timelineJson: true,
           },
         });
 
         const applied: string[] = [];
         for (const ord of orders) {
+          if (!canMutateOrder(auth.user, ord)) {
+            continue;
+          }
           let timeline: Array<Record<string, unknown>> = [];
           try {
             timeline = JSON.parse(ord.timelineJson || "[]");

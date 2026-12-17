@@ -33,6 +33,7 @@ export async function GET() {
 
   const headers = [
     "Mã đơn",
+    "Nhánh Admin (Tag)",
     "Trạng thái HĐĐT",
     "Số hóa đơn",
     "Tên Hộ KD / Công ty",
@@ -48,6 +49,7 @@ export async function GET() {
   const rows = orders.map((o) =>
     [
       o.orderCode,
+      o.ownerAdminTag || "Kho Tổng",
       INVOICE_STATUS_LABEL[o.invoiceStatus] || o.invoiceStatus,
       o.invoiceNumber,
       o.invoiceBusinessName,

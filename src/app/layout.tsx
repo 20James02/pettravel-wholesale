@@ -21,6 +21,10 @@ import {
   DEFAULT_WHOLESALE_SETTINGS,
   getWholesaleSettings,
 } from "@/lib/settings";
+import {
+  ADMIN_REF_COOKIE,
+  resolveEffectiveSettingsForVisitor,
+} from "@/lib/admin-scope";
 import { sanitizePublicSettings } from "@/lib/settings-types";
 import { buildOrganizationJsonLd, safeJsonLd } from "@/lib/seo";
 import {
@@ -99,13 +103,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [user, cookieStore, headerStore, rawSettings] = await Promise.all([
+  const [user, cookieStore, headerStore] = await Promise.all([
     getSessionUser().catch(() => null),
     cookies(),
     headers(),
-    getWholesaleSettings(),
   ]);
-  const initialSettings = sanitizePublicSettings(rawSettings);
+  const resolvedContext = await resolveEffectiveSettingsForVisitor({
+    sessionUser: user,
+    refSlugCookie: cookieStore.get(ADMIN_REF_COOKIE)?.value || null,
+  });
+  const initialSettings = sanitizePublicSettings(resolvedContext.settings);
   const rawLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const hasLocaleCookie = isValidLocale(rawLocale);
   const initialLocale: Locale = hasLocaleCookie

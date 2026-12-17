@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission, revokeAllUserSessions } from "@/lib/auth";
+import { canManageCustomer } from "@/lib/admin-scope";
 import {
   generateTempPassword,
   getClientMeta,
@@ -47,12 +48,18 @@ export async function PATCH(
     const { id } = await context.params;
     const target = await prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, phone: true, shopName: true },
+      select: { id: true, role: true, phone: true, shopName: true, ownerAdminId: true },
     });
     if (!target || target.role !== "CUSTOMER") {
       return NextResponse.json(
         { error: "Không tìm thấy tài khoản đại lý" },
         { status: 404 }
+      );
+    }
+    if (!canManageCustomer(admin, target)) {
+      return NextResponse.json(
+        { error: "Đại lý này thuộc quyền quản lý của Admin khác" },
+        { status: 403 }
       );
     }
 

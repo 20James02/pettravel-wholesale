@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdminPagePermission } from "@/lib/auth";
+import { canMutateOrder, getEffectiveOwnerAdminId } from "@/lib/admin-scope";
 import { AdminOrdersClient } from "@/components/admin/AdminOrdersClient";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<{ status?: string; payment?: string }>;
 }) {
-  await requireAdminPagePermission("orders:view");
+  const user = await requireAdminPagePermission("orders:view");
   const sp = await searchParams;
   const orders = await prisma.order.findMany({
     include: {
@@ -17,13 +18,14 @@ export default async function AdminOrdersPage({
       _count: { select: { items: true } },
     },
     orderBy: { createdAt: "desc" },
-    take: 150,
+    take: 200,
   });
 
   return (
     <AdminOrdersClient
       initialStatus={sp.status || ""}
       initialPayment={sp.payment || ""}
+      currentScopeAdminId={getEffectiveOwnerAdminId(user) || ""}
       initialOrders={orders.map((o) => ({
         id: o.id,
         orderCode: o.orderCode,
@@ -47,6 +49,10 @@ export default async function AdminOrdersPage({
         countryCode: o.countryCode || "VN",
         contactChannel: o.contactChannel || "ZALO",
         orderLocale: o.orderLocale || "vi",
+        ownerAdminId: o.ownerAdminId || "",
+        ownerAdminTag: o.ownerAdminTag || "",
+        ownerAdminColor: o.ownerAdminColor || "slate",
+        canMutate: canMutateOrder(user, o),
         itemCount: o._count.items,
       }))}
     />

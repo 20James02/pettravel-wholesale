@@ -1,16 +1,22 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdminPagePermission } from "@/lib/auth";
+import { buildOwnedScopeWhere } from "@/lib/admin-scope";
 import { AdminMarketingClient } from "@/components/admin/AdminMarketingClient";
 import { resolveCustomerTier } from "@/lib/loyalty";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminMarketingPage() {
-  await requireAdminPagePermission("marketing:manage");
+  const user = await requireAdminPagePermission("marketing:manage");
   const [vouchers, dealers, spendAgg] = await Promise.all([
     prisma.voucher.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.user.findMany({
-      where: { role: "CUSTOMER", isActive: true, status: "ACTIVE" },
+      where: {
+        role: "CUSTOMER",
+        isActive: true,
+        status: "ACTIVE",
+        ...buildOwnedScopeWhere(user),
+      },
       select: {
         id: true,
         shopName: true,

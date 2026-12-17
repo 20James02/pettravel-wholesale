@@ -1,7 +1,12 @@
+import { cookies } from "next/headers";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
+import {
+  ADMIN_REF_COOKIE,
+  resolveEffectiveSettingsForVisitor,
+} from "@/lib/admin-scope";
 import {
   getClientMeta,
   isValidContactPhone,
@@ -88,6 +93,17 @@ export async function POST(request: Request) {
     const normalizedPhone = normalizeContactPhone(d.phone, contactChannel);
     const catsStr = d.interestedCats.join(", ");
 
+    // Resolve owning Admin strictly from server-side cookie (never trust client payload)
+    const cookieStore = await cookies();
+    const refSlugCookie = cookieStore.get(ADMIN_REF_COOKIE)?.value || null;
+    const visitorCtx = await resolveEffectiveSettingsForVisitor({
+      sessionUser: null,
+      refSlugCookie,
+    });
+    const resolvedOwnerAdminId = visitorCtx.resolvedAdminId;
+    const resolvedRefSlug = visitorCtx.resolvedRefSlug;
+    const resolvedTagName = visitorCtx.resolvedTagName;
+
     const created = await prisma.wholesaleLead.create({
       data: {
         shopName: d.shopName,
@@ -101,16 +117,33 @@ export async function POST(request: Request) {
         contactChannel,
         utmSource: d.utmSource.toLowerCase().slice(0, 60),
         utmCampaign: d.utmCampaign.slice(0, 80),
+        ownerAdminId: resolvedOwnerAdminId,
+        ownerAdminRefSlug: resolvedRefSlug,
         status: "NEW",
       },
       select: { id: true, shopName: true, phone: true },
     });
 
-    // Notify Admins & Sales staff in-app + Telegram non-blocking
+    // Notify ONLY the attributed Admin + their SALES_STAFF (or Super Admin for organic leads)
     after(async () => {
       const staff = await prisma.user
         .findMany({
-          where: { role: { in: ["ADMIN", "SALES_STAFF"] }, isActive: true },
+          where: resolvedOwnerAdminId
+            ? {
+                isActive: true,
+                OR: [
+                  { id: resolvedOwnerAdminId },
+                  {
+                    ownerAdminId: resolvedOwnerAdminId,
+                    role: "SALES_STAFF",
+                  },
+                ],
+              }
+            : {
+                isActive: true,
+                role: "ADMIN",
+                isSuperAdmin: true,
+              },
           select: { id: true },
         })
         .catch(() => []);
@@ -122,7 +155,7 @@ export async function POST(request: Request) {
                 data: staff.map((s) => ({
                   userId: s.id,
                   title: `Khách sỉ mới (${countryCode} · ${contactChannel}): ${d.shopName}`,
-                  message: `${contactChannel} ${normalizedPhone}${catsStr ? ` · Quan tâm: ${catsStr}` : ""}`,
+                  message: `${contactChannel} ${normalizedPhone}${catsStr ? ` · Quan tâm: ${catsStr}` : ""}${resolvedTagName ? ` · Nhánh: ${resolvedTagName}` : ""}`,
                   type: "SYSTEM",
                   linkUrl: "/admin/customers",
                 })),
@@ -136,7 +169,9 @@ export async function POST(request: Request) {
           shopType: d.shopType,
           interestedCats: catsStr,
           note: d.note,
-          utmSource: d.utmSource,
+          utmSource: d.utmSource || (resolvedRefSlug ? `ref:${resolvedRefSlug}` : ""),
+          ownerAdminId: resolvedOwnerAdminId,
+          ownerAdminTag: resolvedTagName,
         }),
       ]);
     });

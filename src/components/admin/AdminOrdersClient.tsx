@@ -31,6 +31,7 @@ import {
   buildOrderContactUrl,
   formatCountryBadge,
 } from "@/lib/contact-channel";
+import { getAdminTagStyle } from "@/lib/admin-scope";
 
 export interface AdminOrderListRow {
   id: string;
@@ -55,6 +56,10 @@ export interface AdminOrderListRow {
   countryCode?: string;
   contactChannel?: string;
   orderLocale?: string;
+  ownerAdminId?: string;
+  ownerAdminTag?: string;
+  ownerAdminColor?: string;
+  canMutate?: boolean;
   itemCount: number;
 }
 
@@ -77,10 +82,12 @@ export function AdminOrdersClient({
   initialOrders,
   initialStatus = "",
   initialPayment = "",
+  currentScopeAdminId = "",
 }: {
   initialOrders: AdminOrderListRow[];
   initialStatus?: string;
   initialPayment?: string;
+  currentScopeAdminId?: string;
 }) {
   const [orders, setOrders] = useState(initialOrders);
   const [search, setSearch] = useState("");
@@ -89,6 +96,7 @@ export function AdminOrdersClient({
   const [shippingFilter, setShippingFilter] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState("");
   const [countryFilter, setCountryFilter] = useState("");
+  const [adminBranchFilter, setAdminBranchFilter] = useState("");
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmState | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -204,6 +212,32 @@ export function AdminOrdersClient({
     setTimeout(() => setCopiedOrderId(null), 1800);
   };
 
+  const branchSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; tag: string; color: string; count: number; revenue: number; isMine: boolean }
+    >();
+    for (const o of orders) {
+      const key = o.ownerAdminId || "__ORGANIC__";
+      const existing = map.get(key);
+      const rev = o.status !== "CANCELLED" ? o.totalAmount : 0;
+      if (existing) {
+        existing.count += 1;
+        existing.revenue += rev;
+      } else {
+        map.set(key, {
+          key,
+          tag: o.ownerAdminTag || "Kho Tổng / Tự nhiên",
+          color: o.ownerAdminTag ? o.ownerAdminColor || "teal" : "slate",
+          count: 1,
+          revenue: rev,
+          isMine: Boolean(currentScopeAdminId && o.ownerAdminId === currentScopeAdminId),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [orders, currentScopeAdminId]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
@@ -211,6 +245,15 @@ export function AdminOrdersClient({
       if (paymentFilter && o.paymentStatus !== paymentFilter) return false;
       if (shippingFilter && o.shippingMethod !== shippingFilter) return false;
       if (invoiceFilter && o.invoiceStatus !== invoiceFilter) return false;
+      if (adminBranchFilter) {
+        if (adminBranchFilter === "MINE") {
+          if (!currentScopeAdminId || o.ownerAdminId !== currentScopeAdminId) return false;
+        } else if (adminBranchFilter === "__ORGANIC__") {
+          if (o.ownerAdminId) return false;
+        } else if (o.ownerAdminId !== adminBranchFilter) {
+          return false;
+        }
+      }
       if (countryFilter) {
         const cc = (o.countryCode || "VN").toUpperCase();
         if (countryFilter === "INTL") {
@@ -224,12 +267,13 @@ export function AdminOrdersClient({
           o.orderCode.toLowerCase().includes(q) ||
           o.shopName.toLowerCase().includes(q) ||
           o.shippingName.toLowerCase().includes(q) ||
-          o.shippingPhone.toLowerCase().includes(q);
+          o.shippingPhone.toLowerCase().includes(q) ||
+          (o.ownerAdminTag || "").toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
     });
-  }, [orders, search, statusFilter, paymentFilter, shippingFilter, invoiceFilter, countryFilter]);
+  }, [orders, search, statusFilter, paymentFilter, shippingFilter, invoiceFilter, countryFilter, adminBranchFilter, currentScopeAdminId]);
 
   const handleUpdateOrder = async (
     orderId: string,
@@ -418,7 +462,68 @@ export function AdminOrdersClient({
               </option>
             ))}
         </select>
+
+        <select
+          aria-label="Lọc theo nhánh Admin"
+          value={adminBranchFilter}
+          onChange={(e) => setAdminBranchFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+        >
+          <option value="">Tất cả nhánh Admin</option>
+          {currentScopeAdminId && (
+            <option value="MINE">★ Chỉ đơn nhánh của tôi</option>
+          )}
+          {branchSummary.map((b) => (
+            <option key={b.key} value={b.key}>
+              {b.tag} ({b.count} đơn)
+            </option>
+          ))}
+        </select>
       </div>
+
+      {/* Multi-Admin Transparency Summary Strip */}
+      {branchSummary.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+            Phân bổ theo Admin:
+          </span>
+          <button
+            type="button"
+            onClick={() => setAdminBranchFilter("")}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+              !adminBranchFilter
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            Toàn hệ thống ({orders.length})
+          </button>
+          {branchSummary.map((b) => {
+            const style = getAdminTagStyle(b.color);
+            const active = adminBranchFilter === b.key;
+            return (
+              <button
+                key={b.key}
+                type="button"
+                onClick={() =>
+                  setAdminBranchFilter(active ? "" : b.key)
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                  active
+                    ? "ring-2 ring-teal-500 ring-offset-1 " + style.badgeClass
+                    : style.badgeClass + " opacity-90 hover:opacity-100"
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${style.dotClass}`} />
+                <span>{b.tag}</span>
+                <span className="opacity-75">
+                  ({b.count} · {formatVnd(b.revenue)})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Bulk Order Action Bar */}
       {(selectedOrderIds.size > 0 || bulkFeedback) && (
@@ -488,7 +593,7 @@ export function AdminOrdersClient({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {o.status !== "CANCELLED" && (
+                      {o.status !== "CANCELLED" && o.canMutate !== false && (
                         <input
                           type="checkbox"
                           aria-label={`Chọn đơn ${o.orderCode}`}
@@ -504,6 +609,27 @@ export function AdminOrdersClient({
                         {o.orderCode}
                         <ExternalLink className="h-3 w-3" />
                       </Link>
+                      {(() => {
+                        const tagStyle = getAdminTagStyle(
+                          o.ownerAdminTag ? o.ownerAdminColor : "slate"
+                        );
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${tagStyle.badgeClass}`}
+                            title="Tag cố định của Admin quản lý đại lý này"
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${tagStyle.dotClass}`}
+                            />
+                            {o.ownerAdminTag || "Kho Tổng"}
+                          </span>
+                        );
+                      })()}
+                      {o.canMutate === false && (
+                        <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                          Chỉ xem
+                        </span>
+                      )}
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${st.badgeClass}`}
                       >
@@ -569,32 +695,38 @@ export function AdminOrdersClient({
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3">
-                  <div className="flex min-w-[220px] flex-1 items-center gap-2">
-                    <input
-                      type="text"
-                      value={o.trackingNote}
-                      onChange={(e) =>
-                        setOrders((prev) =>
-                          prev.map((item) =>
-                            item.id === o.id
-                              ? { ...item, trackingNote: e.target.value }
-                              : item
+                  {o.canMutate !== false ? (
+                    <div className="flex min-w-[220px] flex-1 items-center gap-2">
+                      <input
+                        type="text"
+                        value={o.trackingNote}
+                        onChange={(e) =>
+                          setOrders((prev) =>
+                            prev.map((item) =>
+                              item.id === o.id
+                                ? { ...item, trackingNote: e.target.value }
+                                : item
+                            )
                           )
-                        )
-                      }
-                      placeholder="Nhập mã vận đơn / tên nhà xe..."
-                      className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleUpdateOrder(o.id, { trackingNote: o.trackingNote })
-                      }
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      Lưu
-                    </button>
-                  </div>
+                        }
+                        placeholder="Nhập mã vận đơn / tên nhà xe..."
+                        className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateOrder(o.id, { trackingNote: o.trackingNote })
+                        }
+                        className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Lưu
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500">
+                      {o.trackingNote ? `Vận đơn: ${o.trackingNote}` : "Đơn thuộc nhánh khác — chế độ xem đối soát minh bạch"}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -650,9 +782,10 @@ export function AdminOrdersClient({
                       href={`/admin/orders/${o.id}`}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:border-teal-600 hover:text-teal-700"
                     >
-                      Chi tiết / Sửa
+                      {o.canMutate === false ? "Xem chi tiết" : "Chi tiết / Sửa"}
                     </Link>
-                    {o.status !== "CANCELLED" &&
+                    {o.canMutate !== false &&
+                      o.status !== "CANCELLED" &&
                       o.paymentStatus !== "PAID" &&
                       o.paymentStatus !== "DEPOSIT_PAID" && (
                         <button
@@ -689,7 +822,7 @@ export function AdminOrdersClient({
                             : "Xác nhận cọc"}
                         </button>
                       )}
-                    {nextAction && (
+                    {o.canMutate !== false && nextAction && (
                       <button
                         type="button"
                         onClick={() =>

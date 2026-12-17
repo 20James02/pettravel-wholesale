@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { buildOwnedScopeWhere } from "@/lib/admin-scope";
 import { isSafeInternalPath } from "@/lib/security";
 import { resolveCustomerTier } from "@/lib/loyalty";
 
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
     );
   }
 
+  const ownerScope = buildOwnedScopeWhere(auth.user);
   let recipientIds: string[] = [];
 
   if (d.targetScope === "SPECIFIC_USERS") {
@@ -52,13 +54,19 @@ export async function POST(request: Request) {
         role: "CUSTOMER",
         isActive: true,
         status: "ACTIVE",
+        ...ownerScope,
       },
       select: { id: true },
     });
     recipientIds = users.map((u) => u.id);
   } else {
     const dealers = await prisma.user.findMany({
-      where: { role: "CUSTOMER", isActive: true, status: "ACTIVE" },
+      where: {
+        role: "CUSTOMER",
+        isActive: true,
+        status: "ACTIVE",
+        ...ownerScope,
+      },
       select: { id: true, loyaltyTier: true },
     });
     if (d.targetScope === "ALL") {

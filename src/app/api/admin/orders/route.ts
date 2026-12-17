@@ -2,7 +2,12 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
+import {
+  canManageCustomer,
+  getAdminOrderTagSnapshot,
+  getEffectiveOwnerAdminId,
+} from "@/lib/admin-scope";
 import {
   generateOrderCode,
   getClientMeta,
@@ -36,7 +41,7 @@ class OutOfStockError extends Error {
 
 const adminCreateOrderSchema = z.object({
   phone: z.string().trim().min(8).max(25),
-  shippingName: z.string().trim().min(1).max(120).optional().default(""),
+  shippingName: z.string().trim().max(120).optional().default(""),
   zaloPhone: z.string().trim().max(30).optional().default(""),
   shippingAddress: z.string().trim().max(300).optional().default(""),
   shippingMethod: z.enum(["DELIVERY", "BUS_CARGO"]).default("DELIVERY"),
@@ -89,7 +94,7 @@ export async function POST(request: Request) {
     const d = parsed.data;
     if (
       d.paymentStatus !== "UNPAID" &&
-      !hasPermission(admin.role, "orders:confirm_payment")
+      !hasUserPermission(admin, "orders:confirm_payment")
     ) {
       return NextResponse.json(
         { error: "Bạn không có quyền xác nhận đặt cọc hoặc thanh toán khi tạo đơn" },
@@ -134,10 +139,27 @@ export async function POST(request: Request) {
         phone: true,
         zaloPhone: true,
         address: true,
+        ownerAdminId: true,
       },
     });
     const linkedCustomer =
       matchedUser && matchedUser.role === "CUSTOMER" ? matchedUser : null;
+
+    if (linkedCustomer && !canManageCustomer(admin, linkedCustomer)) {
+      return NextResponse.json(
+        {
+          error:
+            "Đại lý này thuộc quyền quản lý của Admin nhánh khác. Bạn không thể tạo đơn hộ đại lý của nhánh khác.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const orderOwnerAdminId =
+      linkedCustomer?.ownerAdminId || getEffectiveOwnerAdminId(admin);
+    const { ownerAdminTag, ownerAdminColor } = await getAdminOrderTagSnapshot(
+      orderOwnerAdminId
+    );
 
     const shippingName =
       d.shippingName.trim() ||
@@ -322,6 +344,9 @@ export async function POST(request: Request) {
           data: {
             orderCode,
             userId: linkedCustomer ? linkedCustomer.id : null,
+            ownerAdminId: orderOwnerAdminId,
+            ownerAdminTag,
+            ownerAdminColor,
             assignedPhone: normalizedPhone,
             status: d.status,
             paymentMethod: d.paymentMethod,
@@ -400,6 +425,8 @@ export async function POST(request: Request) {
           phone: normalizedPhone,
           itemCount: totalItemQty,
           totalAmount,
+          ownerAdminId: orderOwnerAdminId,
+          ownerAdminTag: ownerAdminTag || undefined,
         }),
         notifyLowStockTelegram(txResult.lowStockTriggered),
       ]);

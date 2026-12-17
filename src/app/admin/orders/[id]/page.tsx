@@ -59,6 +59,10 @@ interface OrderPayload {
   countryCode?: string;
   contactChannel?: string;
   orderLocale?: string;
+  ownerAdminId?: string | null;
+  ownerAdminTag?: string;
+  ownerAdminColor?: string;
+  canMutate?: boolean;
   invoiceStatus?:
     | "NONE"
     | "REQUESTED"
@@ -214,6 +218,10 @@ export default function AdminEditOrderPage({
   const totalAmount = Math.max(0, subtotal - discountAmount + shippingFee);
 
   const handleSave = async () => {
+    if (order?.canMutate === false) {
+      setError("Đơn hàng này thuộc nhánh Admin khác. Bạn chỉ có quyền xem để đối soát minh bạch.");
+      return;
+    }
     if (items.length === 0) {
       setError("Đơn hàng phải có ít nhất 1 sản phẩm.");
       return;
@@ -476,8 +484,26 @@ export default function AdminEditOrderPage({
         </div>
       )}
 
+      {/* Multi-Admin Read-Only Transparency Notice */}
+      {order.canMutate === false && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              Chế độ chỉ xem: Đơn hàng này thuộc quyền xử lý của nhánh{" "}
+              <strong>{order.ownerAdminTag || "Kho Tổng"}</strong>. Bạn có thể xem chi tiết để đối soát minh bạch nhưng không thể chỉnh sửa.
+            </span>
+          </div>
+          {order.ownerAdminTag && (
+            <span className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+              Tag cố định: {order.ownerAdminTag}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Admin Confirmation Panel: Status, Deposit, Shipping Method */}
-      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-teal-200 bg-white p-5 shadow-xs md:grid-cols-2 lg:grid-cols-4">
+      <div className={`grid grid-cols-1 gap-4 rounded-2xl border border-teal-200 bg-white p-5 shadow-xs md:grid-cols-2 lg:grid-cols-4 ${order.canMutate === false ? "pointer-events-none opacity-70" : ""}`}>
         <div>
           <label className="mb-1 flex items-center gap-1 text-xs font-bold text-slate-700">
             <ShieldCheck className="h-3.5 w-3.5 text-teal-700" />

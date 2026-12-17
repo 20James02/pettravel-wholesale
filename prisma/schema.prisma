@@ -28,6 +28,15 @@ model User {
   invoiceEmail          String         @default("")
   internalNote          String         @default("")
   assignedStaffId       String?
+  // Multi-Admin ownership & granular staff permissions
+  isSuperAdmin          Boolean        @default(false)
+  ownerAdminId          String?
+  ownerAdmin            User?          @relation("AdminOwnership", fields: [ownerAdminId], references: [id], onDelete: SetNull)
+  ownedUsers            User[]         @relation("AdminOwnership")
+  customPermissionsJson String         @default("") // JSON array of AdminPermission overrides for staff
+  adminProfile          AdminProfile?
+  ownedOrders           Order[]        @relation("OrderOwnerAdmin")
+  ownedLeads            WholesaleLead[] @relation("LeadOwnerAdmin")
   loyaltyTier           String         @default("AUTO") // AUTO | STANDARD | SILVER | GOLD | DIAMOND | VIP
   allowBelowMinOrder    Boolean        @default(false) // Admin override: allow orders below minimum order value
   // Role & Security
@@ -48,7 +57,41 @@ model User {
   targetAuditLogs       AuditLog[]     @relation("AuditTarget")
 
   @@index([assignedStaffId])
+  @@index([ownerAdminId, role])
   @@index([role, isActive, status])
+}
+
+model AdminProfile {
+  userId                String   @id
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refSlug               String   @unique
+  tagName               String
+  tagColor              String   @default("teal") // teal | blue | violet | amber | rose | emerald | orange | slate
+  isLinkActive          Boolean  @default(true)
+  // Custom contact overrides (empty = fallback to global Warehouse settings)
+  zaloPhone             String   @default("")
+  zaloName              String   @default("")
+  zaloSampleMessage     String   @default("")
+  zaloGroupUrl          String   @default("")
+  whatsappPhone         String   @default("")
+  whatsappName          String   @default("")
+  whatsappSampleMessage String   @default("")
+  whatsappGroupUrl      String   @default("")
+  supportHotline        String   @default("")
+  // Optional bank account override (empty = use global Warehouse bank account)
+  bankName              String   @default("")
+  bankAccountNumber     String   @default("")
+  bankAccountName       String   @default("")
+  // Private Telegram alert channel per Admin
+  telegramBotToken      String   @default("")
+  telegramChatId        String   @default("")
+  telegramAlertOnOrder  Boolean  @default(true)
+  telegramAlertOnCancel Boolean  @default(true)
+  telegramAlertOnLead   Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([refSlug, isLinkActive])
 }
 
 model UserSession {
@@ -256,6 +299,10 @@ model Order {
   orderCode        String      @unique
   userId           String?
   user             User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ownerAdminId     String?
+  ownerAdmin       User?       @relation("OrderOwnerAdmin", fields: [ownerAdminId], references: [id], onDelete: SetNull)
+  ownerAdminTag    String      @default("") // Immutable snapshot of the owning Admin's tag name
+  ownerAdminColor  String      @default("") // Immutable snapshot of the owning Admin's tag color
   assignedPhone    String      @default("") // Normalized phone (0xxxxxxxxx) for auto-linking when account is created later
   status           String      @default("PENDING") // PENDING | CONFIRMED | PACKING | SHIPPED | COMPLETED | CANCELLED
   paymentMethod    String      @default("DEPOSIT_300K") // DEPOSIT_300K | BANK_TRANSFER | COD
@@ -311,6 +358,7 @@ model Order {
 
   @@index([userId])
   @@index([userId, status])
+  @@index([ownerAdminId, createdAt])
   @@index([status, createdAt])
   @@index([paymentStatus])
   @@index([voucherCode])
@@ -356,10 +404,14 @@ model WholesaleLead {
   contactChannel  String   @default("ZALO") // ZALO | WHATSAPP
   status          String   @default("NEW") // NEW | CONTACTED | CONVERTED | ARCHIVED
   convertedUserId String?
+  ownerAdminId    String?
+  ownerAdmin      User?    @relation("LeadOwnerAdmin", fields: [ownerAdminId], references: [id], onDelete: SetNull)
+  ownerAdminRefSlug String @default("")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   @@index([status, createdAt])
+  @@index([ownerAdminId, status, createdAt])
   @@index([phone])
 }
 

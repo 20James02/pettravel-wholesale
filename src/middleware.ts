@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE = "ptw_session";
+const ADMIN_REF_COOKIE = "ptw_ref";
+const ADMIN_REF_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const ADMIN_REF_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 const PROTECTED_PAGE_PREFIXES = ["/admin", "/account", "/orders", "/checkout"];
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -64,15 +67,26 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  return NextResponse.next();
+  // 3. Capture ?ref=<adminSlug> on any storefront GET navigation (Last-Click, 30 days)
+  const response = NextResponse.next();
+  if (request.method === "GET" && !pathname.startsWith("/api/")) {
+    const rawRef = request.nextUrl.searchParams.get("ref")?.trim().toLowerCase() || "";
+    if (rawRef && ADMIN_REF_SLUG_REGEX.test(rawRef)) {
+      response.cookies.set(ADMIN_REF_COOKIE, rawRef, {
+        httpOnly: false,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: ADMIN_REF_MAX_AGE_SECONDS,
+      });
+    }
+  }
+
+  return response;
 }
 
 export const config = {
   matcher: [
-    "/api/:path*",
-    "/admin/:path*",
-    "/account/:path*",
-    "/orders/:path*",
-    "/checkout/:path*",
+    "/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|brand-logo.png|robots.txt|sitemap.xml|uploads/|images/).*)",
   ],
 };

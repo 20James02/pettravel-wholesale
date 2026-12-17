@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "@/lib/auth";
+import { getAdminOrderTagSnapshot } from "@/lib/admin-scope";
 import { hasPermission } from "@/lib/rbac";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { generateOrderCode } from "@/lib/security";
@@ -380,6 +381,12 @@ export async function POST(request: Request) {
     const now = new Date();
     const orderCode = generateOrderCode(now);
 
+    // Snapshot owning Admin's fixed tag onto the order
+    const orderOwnerAdminId = user.ownerAdminId || null;
+    const { ownerAdminTag, ownerAdminColor } = await getAdminOrderTagSnapshot(
+      orderOwnerAdminId
+    );
+
     const discountNotes: string[] = [];
     if (tierDiscount > 0 && tierMeta) {
       discountNotes.push(
@@ -518,6 +525,9 @@ export async function POST(request: Request) {
         data: {
           orderCode,
           userId: user.id,
+          ownerAdminId: orderOwnerAdminId,
+          ownerAdminTag,
+          ownerAdminColor,
           status: "PENDING",
           paymentMethod: effectivePaymentMethod,
           paymentStatus: "UNPAID",
@@ -622,7 +632,38 @@ export async function POST(request: Request) {
           itemCount: totalItemQty,
           totalAmount,
           voucherCode: appliedVoucherCode || undefined,
+          ownerAdminId: orderOwnerAdminId,
+          ownerAdminTag: ownerAdminTag || undefined,
         }),
+        (async () => {
+          const staffToNotify = await prisma.user
+            .findMany({
+              where: orderOwnerAdminId
+                ? {
+                    isActive: true,
+                    OR: [
+                      { id: orderOwnerAdminId },
+                      { ownerAdminId: orderOwnerAdminId },
+                    ],
+                  }
+                : { isActive: true, role: "ADMIN", isSuperAdmin: true },
+              select: { id: true },
+            })
+            .catch(() => []);
+          if (staffToNotify.length > 0) {
+            await prisma.notification
+              .createMany({
+                data: staffToNotify.map((s) => ({
+                  userId: s.id,
+                  title: `Đơn sỉ mới ${createdOrder.orderCode}${ownerAdminTag ? ` [${ownerAdminTag}]` : ""}`,
+                  message: `${user.shopName || user.fullName} · ${totalItemQty} SP · ${formatVnd(totalAmount)}`,
+                  type: "ORDER",
+                  linkUrl: `/admin/orders/${createdOrder.id}`,
+                })),
+              })
+              .catch(() => {});
+          }
+        })(),
         notifyLowStockTelegram(txResult.lowStockTriggered),
       ]);
     });

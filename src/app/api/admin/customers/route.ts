@@ -3,6 +3,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import {
+  buildOwnedScopeWhere,
+  getEffectiveOwnerAdminId,
+} from "@/lib/admin-scope";
+import {
   generateTempPassword,
   getClientMeta,
   hashPassword,
@@ -36,7 +40,10 @@ export async function GET() {
   if (auth.response) return auth.response;
 
   const customers = await prisma.user.findMany({
-    where: { role: "CUSTOMER" },
+    where: {
+      role: "CUSTOMER",
+      ...buildOwnedScopeWhere(auth.user),
+    },
     select: {
       id: true,
       email: true,
@@ -143,6 +150,7 @@ export async function POST(request: Request) {
 
     const passwordHash = await hashPassword(rawTempPassword);
 
+    const effectiveOwnerAdminId = getEffectiveOwnerAdminId(admin);
     const { created, linkedOrdersCount } = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
@@ -161,6 +169,7 @@ export async function POST(request: Request) {
           taxAddress: parsed.data.taxAddress,
           invoiceEmail: parsed.data.invoiceEmail || emailValue || "",
           role: "CUSTOMER",
+          ownerAdminId: effectiveOwnerAdminId,
           status: "ACTIVE",
           isActive: true,
           mustChangePassword: parsed.data.mustChangePassword,
@@ -185,11 +194,12 @@ export async function POST(request: Request) {
         },
       });
 
-      // Automatically link any prior Admin-created orders assigned to this phone number
+      // Automatically link any prior Admin-created orders assigned to this phone number within same Admin branch
       const linked = await tx.order.updateMany({
         where: {
           userId: null,
           assignedPhone: { in: phoneCandidates },
+          OR: [{ ownerAdminId: null }, { ownerAdminId: effectiveOwnerAdminId }],
         },
         data: {
           userId: user.id,

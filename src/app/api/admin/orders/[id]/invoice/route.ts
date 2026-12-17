@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { canMutateOrder } from "@/lib/admin-scope";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_INVOICE_PDF_BYTES,
@@ -43,6 +44,8 @@ export async function POST(
         id: true,
         orderCode: true,
         userId: true,
+        ownerAdminId: true,
+        ownerAdminTag: true,
         status: true,
         invoiceStatus: true,
         timelineJson: true,
@@ -53,6 +56,16 @@ export async function POST(
       return NextResponse.json(
         { error: "Không tìm thấy đơn hàng" },
         { status: 404 }
+      );
+    }
+    if (!canMutateOrder(admin, order)) {
+      return NextResponse.json(
+        {
+          error: order.ownerAdminTag
+            ? `Đơn hàng này thuộc nhánh [${order.ownerAdminTag}], bạn không có quyền phát hành hóa đơn.`
+            : "Đơn hàng này không thuộc nhánh của bạn.",
+        },
+        { status: 403 }
       );
     }
 

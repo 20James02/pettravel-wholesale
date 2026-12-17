@@ -120,6 +120,15 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAdminPermission("settings:manage");
     if (auth.response) return auth.response;
+    if (!auth.user.isSuperAdmin) {
+      return NextResponse.json(
+        {
+          error:
+            "Chỉ Super Admin mới có quyền chỉnh sửa cấu hình mặc định Kho Tổng. Vui lòng tùy chỉnh thông tin liên hệ & Telegram riêng ở mục Hồ sơ nhánh của bạn.",
+        },
+        { status: 403 }
+      );
+    }
     const body = await request.json().catch(() => null);
     const parsed = settingsSchema.safeParse(body);
     if (!parsed.success) {

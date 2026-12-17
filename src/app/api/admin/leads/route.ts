@@ -3,6 +3,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import {
+  buildOwnedScopeWhere,
+  canManageLead,
+  getEffectiveOwnerAdminId,
+} from "@/lib/admin-scope";
+import {
   generateTempPassword,
   getClientMeta,
   hashPassword,
@@ -18,6 +23,7 @@ export async function GET() {
     if (auth.response) return auth.response;
 
     const leads = await prisma.wholesaleLead.findMany({
+      where: buildOwnedScopeWhere(auth.user),
       orderBy: { createdAt: "desc" },
       take: 200,
     });
@@ -69,6 +75,13 @@ export async function PATCH(request: Request) {
         { status: 404 }
       );
     }
+    if (!canManageLead(admin, lead)) {
+      return NextResponse.json(
+        { error: "Yêu cầu đăng ký này thuộc nhánh Admin khác, bạn không có quyền thao tác" },
+        { status: 403 }
+      );
+    }
+    const effectiveOwnerAdminId = getEffectiveOwnerAdminId(admin);
 
     if (action === "MARK_CONTACTED" || action === "ARCHIVE") {
       const nextStatus = action === "MARK_CONTACTED" ? "CONTACTED" : "ARCHIVED";
@@ -88,12 +101,29 @@ export async function PATCH(request: Request) {
     );
     const existingUser = await prisma.user.findFirst({
       where: { phone: { in: phoneCandidates } },
-      select: { id: true, shopName: true, phone: true },
+      select: { id: true, shopName: true, phone: true, ownerAdminId: true },
     });
     if (existingUser) {
+      if (
+        existingUser.ownerAdminId &&
+        effectiveOwnerAdminId &&
+        existingUser.ownerAdminId !== effectiveOwnerAdminId
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Số điện thoại này đã là đại lý đang hoạt động thuộc nhánh Admin khác trong hệ thống.",
+          },
+          { status: 409 }
+        );
+      }
       const [linkedExisting, updatedLead] = await prisma.$transaction([
         prisma.order.updateMany({
-          where: { userId: null, assignedPhone: { in: phoneCandidates } },
+          where: {
+            userId: null,
+            assignedPhone: { in: phoneCandidates },
+            OR: [{ ownerAdminId: null }, { ownerAdminId: effectiveOwnerAdminId }],
+          },
           data: { userId: existingUser.id },
         }),
         prisma.wholesaleLead.update({
@@ -138,6 +168,7 @@ export async function PATCH(request: Request) {
               .filter(Boolean)
               .join(" · "),
             role: "CUSTOMER",
+            ownerAdminId: lead.ownerAdminId || effectiveOwnerAdminId,
             status: "ACTIVE",
             isActive: true,
             mustChangePassword: true,
@@ -156,7 +187,14 @@ export async function PATCH(request: Request) {
         });
 
         const linked = await tx.order.updateMany({
-          where: { userId: null, assignedPhone: { in: phoneCandidates } },
+          where: {
+            userId: null,
+            assignedPhone: { in: phoneCandidates },
+            OR: [
+              { ownerAdminId: null },
+              { ownerAdminId: lead.ownerAdminId || effectiveOwnerAdminId },
+            ],
+          },
           data: { userId: user.id },
         });
 

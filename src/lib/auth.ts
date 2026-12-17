@@ -4,8 +4,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateSessionToken, hashToken } from "@/lib/security";
 import {
-  hasPermission,
+  hasUserPermission,
   normalizeRole,
+  parseCustomPermissions,
   type AdminPermission,
   type UserRole,
 } from "@/lib/rbac";
@@ -14,6 +15,7 @@ export const SESSION_COOKIE = "ptw_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 const SLIDING_RENEW_THRESHOLD_MS = 1000 * 60 * 60 * 24 * 3; // Renew when < 3 days left
 let lastSessionPruneAt = 0;
+let superAdminBootstrapped = false;
 
 export interface SessionUser {
   id: string;
@@ -33,6 +35,9 @@ export interface SessionUser {
   taxAddress: string;
   invoiceEmail: string;
   role: UserRole;
+  isSuperAdmin: boolean;
+  ownerAdminId: string | null;
+  customPermissions: AdminPermission[] | null;
   status: "ACTIVE" | "SUSPENDED";
   mustChangePassword: boolean;
   allowBelowMinOrder: boolean;
@@ -176,6 +181,12 @@ export async function getSessionUser(): Promise<SessionUser | null> {
           taxAddress: true,
           invoiceEmail: true,
           role: true,
+          isSuperAdmin: true,
+          ownerAdminId: true,
+          ownerAdmin: {
+            select: { isActive: true, status: true },
+          },
+          customPermissionsJson: true,
           status: true,
           isActive: true,
           mustChangePassword: true,
@@ -207,6 +218,16 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!user || !user.isActive || user.status !== "ACTIVE") {
     return null;
   }
+  // If a staff member's owning Admin branch is suspended/inactive, block staff access immediately
+  const normRoleCheck = normalizeRole(user.role);
+  if (
+    normRoleCheck !== "CUSTOMER" &&
+    normRoleCheck !== "ADMIN" &&
+    user.ownerAdmin &&
+    (!user.ownerAdmin.isActive || user.ownerAdmin.status !== "ACTIVE")
+  ) {
+    return null;
+  }
 
   // Sliding session touch / renewal (best-effort, non-blocking)
   const timeLeft = session.expiresAt.getTime() - now.getTime();
@@ -230,6 +251,43 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       .catch(() => {});
   }
 
+  const normRole = normalizeRole(user.role);
+  let isSuperAdmin = Boolean(user.isSuperAdmin);
+
+  // One-time bootstrap: if this is an ADMIN and no Super Admin exists yet in DB,
+  // promote the earliest active ADMIN so existing installations work immediately.
+  if (normRole === "ADMIN" && !isSuperAdmin && !superAdminBootstrapped) {
+    superAdminBootstrapped = true;
+    const existingSuper = await prisma.user
+      .findFirst({
+        where: { role: "ADMIN", isSuperAdmin: true, isActive: true },
+        select: { id: true },
+      })
+      .catch(() => null);
+    if (!existingSuper) {
+      const earliestAdmin = await prisma.user
+        .findFirst({
+          where: { role: "ADMIN", isActive: true },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        })
+        .catch(() => null);
+      if (earliestAdmin) {
+        await prisma.user
+          .update({
+            where: { id: earliestAdmin.id },
+            data: { isSuperAdmin: true },
+          })
+          .catch(() => {});
+        if (earliestAdmin.id === user.id) {
+          isSuperAdmin = true;
+        }
+      }
+    }
+  } else if (isSuperAdmin) {
+    superAdminBootstrapped = true;
+  }
+
   return {
     id: user.id,
     sessionId: session.id,
@@ -247,7 +305,10 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     taxCode: user.taxCode,
     taxAddress: user.taxAddress,
     invoiceEmail: user.invoiceEmail,
-    role: normalizeRole(user.role),
+    role: normRole,
+    isSuperAdmin,
+    ownerAdminId: user.ownerAdminId || null,
+    customPermissions: parseCustomPermissions(user.customPermissionsJson),
     status: "ACTIVE",
     mustChangePassword: Boolean(user.mustChangePassword),
     allowBelowMinOrder: Boolean(user.allowBelowMinOrder),
@@ -302,7 +363,7 @@ export async function requireAdminPermission(
       ),
     };
   }
-  if (!hasPermission(user.role, permission)) {
+  if (!hasUserPermission(user, permission)) {
     return {
       response: NextResponse.json(
         { error: "Bạn không có quyền thực hiện thao tác này" },
@@ -324,7 +385,7 @@ export async function requireAdminPagePermission(
   if (!user || user.mustChangePassword) {
     redirect("/login?next=/admin");
   }
-  if (!hasPermission(user.role, permission)) {
+  if (!hasUserPermission(user, permission)) {
     redirect("/admin");
   }
   return user;

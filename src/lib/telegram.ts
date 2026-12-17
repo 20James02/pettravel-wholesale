@@ -1,4 +1,5 @@
 import { getFreshWholesaleSettings } from "@/lib/settings";
+import { resolveTelegramDestination } from "@/lib/admin-scope";
 import { formatVnd } from "@/lib/text";
 
 export function escapeTelegramHtml(raw: string): string {
@@ -273,23 +274,28 @@ export async function notifyNewOrderTelegram(params: {
   itemCount: number;
   totalAmount: number;
   voucherCode?: string;
+  ownerAdminId?: string | null;
+  ownerAdminTag?: string;
 }) {
   try {
-    const settings = await getFreshWholesaleSettings();
-    if (!settings.telegramAlertOnOrder || !settings.telegramBotToken || !settings.telegramChatId) return;
+    const dest = await resolveTelegramDestination(params.ownerAdminId, "order");
+    if (!dest) return;
+    const tagBadge = (params.ownerAdminTag || dest.tagName)
+      ? ` [${escapeTelegramHtml(params.ownerAdminTag || dest.tagName)}]`
+      : "";
     const voucherLine = params.voucherCode
       ? `\n🏷 Voucher: <code>${escapeTelegramHtml(params.voucherCode)}</code>`
       : "";
     const msg =
-      `🛒 <b>ĐƠN SỈ MỚI — LyePet WholeSale</b>\n` +
+      `🛒 <b>ĐƠN SỈ MỚI${tagBadge} — LyePet WholeSale</b>\n` +
       `• Mã đơn: <code>${escapeTelegramHtml(params.orderCode)}</code>\n` +
       `• Đại lý: <b>${escapeTelegramHtml(params.shopName || params.customerName)}</b> (${escapeTelegramHtml(params.phone)})\n` +
       `• Số lượng: <b>${params.itemCount}</b> SP\n` +
       `• Tổng tiền: <b>${escapeTelegramHtml(formatVnd(params.totalAmount))}</b>` +
       voucherLine;
     await sendTelegramAlert(msg, {
-      botToken: settings.telegramBotToken,
-      chatId: settings.telegramChatId,
+      botToken: dest.botToken,
+      chatId: dest.chatId,
     });
   } catch {
     // Never fail caller
@@ -301,22 +307,27 @@ export async function notifyOrderCancelledTelegram(params: {
   cancelledBy: string;
   totalAmount: number;
   reason?: string;
+  ownerAdminId?: string | null;
+  ownerAdminTag?: string;
 }) {
   try {
-    const settings = await getFreshWholesaleSettings();
-    if (!settings.telegramAlertOnCancel || !settings.telegramBotToken || !settings.telegramChatId) return;
+    const dest = await resolveTelegramDestination(params.ownerAdminId, "cancel");
+    if (!dest) return;
+    const tagBadge = (params.ownerAdminTag || dest.tagName)
+      ? ` [${escapeTelegramHtml(params.ownerAdminTag || dest.tagName)}]`
+      : "";
     const reasonLine = params.reason
       ? `\n• Lý do: ${escapeTelegramHtml(params.reason)}`
       : "";
     const msg =
-      `⚠️ <b>HỦY ĐƠN — LyePet WholeSale</b>\n` +
+      `⚠️ <b>HỦY ĐƠN${tagBadge} — LyePet WholeSale</b>\n` +
       `• Mã đơn: <code>${escapeTelegramHtml(params.orderCode)}</code>\n` +
       `• Thực hiện bởi: <b>${escapeTelegramHtml(params.cancelledBy)}</b>\n` +
       `• Giá trị: <b>${escapeTelegramHtml(formatVnd(params.totalAmount))}</b>` +
       reasonLine;
     await sendTelegramAlert(msg, {
-      botToken: settings.telegramBotToken,
-      chatId: settings.telegramChatId,
+      botToken: dest.botToken,
+      chatId: dest.chatId,
     });
   } catch {
     // Never fail caller
@@ -355,10 +366,15 @@ export async function notifyNewLeadTelegram(params: {
   interestedCats?: string;
   note?: string;
   utmSource?: string;
+  ownerAdminId?: string | null;
+  ownerAdminTag?: string;
 }) {
   try {
-    const settings = await getFreshWholesaleSettings();
-    if (!settings.telegramBotToken || !settings.telegramChatId) return;
+    const dest = await resolveTelegramDestination(params.ownerAdminId, "lead");
+    if (!dest) return;
+    const tagBadge = (params.ownerAdminTag || dest.tagName)
+      ? ` [${escapeTelegramHtml(params.ownerAdminTag || dest.tagName)}]`
+      : "";
     const shopTypeLabels: Record<string, string> = {
       PET_SHOP: "Pet Shop bán lẻ",
       GROOMING_SPA: "Spa & Grooming",
@@ -367,7 +383,7 @@ export async function notifyNewLeadTelegram(params: {
       NEW_SHOP: "Chuẩn bị mở Pet Shop",
     };
     const msg =
-      `🔥 <b>KHÁCH SỈ MỚI ĐĂNG KÝ — LyePet WholeSale</b>\n` +
+      `🔥 <b>KHÁCH SỈ MỚI ĐĂNG KÝ${tagBadge} — LyePet WholeSale</b>\n` +
       `• Cửa hàng: <b>${escapeTelegramHtml(params.shopName)}</b>` +
       (params.contactName ? ` (${escapeTelegramHtml(params.contactName)})` : "") +
       `\n• SĐT / Zalo: <code>${escapeTelegramHtml(params.phone)}</code> (https://zalo.me/${escapeTelegramHtml(params.phone.replace(/\D/g, ""))})\n` +
@@ -379,8 +395,8 @@ export async function notifyNewLeadTelegram(params: {
       (params.utmSource ? `\n• Nguồn: ${escapeTelegramHtml(params.utmSource)}` : "");
 
     await sendTelegramAlert(msg, {
-      botToken: settings.telegramBotToken,
-      chatId: settings.telegramChatId,
+      botToken: dest.botToken,
+      chatId: dest.chatId,
     });
   } catch {
     // Never fail caller
@@ -396,20 +412,25 @@ export async function notifyOrderMergedTelegram(params: {
   addedValue: number;
   newTotalAmount: number;
   addedSummary: string;
+  ownerAdminId?: string | null;
+  ownerAdminTag?: string;
 }) {
   try {
-    const settings = await getFreshWholesaleSettings();
-    if (!settings.telegramAlertOnOrder || !settings.telegramBotToken || !settings.telegramChatId) return;
+    const dest = await resolveTelegramDestination(params.ownerAdminId, "order");
+    if (!dest) return;
+    const tagBadge = (params.ownerAdminTag || dest.tagName)
+      ? ` [${escapeTelegramHtml(params.ownerAdminTag || dest.tagName)}]`
+      : "";
     const msg =
-      `➕ <b>GỘP THÊM HÀNG VÀO ĐƠN — LyePet WholeSale</b>\n` +
+      `➕ <b>GỘP THÊM HÀNG VÀO ĐƠN${tagBadge} — LyePet WholeSale</b>\n` +
       `• Mã đơn: <code>${escapeTelegramHtml(params.orderCode)}</code>\n` +
       `• Đại lý: <b>${escapeTelegramHtml(params.shopName || params.customerName)}</b> (${escapeTelegramHtml(params.phone)})\n` +
       `• Bổ sung: <b>+${params.addedUnits}</b> SP (+<b>${escapeTelegramHtml(formatVnd(params.addedValue))}</b>)\n` +
       `• Chi tiết: ${escapeTelegramHtml(params.addedSummary.slice(0, 260))}\n` +
       `• Tổng đơn mới: <b>${escapeTelegramHtml(formatVnd(params.newTotalAmount))}</b>`;
     await sendTelegramAlert(msg, {
-      botToken: settings.telegramBotToken,
-      chatId: settings.telegramChatId,
+      botToken: dest.botToken,
+      chatId: dest.chatId,
     });
   } catch {
     // Never fail caller

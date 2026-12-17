@@ -414,6 +414,8 @@ export async function POST(
         addedValue: result.addedValue,
         newTotalAmount: result.order.totalAmount,
         addedSummary: result.addedSummary,
+        ownerAdminId: result.order.ownerAdminId,
+        ownerAdminTag: result.order.ownerAdminTag || undefined,
       });
       if (lowStockAlerts.length > 0) {
         await notifyLowStockTelegram(lowStockAlerts);

@@ -1,8 +1,9 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireAdminPermission } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { requireActiveUser } from "@/lib/auth";
+import { hasUserPermission } from "@/lib/rbac";
+import { canMutateOrder } from "@/lib/admin-scope";
 import { getClientMeta, isSafeMediaUrl, sanitizeOrderForRole } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 import { notifyOrderCancelledTelegram } from "@/lib/telegram";
@@ -55,9 +56,18 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireAdminPermission("orders:edit");
+    const auth = await requireActiveUser();
     if (auth.response) return auth.response;
     const user = auth.user;
+
+    const canEditOrder = hasUserPermission(user, "orders:edit");
+    const canConfirmPayment = hasUserPermission(user, "orders:confirm_payment");
+    if (!canEditOrder && !canConfirmPayment) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền thực hiện thao tác này" },
+        { status: 403 }
+      );
+    }
 
     const { id } = await context.params;
     const body = await request.json().catch(() => null);
@@ -66,9 +76,31 @@ export async function PATCH(
       return NextResponse.json({ error: "Dữ liệu cập nhật không hợp lệ" }, { status: 400 });
     }
 
+    // Callers with ONLY orders:confirm_payment (e.g. ACCOUNTANT) may only update paymentStatus / depositAmount
+    if (!canEditOrder) {
+      const triesNonPaymentEdit =
+        parsed.data.status !== undefined ||
+        parsed.data.shippingMethod !== undefined ||
+        parsed.data.shippingConfirmedByAdmin !== undefined ||
+        parsed.data.trackingNote !== undefined ||
+        parsed.data.shippingFee !== undefined ||
+        parsed.data.discountAmount !== undefined ||
+        parsed.data.note !== undefined ||
+        parsed.data.items !== undefined;
+      if (triesNonPaymentEdit) {
+        return NextResponse.json(
+          {
+            error:
+              "Vai trò của bạn chỉ có quyền xác nhận đặt cọc / thanh toán, không có quyền chỉnh sửa thông tin đơn hàng",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     if (
       parsed.data.paymentStatus !== undefined &&
-      !hasPermission(user.role, "orders:confirm_payment")
+      !canConfirmPayment
     ) {
       return NextResponse.json(
         { error: "Bạn không có quyền xác nhận/thay đổi trạng thái thanh toán" },
@@ -94,10 +126,22 @@ export async function PATCH(
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
+    // Strict Rule A1: Only the Admin owning this order's branch (and their staff) may mutate it
+    if (!canMutateOrder(user, existing)) {
+      return NextResponse.json(
+        {
+          error: existing.ownerAdminTag
+            ? `Đơn hàng này thuộc quyền xử lý của nhánh [${existing.ownerAdminTag}]. Bạn chỉ có quyền xem để đối soát minh bạch.`
+            : "Đơn hàng này không thuộc nhánh của bạn, bạn chỉ có quyền xem.",
+        },
+        { status: 403 }
+      );
+    }
+
     if (
       parsed.data.depositAmount !== undefined &&
       parsed.data.depositAmount !== existing.depositAmount &&
-      !hasPermission(user.role, "orders:confirm_payment")
+      !hasUserPermission(user, "orders:confirm_payment")
     ) {
       return NextResponse.json(
         { error: "Bạn không có quyền thay đổi số tiền đặt cọc của đơn hàng" },
@@ -563,6 +607,8 @@ export async function PATCH(
           cancelledBy: `${user.fullName} (Admin)`,
           totalAmount: existing.totalAmount,
           reason: parsed.data.note || undefined,
+          ownerAdminId: existing.ownerAdminId,
+          ownerAdminTag: existing.ownerAdminTag || undefined,
         });
       });
     }

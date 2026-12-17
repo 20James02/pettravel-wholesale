@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
+import { canManageCustomer } from "@/lib/admin-scope";
 import { isValidContactPhone, normalizeContactPhone } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
         select: {
           id: true,
           role: true,
+          ownerAdminId: true,
           fullName: true,
           shopName: true,
           phone: true,
@@ -44,13 +46,19 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    const customer = matched && matched.role === "CUSTOMER" ? matched : null;
+    const belongsToOtherBranch =
+      Boolean(matched && matched.role === "CUSTOMER" && !canManageCustomer(auth.user, matched));
+    const customer =
+      matched && matched.role === "CUSTOMER" && !belongsToOtherBranch
+        ? matched
+        : null;
 
     return NextResponse.json(
       {
         valid: true,
         normalizedPhone: normalized,
         customer,
+        belongsToOtherBranch,
         unlinkedOrdersCount,
       },
       { headers: { "Cache-Control": "private, no-store" } }
