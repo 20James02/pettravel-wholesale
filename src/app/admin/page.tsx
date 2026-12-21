@@ -174,114 +174,114 @@ export default async function AdminDashboardPage() {
       {/* Analytics: Traffic (Guest vs Customer), Conversion Funnel, Devices & Loyalty Tiers */}
       <AdminAnalyticsDashboard />
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Doanh thu 30 ngày</span>
-            <TrendingUp className="h-4 w-4 text-teal-600" />
+      {/* KPI Row — compact 2x2 grid on mobile, 4 cols on desktop */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500 sm:text-xs">
+            <span className="truncate">Doanh thu 30 ngày</span>
+            <TrendingUp className="h-3.5 w-3.5 shrink-0 text-teal-600 sm:h-4 sm:w-4" />
           </div>
-          <div className="mt-2 text-xl font-extrabold tabular-nums text-slate-900">
+          <div className="mt-1.5 truncate text-base font-extrabold tabular-nums text-slate-900 sm:mt-2 sm:text-xl">
             {formatVnd(revenue30d)}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Hôm nay: <strong className="text-teal-700">{formatVnd(revenueToday)}</strong> ({ordersToday} đơn)
+          <div className="mt-1 truncate text-[10px] text-slate-500 sm:text-[11px]">
+            Hôm nay: <strong className="text-teal-700">{formatVnd(revenueToday)}</strong> ({ordersToday})
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Đã thu cọc / CK (30 ngày)</span>
-            <CreditCard className="h-4 w-4 text-emerald-600" />
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500 sm:text-xs">
+            <span className="truncate">Đã thu cọc / CK</span>
+            <CreditCard className="h-3.5 w-3.5 shrink-0 text-emerald-600 sm:h-4 sm:w-4" />
           </div>
-          <div className="mt-2 text-xl font-extrabold tabular-nums text-emerald-700">
+          <div className="mt-1.5 truncate text-base font-extrabold tabular-nums text-emerald-700 sm:mt-2 sm:text-xl">
             {formatVnd(confirmedDepositTotal)}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Còn phải thu (COD): <strong className="text-slate-800">{formatVnd(codReceivableTotal)}</strong>
+          <div className="mt-1 truncate text-[10px] text-slate-500 sm:text-[11px]">
+            COD: <strong className="text-slate-800">{formatVnd(codReceivableTotal)}</strong>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Tổng đại lý sỉ</span>
-            <Users className="h-4 w-4 text-indigo-600" />
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500 sm:text-xs">
+            <span className="truncate">Tổng đại lý sỉ</span>
+            <Users className="h-3.5 w-3.5 shrink-0 text-indigo-600 sm:h-4 sm:w-4" />
           </div>
-          <div className="mt-2 text-xl font-extrabold tabular-nums text-slate-900">
+          <div className="mt-1.5 text-base font-extrabold tabular-nums text-slate-900 sm:mt-2 sm:text-xl">
             {totalDealers}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {orders30d.length} đơn hàng hợp lệ trong 30 ngày
+          <div className="mt-1 truncate text-[10px] text-slate-500 sm:text-[11px]">
+            {orders30d.length} đơn hợp lệ (30 ngày)
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Cảnh báo tồn kho</span>
-            <AlertTriangle className="h-4 w-4 text-amber-600" />
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500 sm:text-xs">
+            <span className="truncate">Cảnh báo tồn kho</span>
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 sm:h-4 sm:w-4" />
           </div>
-          <div className="mt-2 text-xl font-extrabold tabular-nums text-amber-700">
+          <div className="mt-1.5 text-base font-extrabold tabular-nums text-amber-700 sm:mt-2 sm:text-xl">
             {lowStockCount + outOfStockCount} SKU
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {lowStockCount} sắp hết · {outOfStockCount} hết hàng
+          <div className="mt-1 truncate text-[10px] text-slate-500 sm:text-[11px]">
+            {lowStockCount} sắp hết · {outOfStockCount} hết
           </div>
         </div>
       </div>
 
-      {/* Action Center */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Action Center — compact 2x2 grid on mobile */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         <Link
           href="/admin/orders?status=PENDING"
-          className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50/70 p-4 hover:bg-amber-100/70"
+          className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 hover:bg-amber-100/70 sm:p-4"
         >
-          <div>
-            <div className="text-xs font-bold text-amber-900">Đơn chờ liên hệ Zalo</div>
-            <div className="mt-1 text-2xl font-extrabold text-amber-700">{pendingOrders}</div>
+          <div className="min-w-0">
+            <div className="truncate text-[11px] font-bold text-amber-900 sm:text-xs">Đơn chờ Zalo</div>
+            <div className="mt-1 text-xl font-extrabold tabular-nums text-amber-700 sm:text-2xl">{pendingOrders}</div>
           </div>
-          <ClipboardList className="h-7 w-7 text-amber-600/70" />
+          <ClipboardList className="h-5 w-5 shrink-0 text-amber-600/70 sm:h-7 sm:w-7" />
         </Link>
 
         <Link
           href="/admin/orders?payment=AWAITING_CONFIRMATION"
-          className="flex items-center justify-between rounded-2xl border border-sky-200 bg-sky-50/70 p-4 hover:bg-sky-100/70"
+          className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50/70 p-3 hover:bg-sky-100/70 sm:p-4"
         >
-          <div>
-            <div className="text-xs font-bold text-sky-900">Chờ duyệt chuyển khoản</div>
-            <div className="mt-1 text-2xl font-extrabold text-sky-700">{awaitingPayOrders}</div>
+          <div className="min-w-0">
+            <div className="truncate text-[11px] font-bold text-sky-900 sm:text-xs">Chờ duyệt CK</div>
+            <div className="mt-1 text-xl font-extrabold tabular-nums text-sky-700 sm:text-2xl">{awaitingPayOrders}</div>
           </div>
-          <CreditCard className="h-7 w-7 text-sky-600/70" />
+          <CreditCard className="h-5 w-5 shrink-0 text-sky-600/70 sm:h-7 sm:w-7" />
         </Link>
 
         <Link
           href="/admin/invoices"
-          className="flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50/70 p-4 hover:bg-rose-100/70"
+          className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/70 p-3 hover:bg-rose-100/70 sm:p-4"
         >
-          <div>
-            <div className="text-xs font-bold text-rose-900">Chờ xuất Hóa đơn PDF</div>
-            <div className="mt-1 text-2xl font-extrabold text-rose-700">{pendingInvoices}</div>
+          <div className="min-w-0">
+            <div className="truncate text-[11px] font-bold text-rose-900 sm:text-xs">Chờ Hóa đơn PDF</div>
+            <div className="mt-1 text-xl font-extrabold tabular-nums text-rose-700 sm:text-2xl">{pendingInvoices}</div>
           </div>
-          <FileText className="h-7 w-7 text-rose-600/70" />
+          <FileText className="h-5 w-5 shrink-0 text-rose-600/70 sm:h-7 sm:w-7" />
         </Link>
 
         <Link
           href="/admin/products?stock=LOW_STOCK"
-          className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 hover:border-teal-500"
+          className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 hover:border-teal-500 sm:p-4"
         >
-          <div>
-            <div className="text-xs font-bold text-slate-800">SKU cần nhập thêm</div>
-            <div className="mt-1 text-2xl font-extrabold text-slate-900">
+          <div className="min-w-0">
+            <div className="truncate text-[11px] font-bold text-slate-800 sm:text-xs">SKU cần nhập</div>
+            <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">
               {lowStockCount + outOfStockCount}
             </div>
           </div>
-          <Package className="h-7 w-7 text-slate-400" />
+          <Package className="h-5 w-5 shrink-0 text-slate-400 sm:h-7 sm:w-7" />
         </Link>
       </div>
 
-      {/* 14-day Revenue Chart */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
+      {/* 14-day Revenue Chart — contained horizontal scroll on small screens */}
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-5">
+        <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
+          <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-900">
               Biểu đồ doanh thu 14 ngày gần nhất
             </h2>
@@ -290,37 +290,39 @@ export default async function AdminDashboardPage() {
             </p>
           </div>
         </div>
-        <div className="flex h-40 items-end gap-1.5 sm:gap-2.5">
-          {dayBuckets.map((b) => {
-            const pct = b.revenue > 0 ? Math.max(8, Math.round((b.revenue / maxDayRev) * 100)) : 3;
-            return (
-              <div
-                key={b.key}
-                className="group flex flex-1 flex-col items-center gap-1.5"
-                title={`${b.label}: ${formatVnd(b.revenue)} (${b.count} đơn)`}
-              >
-                <div className="relative flex h-32 w-full items-end justify-center">
-                  <div
-                    style={{ height: `${pct}%` }}
-                    className={`w-full max-w-[32px] rounded-t-lg transition-all ${
-                      b.revenue > 0
-                        ? "bg-teal-600 group-hover:bg-teal-700"
-                        : "bg-slate-100"
-                    }`}
-                  />
+        <div className="overflow-x-auto pb-1">
+          <div className="flex h-40 min-w-[420px] items-end gap-1.5 sm:min-w-0 sm:gap-2.5">
+            {dayBuckets.map((b) => {
+              const pct = b.revenue > 0 ? Math.max(8, Math.round((b.revenue / maxDayRev) * 100)) : 3;
+              return (
+                <div
+                  key={b.key}
+                  className="group flex min-w-0 flex-1 flex-col items-center gap-1.5"
+                  title={`${b.label}: ${formatVnd(b.revenue)} (${b.count} đơn)`}
+                >
+                  <div className="relative flex h-32 w-full items-end justify-center">
+                    <div
+                      style={{ height: `${pct}%` }}
+                      className={`w-full max-w-[32px] rounded-t-lg transition-all ${
+                        b.revenue > 0
+                          ? "bg-teal-600 group-hover:bg-teal-700"
+                          : "bg-slate-100"
+                      }`}
+                    />
+                  </div>
+                  <span className="whitespace-nowrap text-[10px] font-medium text-slate-500">
+                    {b.label}
+                  </span>
                 </div>
-                <span className="text-[10px] font-medium text-slate-500">
-                  {b.label}
-                </span>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* Bottom Grid: Top SKUs, Top Dealers, Recent Orders */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900">Top SKU bán chạy</h2>
             <Link
@@ -356,7 +358,7 @@ export default async function AdminDashboardPage() {
           )}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900">Top Đại lý (30 ngày)</h2>
             <Link
@@ -388,7 +390,7 @@ export default async function AdminDashboardPage() {
       </div>
 
       {/* Recent Orders */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">Đơn hàng gần nhất</h2>
           <Link

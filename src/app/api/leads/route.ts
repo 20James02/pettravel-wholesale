@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import {
   ADMIN_REF_COOKIE,
+  getDefaultOrganicAdmin,
   resolveEffectiveSettingsForVisitor,
 } from "@/lib/admin-scope";
 import {
@@ -93,16 +94,23 @@ export async function POST(request: Request) {
     const normalizedPhone = normalizeContactPhone(d.phone, contactChannel);
     const catsStr = d.interestedCats.join(", ");
 
-    // Resolve owning Admin strictly from server-side cookie (never trust client payload)
+    // Resolve owning Admin strictly from server-side cookie (never trust client payload).
+    // Organic registrations from the root URL (no branch cookie) default to James Admin.
     const cookieStore = await cookies();
     const refSlugCookie = cookieStore.get(ADMIN_REF_COOKIE)?.value || null;
     const visitorCtx = await resolveEffectiveSettingsForVisitor({
       sessionUser: null,
       refSlugCookie,
     });
-    const resolvedOwnerAdminId = visitorCtx.resolvedAdminId;
-    const resolvedRefSlug = visitorCtx.resolvedRefSlug;
-    const resolvedTagName = visitorCtx.resolvedTagName;
+    const fallbackAdmin = visitorCtx.resolvedAdminId
+      ? null
+      : await getDefaultOrganicAdmin();
+    const resolvedOwnerAdminId =
+      visitorCtx.resolvedAdminId || fallbackAdmin?.userId || null;
+    const resolvedRefSlug =
+      visitorCtx.resolvedRefSlug || fallbackAdmin?.refSlug || "";
+    const resolvedTagName =
+      visitorCtx.resolvedTagName || fallbackAdmin?.tagName || "";
 
     const created = await prisma.wholesaleLead.create({
       data: {

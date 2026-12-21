@@ -570,7 +570,7 @@ export function AdminAnalyticsDashboard() {
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Daily Traffic Bar Chart */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-2">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
@@ -689,7 +689,7 @@ export function AdminAnalyticsDashboard() {
 
           {/* Peak Hour Heatmap + UTM Channels */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-2">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                   <Clock className="h-4 w-4 text-teal-700" />

@@ -202,7 +202,7 @@ export function Header({
     }`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-slate-950/95 text-slate-100 shadow-sm backdrop-blur-md print:hidden">
+    <header className="sticky top-0 z-40 w-full max-w-full border-b border-slate-800/90 bg-slate-950/95 text-slate-100 shadow-sm backdrop-blur-md print:hidden">
       <div className="mx-auto flex max-w-[1440px] items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-5 lg:px-6">
         {/* Brand */}
         <Link href="/" className="flex shrink-0 items-center gap-2">

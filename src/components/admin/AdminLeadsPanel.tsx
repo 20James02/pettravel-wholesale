@@ -205,9 +205,9 @@ export function AdminLeadsPanel() {
           {visible.map((lead) => (
             <div
               key={lead.id}
-              className="flex flex-wrap items-center justify-between gap-3 py-2.5"
+              className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-bold text-slate-900">{lead.shopName}</span>
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
@@ -229,7 +229,7 @@ export function AdminLeadsPanel() {
                         : "Đã liên hệ"}
                   </span>
                   {lead.utmSource && (
-                    <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
+                    <span className="max-w-full truncate rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
                       Nguồn: {lead.utmSource}
                     </span>
                   )}
@@ -244,7 +244,7 @@ export function AdminLeadsPanel() {
                     {lead.contactChannel === "WHATSAPP" ? "WhatsApp" : "Zalo"}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-600">
+                <div className="break-words text-[11px] text-slate-600">
                   {lead.contactName ? `${lead.contactName} · ` : ""}
                   <strong className="font-mono text-slate-900">{lead.phone}</strong>
                   {lead.address ? ` · ${lead.address}` : ""} ·{" "}
@@ -253,7 +253,7 @@ export function AdminLeadsPanel() {
                   </span>
                 </div>
                 {(lead.interestedCats || lead.note) && (
-                  <div className="text-[11px] text-slate-500">
+                  <div className="break-words text-[11px] text-slate-500">
                     {lead.interestedCats && (
                       <span>Quan tâm: {lead.interestedCats}</span>
                     )}
@@ -262,7 +262,7 @@ export function AdminLeadsPanel() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                 <a
                   href={
                     lead.contactChannel === "WHATSAPP"

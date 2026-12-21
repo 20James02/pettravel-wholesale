@@ -310,10 +310,75 @@ const profileBySlugCache = new Map<
   string,
   { value: CachedProfileRecord | null; expiresAt: number }
 >();
+let defaultOrganicAdminCache: {
+  value: { userId: string; refSlug: string; tagName: string; tagColor: AdminTagColor } | null;
+  expiresAt: number;
+} | null = null;
 
 export function invalidateAdminProfileCache() {
   profileByUserIdCache.clear();
   profileBySlugCache.clear();
+  defaultOrganicAdminCache = null;
+}
+
+/**
+ * Resolves the default Branch Admin assigned to organic registrations from the root URL
+ * (visitors without a branch referral cookie). Defaults to James Admin (0989626638 / tag "James"),
+ * configurable via DEFAULT_ORGANIC_ADMIN_ID env var.
+ */
+export async function getDefaultOrganicAdmin(): Promise<{
+  userId: string;
+  refSlug: string;
+  tagName: string;
+  tagColor: AdminTagColor;
+} | null> {
+  const now = Date.now();
+  if (defaultOrganicAdminCache && defaultOrganicAdminCache.expiresAt > now) {
+    return defaultOrganicAdminCache.value;
+  }
+
+  const envId = process.env.DEFAULT_ORGANIC_ADMIN_ID?.trim();
+  const candidates = await prisma.user.findMany({
+    where: {
+      role: "ADMIN",
+      isSuperAdmin: false,
+      isActive: true,
+      status: "ACTIVE",
+    },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      adminProfile: {
+        select: { refSlug: true, tagName: true, tagColor: true },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  const picked =
+    (envId ? candidates.find((c) => c.id === envId) : undefined) ||
+    candidates.find((c) => c.phone === "0989626638") ||
+    candidates.find((c) =>
+      (c.adminProfile?.tagName || c.fullName).toLowerCase().includes("james")
+    ) ||
+    candidates.find((c) => Boolean(c.adminProfile)) ||
+    candidates[0];
+
+  const resolved = picked
+    ? {
+        userId: picked.id,
+        refSlug: picked.adminProfile?.refSlug || "",
+        tagName: picked.adminProfile?.tagName || picked.fullName,
+        tagColor: normalizeTagColor(picked.adminProfile?.tagColor),
+      }
+    : null;
+
+  defaultOrganicAdminCache = {
+    value: resolved,
+    expiresAt: now + PROFILE_CACHE_TTL_MS,
+  };
+  return resolved;
 }
 
 async function getCachedProfileByUserId(
