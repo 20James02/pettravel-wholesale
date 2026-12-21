@@ -28,6 +28,7 @@ import { useSettings } from "@/components/SettingsProvider";
 import { useI18n } from "@/components/I18nProvider";
 import { useContactChannel } from "@/components/ContactChannelProvider";
 import { buildOrderContactUrl } from "@/lib/contact-channel";
+import { groupOrderItems } from "@/lib/order-grouping";
 import {
   BANK_INFO,
   ORDER_STATUS_META,
@@ -837,59 +838,115 @@ export default function OrderDetailPage({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-8">
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-600">
-              {isVi
-                ? `Chi tiết hàng đặt (${order.items.length} SKU)`
-                : `Ordered Items (${order.items.length} SKU)`}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-600 sm:px-5">
+              <span>
+                {isVi
+                  ? `Chi tiết hàng đặt (${order.items.length} phân loại · ${order.items.reduce((s, i) => s + i.quantity, 0)} SP)`
+                  : `Ordered Items (${order.items.length} variants · ${order.items.reduce((s, i) => s + i.quantity, 0)} pcs)`}
+              </span>
             </div>
-            <div className="divide-y divide-slate-100 px-5">
-              {order.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-start justify-between gap-3 py-3 text-xs"
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    {item.imageUrl ? (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.variantName || item.productName}
-                        className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-slate-50 object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 font-mono text-[10px] font-bold text-slate-400">
-                        {item.sku.slice(0, 4)}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                        {item.sku}
-                      </span>
-                      <span className="font-bold text-slate-900">
-                        {item.productName}
-                      </span>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {item.variantName} · {formatPrice(item.unitPrice)}/
-                        {item.packUnit}
-                      </div>
-                      {item.note && (
-                        <div className="mt-0.5 text-[11px] italic text-teal-700">
-                          {isVi ? "Ghi chú SKU" : "SKU Note"}: {item.note}
-                        </div>
-                      )}
-                    </div>
+            <div className="divide-y divide-slate-200">
+              {groupOrderItems(order.items).map((catGroup) => (
+                <div key={catGroup.categoryKey}>
+                  <div className="flex items-center justify-between bg-slate-100/80 px-4 py-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-700 sm:px-5">
+                    <span>{catGroup.categoryName}</span>
+                    <span className="tabular-nums text-teal-800">
+                      {catGroup.productCount} {isVi ? "mẫu" : "styles"} ·{" "}
+                      {catGroup.totalQty} {isVi ? "SP" : "pcs"}
+                    </span>
                   </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <div className="font-bold text-slate-900">
-                      {formatVnd(item.lineTotal)}
-                    </div>
-                    {formatUsd(item.lineTotal) && (
-                      <div className="text-[10px] font-semibold text-slate-500">
-                        {formatUsd(item.lineTotal)}
+                  <div className="divide-y divide-slate-100 px-3 sm:px-5">
+                    {catGroup.products.map((prodGroup) => (
+                      <div key={prodGroup.groupKey} className="py-3">
+                        {/* Product Header */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-start gap-2.5">
+                            {prodGroup.productImageUrl ? (
+                              <img
+                                src={prodGroup.productImageUrl}
+                                alt={prodGroup.productName}
+                                className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-slate-50 object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 font-mono text-[10px] font-bold text-slate-400">
+                                {(prodGroup.productCode || "SP").slice(0, 4)}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {prodGroup.productCode && (
+                                  <span className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800 ring-1 ring-teal-200/70">
+                                    {prodGroup.productCode}
+                                  </span>
+                                )}
+                                <span className="text-xs font-bold text-slate-900 sm:text-sm">
+                                  {prodGroup.productName}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
+                                  {isVi ? "Tổng SL" : "Total"}: {prodGroup.totalQty}{" "}
+                                  {prodGroup.items[0]?.packUnit || (isVi ? "Cái" : "pcs")}
+                                </span>
+                                <span>
+                                  ({prodGroup.items.length}{" "}
+                                  {isVi ? "phân loại" : "variants"})
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <div className="text-xs font-extrabold text-teal-800 sm:text-sm">
+                              {formatVnd(prodGroup.totalAmount)}
+                            </div>
+                            {formatUsd(prodGroup.totalAmount) && (
+                              <div className="text-[10px] font-semibold text-slate-500">
+                                {formatUsd(prodGroup.totalAmount)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Variants under this product (in exact variant order) */}
+                        <div className="mt-2.5 space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/70 p-2 sm:ml-14">
+                          {prodGroup.items.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs shadow-2xs ring-1 ring-slate-100"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono text-[10px] font-bold text-slate-500">
+                                    {item.sku}
+                                  </span>
+                                  <span className="font-semibold text-slate-800">
+                                    {item.variantName || (isVi ? "Mặc định" : "Standard")}
+                                  </span>
+                                </div>
+                                {item.note && (
+                                  <div className="mt-0.5 text-[10.5px] italic text-teal-700">
+                                    {isVi ? "Ghi chú" : "Note"}: {item.note}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="shrink-0 text-right tabular-nums">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[11px] font-extrabold text-teal-800">
+                                    × {item.quantity}
+                                  </span>
+                                  <span className="text-[11px] text-slate-500">
+                                    {formatPrice(item.unitPrice)}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[11px] font-bold text-slate-900">
+                                  {formatVnd(item.lineTotal)}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    )}
-                    <div className="text-[11px] text-slate-500">
-                      × {item.quantity} {item.packUnit}
-                    </div>
+                    ))}
                   </div>
                 </div>
               ))}

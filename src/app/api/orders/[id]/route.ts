@@ -5,6 +5,7 @@ import { requireActiveUser } from "@/lib/auth";
 import { hasUserPermission } from "@/lib/rbac";
 import { canMutateOrder, resolveOrderBankInfo } from "@/lib/admin-scope";
 import { parseTimeline, type TimelineEvent } from "@/lib/order-workflow";
+import { sortOrderItems } from "@/lib/order-grouping";
 import { sanitizeOrderForRole } from "@/lib/security";
 import { notifyOrderCancelledTelegram } from "@/lib/telegram";
 import { getServerLocale } from "@/lib/i18n/server-locale";
@@ -60,8 +61,31 @@ export async function GET(
           include: {
             variant: {
               select: {
+                id: true,
                 imageUrl: true,
-                product: { select: { imageUrl: true } },
+                color: true,
+                size: true,
+                productId: true,
+                product: {
+                  select: {
+                    id: true,
+                    code: true,
+                    name: true,
+                    imageUrl: true,
+                    category: {
+                      select: {
+                        id: true,
+                        name: true,
+                        slug: true,
+                        sortOrder: true,
+                      },
+                    },
+                    variants: {
+                      select: { id: true },
+                      orderBy: { id: "asc" },
+                    },
+                  },
+                },
               },
             },
           },
@@ -76,24 +100,44 @@ export async function GET(
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 });
     }
 
+    const mappedItems = order.items.map((it) => {
+      const product = it.variant?.product;
+      const category = product?.category;
+      const variantIdx =
+        product?.variants && it.variantId
+          ? product.variants.findIndex((v) => v.id === it.variantId)
+          : -1;
+      const { variant: _omitVariant, ...rawItem } = it;
+      void _omitVariant;
+      const base = {
+        ...rawItem,
+        imageUrl:
+          it.imageUrl ||
+          it.variant?.imageUrl ||
+          product?.imageUrl ||
+          "",
+        productId: product?.id || it.variant?.productId || null,
+        productCode: product?.code || "",
+        productImageUrl: product?.imageUrl || it.imageUrl || "",
+        categoryId: category?.id || null,
+        categoryName: category?.name || "",
+        categorySortOrder:
+          typeof category?.sortOrder === "number" ? category.sortOrder : 999999,
+        variantSortOrder: variantIdx >= 0 ? variantIdx : 999999,
+        color: it.variant?.color || "",
+        size: it.variant?.size || "",
+      };
+      if (user.role !== "ADMIN") {
+        const { unitCost: _omit, ...rest } = base;
+        void _omit;
+        return rest;
+      }
+      return base;
+    });
+
     const normalizedOrder = {
       ...order,
-      items: order.items.map((it) => {
-        const base = {
-          ...it,
-          imageUrl:
-            it.imageUrl ||
-            it.variant?.imageUrl ||
-            it.variant?.product?.imageUrl ||
-            "",
-        };
-        if (user.role !== "ADMIN") {
-          const { unitCost: _omit, ...rest } = base;
-          void _omit;
-          return rest;
-        }
-        return base;
-      }),
+      items: sortOrderItems(mappedItems),
     };
 
     const [locale, bankInfo] = await Promise.all([

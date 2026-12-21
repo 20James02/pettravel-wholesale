@@ -9,11 +9,19 @@ import {
 } from "@/lib/text";
 import type { Locale } from "@/lib/i18n/config";
 import { getExtendedStrings } from "@/lib/i18n/extended-strings";
+import { groupOrderItems } from "@/lib/order-grouping";
 
 export interface BillOrderItem {
   id: string;
   sku: string;
+  productId?: string | null;
+  productCode?: string;
   productName: string;
+  productImageUrl?: string;
+  categoryId?: string | null;
+  categoryName?: string;
+  categorySortOrder?: number;
+  variantSortOrder?: number;
   variantName: string;
   imageUrl?: string;
   packUnit: string;
@@ -223,12 +231,69 @@ export async function exportOrderBillPng(
     locale
   );
 
+  // Group items by Category -> Product -> Variant (exact order)
+  const groupedCategories = groupOrderItems(order.items);
+  const CAT_ROW_H = 24;
+  const PROD_ROW_H = 34;
+  const VAR_ROW_H = 26;
+  type DrawRow =
+    | { kind: "category"; name: string; productCount: number; totalQty: number }
+    | {
+        kind: "product";
+        prodNo: number;
+        code: string;
+        name: string;
+        imageUrl: string;
+        totalQty: number;
+        variantCount: number;
+        totalAmount: number;
+      }
+    | { kind: "variant"; item: BillOrderItem };
+
+  const drawRows: DrawRow[] = [];
+  let prodCounter = 0;
+  for (const cat of groupedCategories) {
+    drawRows.push({
+      kind: "category",
+      name: cat.categoryName,
+      productCount: cat.productCount,
+      totalQty: cat.totalQty,
+    });
+    for (const prod of cat.products) {
+      prodCounter += 1;
+      drawRows.push({
+        kind: "product",
+        prodNo: prodCounter,
+        code: prod.productCode,
+        name: prod.productName,
+        imageUrl: prod.productImageUrl,
+        totalQty: prod.totalQty,
+        variantCount: prod.items.length,
+        totalAmount: prod.totalAmount,
+      });
+      for (const it of prod.items) {
+        drawRows.push({ kind: "variant", item: it });
+      }
+    }
+  }
+
   // Compact vertical rhythm
   const TOP_BAR_H = 6;
   const HEADER_H = 74;
   const INFO_H = 68;
   const TABLE_HEAD_H = 30;
-  const TABLE_H = TABLE_HEAD_H + order.items.length * ROW_H;
+  const TABLE_H =
+    TABLE_HEAD_H +
+    drawRows.reduce(
+      (sum, r) =>
+        sum +
+        (r.kind === "category"
+          ? CAT_ROW_H
+          : r.kind === "product"
+            ? PROD_ROW_H
+            : VAR_ROW_H),
+      0
+    );
   const extraRows =
     (order.discountAmount > 0 ? 1 : 0) +
     (paidAmount > 0 ? 1 : 0) +
@@ -274,12 +339,23 @@ export async function exportOrderBillPng(
   ctx.scale(scale, scale);
 
   // Preload brand logo & product thumbnails safely (CORS-clean)
-  const [logoImg, loadedImgs] = await Promise.all([
+  const uniqueImgUrls = showImages
+    ? Array.from(
+        new Set(
+          drawRows
+            .filter((r): r is Extract<DrawRow, { kind: "product" }> => r.kind === "product")
+            .map((r) => r.imageUrl)
+            .filter(Boolean)
+        )
+      )
+    : [];
+  const [logoImg, loadedImgEntries] = await Promise.all([
     loadSafeCanvasImage("/brand-logo.png"),
-    showImages
-      ? Promise.all(order.items.map((it) => loadSafeCanvasImage(it.imageUrl || "")))
-      : Promise.resolve(order.items.map(() => null)),
+    Promise.all(
+      uniqueImgUrls.map(async (u) => [u, await loadSafeCanvasImage(u)] as const)
+    ),
   ]);
+  const imgMap = new Map<string, HTMLImageElement | null>(loadedImgEntries);
 
   const fontSans =
     '"Be Vietnam Pro", "Segoe UI", "Leelawadee UI", "Khmer UI", "Noto Sans Thai", "Noto Sans Khmer", "Noto Sans Lao", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
@@ -480,101 +556,166 @@ export async function exportOrderBillPng(
   ctx.fillText(b.colUnitPrice, cUnit, y + TABLE_HEAD_H / 2);
   ctx.fillText(b.colLineTotal, cTotal, y + TABLE_HEAD_H / 2);
 
-  // Table Rows (single-line high density, SKU instead of long name)
+  // Grouped Table Rows: Category -> Product -> Variant
   let ry = y + TABLE_HEAD_H;
-  order.items.forEach((item, idx) => {
-    if (idx % 2 === 1) {
-      ctx.fillStyle = "#f8fafc";
-      ctx.fillRect(PAD, ry, INNER_W, ROW_H);
-    }
-    if (idx > 0) {
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.lineWidth = 0.75;
+  drawRows.forEach((row, idx) => {
+    const rowH =
+      row.kind === "category"
+        ? CAT_ROW_H
+        : row.kind === "product"
+          ? PROD_ROW_H
+          : VAR_ROW_H;
+    const midY = ry + rowH / 2;
+
+    if (row.kind === "category") {
+      ctx.fillStyle = "#f1f5f9";
+      ctx.fillRect(PAD, ry, INNER_W, rowH);
+      if (idx > 0) {
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(PAD, ry);
+        ctx.lineTo(PAD + INNER_W, ry);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#334155";
+      ctx.font = `800 10px ${fontSans}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(row.name.toUpperCase(), PAD + 12, midY);
+
+      ctx.fillStyle = "#0f766e";
+      ctx.textAlign = "right";
+      ctx.fillText(
+        `${row.productCount} ${locale === "vi" ? "mẫu" : "styles"} · ${row.totalQty} ${b.pcsUnit}`,
+        cTotal,
+        midY
+      );
+    } else if (row.kind === "product") {
+      ctx.fillStyle = "#f0fdfa";
+      ctx.fillRect(PAD, ry, INNER_W, rowH);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(PAD, ry);
       ctx.lineTo(PAD + INNER_W, ry);
       ctx.stroke();
-    }
 
-    const midY = ry + ROW_H / 2;
+      // Product No
+      ctx.fillStyle = "#0f766e";
+      ctx.font = `800 11px ${fontSans}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(row.prodNo), cStt, midY);
 
-    // STT
-    ctx.fillStyle = "#64748b";
-    ctx.font = `600 11px ${fontSans}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(idx + 1), cStt, midY);
-
-    // Compact Thumbnail (26x26)
-    if (showImages) {
-      const imgSize = 26;
-      const imgX = cImg - imgSize / 2;
-      const imgY = midY - imgSize / 2;
-      ctx.save();
-      roundRect(ctx, imgX, imgY, imgSize, imgSize, 5);
-      ctx.fillStyle = "#f1f5f9";
-      ctx.fill();
-      ctx.clip();
-      const imgEl = loadedImgs[idx];
-      if (imgEl) {
-        ctx.drawImage(imgEl, imgX, imgY, imgSize, imgSize);
+      // Thumbnail
+      if (showImages) {
+        const imgSize = 26;
+        const imgX = cImg - imgSize / 2;
+        const imgY = midY - imgSize / 2;
+        ctx.save();
+        roundRect(ctx, imgX, imgY, imgSize, imgSize, 5);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.clip();
+        const imgEl = row.imageUrl ? imgMap.get(row.imageUrl) : null;
+        if (imgEl) {
+          ctx.drawImage(imgEl, imgX, imgY, imgSize, imgSize);
+        }
+        ctx.restore();
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 0.75;
+        roundRect(ctx, imgX, imgY, imgSize, imgSize, 5);
+        ctx.stroke();
       }
-      ctx.restore();
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.lineWidth = 0.75;
-      roundRect(ctx, imgX, imgY, imgSize, imgSize, 5);
-      ctx.stroke();
-    }
 
-    // SKU + Product Name
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const codeMaxW = cVar - cCode - 10;
-    if (item.productName) {
-      ctx.fillStyle = "#0f766e";
-      ctx.font = `700 10px ${fontMono}`;
-      ctx.fillText(truncateText(ctx, item.sku || "—", codeMaxW), cCode, midY - 7);
+      // Product Code + Name
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const prodMaxW = cQty - 32 - cCode;
+      const titleStr = row.code ? `[${row.code}] ${row.name}` : row.name;
       ctx.fillStyle = "#0f172a";
-      ctx.font = `500 10px ${fontSans}`;
-      ctx.fillText(truncateText(ctx, item.productName, codeMaxW), cCode, midY + 7);
-    } else {
+      ctx.font = `700 11px ${fontSans}`;
+      ctx.fillText(truncateText(ctx, titleStr, prodMaxW), cCode, midY);
+
+      // Product Total Qty
+      ctx.textAlign = "center";
       ctx.fillStyle = "#0f766e";
-      ctx.font = `700 11px ${fontMono}`;
-      ctx.fillText(truncateText(ctx, item.sku || "—", codeMaxW), cCode, midY);
+      ctx.font = `800 11.5px ${fontSans}`;
+      ctx.fillText(String(row.totalQty), cQty, midY);
+
+      // Variant count hint
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#64748b";
+      ctx.font = `600 9.5px ${fontSans}`;
+      ctx.fillText(
+        `${row.variantCount} ${locale === "vi" ? "phân loại" : "var"}`,
+        cUnit,
+        midY
+      );
+
+      // Product Subtotal
+      ctx.fillStyle = "#115e59";
+      ctx.font = `800 11px ${fontSans}`;
+      ctx.fillText(fmtMoney(row.totalAmount), cTotal, midY);
+    } else {
+      const item = row.item;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(PAD, ry, INNER_W, rowH);
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(PAD, ry);
+      ctx.lineTo(PAD + INNER_W, ry);
+      ctx.stroke();
+
+      // Tree arrow
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = `600 10px ${fontSans}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("↳", cStt, midY);
+
+      // SKU
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#64748b";
+      ctx.font = `600 10px ${fontMono}`;
+      const codeMaxW = cVar - cCode - 10;
+      ctx.fillText(truncateText(ctx, item.sku || "—", codeMaxW), cCode + 6, midY);
+
+      // Variant Name
+      ctx.fillStyle = "#1e293b";
+      ctx.font = `600 10.5px ${fontSans}`;
+      const varMaxW = cQty - 26 - cVar;
+      ctx.fillText(
+        truncateText(
+          ctx,
+          item.variantName || (locale === "vi" ? "Mặc định" : "Standard"),
+          varMaxW
+        ),
+        cVar,
+        midY
+      );
+
+      // Qty
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `800 11px ${fontSans}`;
+      ctx.fillText(String(item.quantity), cQty, midY);
+
+      // Unit Price
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#475569";
+      ctx.font = `500 10px ${fontSans}`;
+      ctx.fillText(fmtMoney(item.unitPrice), cUnit, midY);
+
+      // Line Total
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `700 10.5px ${fontSans}`;
+      ctx.fillText(fmtMoney(item.lineTotal), cTotal, midY);
     }
 
-    // Variant
-    ctx.fillStyle = "#334155";
-    ctx.font = `600 10.5px ${fontSans}`;
-    const varMaxW = cQty - 26 - cVar;
-    ctx.fillText(
-      truncateText(
-        ctx,
-        item.variantName || (locale === "vi" ? "Mặc định" : "Standard"),
-        varMaxW
-      ),
-      cVar,
-      midY
-    );
-
-    // Qty
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `800 11.5px ${fontSans}`;
-    ctx.fillText(String(item.quantity), cQty, midY);
-
-    // Unit Price
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#475569";
-    ctx.font = `500 10px ${fontSans}`;
-    ctx.fillText(fmtMoney(item.unitPrice), cUnit, midY);
-
-    // Line Total
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 10.5px ${fontSans}`;
-    ctx.fillText(fmtMoney(item.lineTotal), cTotal, midY);
-
-    ry += ROW_H;
+    ry += rowH;
   });
   ctx.restore();
 

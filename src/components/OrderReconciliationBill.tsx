@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   getBillPaymentInfo,
   type BillOrderData,
 } from "@/lib/export-bill-png";
+import { groupOrderItems } from "@/lib/order-grouping";
 
 export function OrderReconciliationBill({
   order,
@@ -46,6 +47,7 @@ export function OrderReconciliationBill({
     : settings.zaloPhone || settings.supportHotline || "0868247625";
 
   const totalUnits = order.items.reduce((sum, it) => sum + it.quantity, 0);
+  const groupedCategories = groupOrderItems(order.items);
   const { paidAmount, remainingAmount, statusLabel } = getBillPaymentInfo(
     order,
     locale
@@ -267,68 +269,93 @@ export function OrderReconciliationBill({
                 <span>{b.colProductSku}</span>
                 <span>{b.colQty} · {b.colLineTotal}</span>
               </div>
-              <div className="divide-y divide-slate-200/80">
-                {order.items.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className={`flex items-start justify-between gap-2.5 px-2.5 py-2 text-[11px] ${
-                      idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"
-                    }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <span className="mt-0.5 w-4 shrink-0 text-[10px] font-bold text-slate-400">
-                        {idx + 1}.
+              <div className="divide-y divide-slate-200">
+                {groupedCategories.map((catGroup) => (
+                  <div key={catGroup.categoryKey}>
+                    <div className="flex items-center justify-between bg-slate-100 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
+                      <span>{catGroup.categoryName}</span>
+                      <span className="tabular-nums text-teal-800">
+                        {catGroup.totalQty} {b.pcsUnit}
                       </span>
-                      {showImages && (
-                        item.imageUrl ? (
-                          <img
-                            src={item.imageUrl}
-                            alt={item.sku}
-                            className="h-8 w-8 shrink-0 rounded border border-slate-200 bg-white object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[8px] font-bold text-slate-400">
-                            LP
-                          </div>
-                        )
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="font-mono text-[10.5px] font-bold text-teal-800">
-                          {item.sku}
-                        </div>
-                        {item.productName && (
-                          <div className="line-clamp-2 text-[11px] font-semibold leading-snug text-slate-900">
-                            {item.productName}
-                          </div>
-                        )}
-                        <div className="mt-0.5 text-[10.5px] text-slate-600">
-                          {item.variantName}
-                        </div>
-                      </div>
                     </div>
-
-                    <div className="shrink-0 text-right tabular-nums">
-                      <div className="text-[10.5px] font-semibold text-slate-600">
-                        <strong className="font-extrabold text-slate-900">
-                          {item.quantity}
-                        </strong>{" "}
-                        × {formatVnd(item.unitPrice)}
-                      </div>
-                      <div className="mt-0.5 text-xs font-extrabold text-slate-900">
-                        {formatVnd(item.lineTotal)}
-                      </div>
-                      {formatUsd(item.lineTotal) && (
-                        <div className="text-[9.5px] font-semibold text-slate-500">
-                          {formatUsd(item.lineTotal)}
+                    <div className="divide-y divide-slate-100">
+                      {catGroup.products.map((prodGroup) => (
+                        <div key={prodGroup.groupKey} className="px-2.5 py-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-start gap-2">
+                              {showImages &&
+                                (prodGroup.productImageUrl ? (
+                                  <img
+                                    src={prodGroup.productImageUrl}
+                                    alt={prodGroup.productName}
+                                    className="h-9 w-9 shrink-0 rounded border border-slate-200 bg-white object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[8px] font-bold text-slate-400">
+                                    LP
+                                  </div>
+                                ))}
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold leading-snug text-slate-900">
+                                  {prodGroup.productCode && (
+                                    <span className="mr-1 font-mono text-[10px] text-teal-800">
+                                      [{prodGroup.productCode}]
+                                    </span>
+                                  )}
+                                  {prodGroup.productName}
+                                </div>
+                                <div className="mt-0.5 text-[10px] font-bold text-teal-700">
+                                  {locale === "vi" ? "Tổng SL" : "Total"}:{" "}
+                                  {prodGroup.totalQty} {b.pcsUnit}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right tabular-nums">
+                              <div className="text-xs font-extrabold text-slate-900">
+                                {formatVnd(prodGroup.totalAmount)}
+                              </div>
+                              {formatUsd(prodGroup.totalAmount) && (
+                                <div className="text-[9.5px] font-semibold text-slate-500">
+                                  {formatUsd(prodGroup.totalAmount)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="mt-1.5 space-y-1 rounded-lg bg-slate-50 p-1.5">
+                            {prodGroup.items.map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between gap-2 text-[10.5px]"
+                              >
+                                <div className="min-w-0 flex-1 truncate text-slate-700">
+                                  <span className="mr-1 font-mono text-[9.5px] font-bold text-slate-500">
+                                    {item.sku}
+                                  </span>
+                                  <span className="font-semibold">
+                                    {item.variantName}
+                                  </span>
+                                </div>
+                                <div className="shrink-0 tabular-nums text-slate-700">
+                                  <strong className="font-extrabold text-teal-800">
+                                    ×{item.quantity}
+                                  </strong>{" "}
+                                  · {formatVnd(item.unitPrice)} ={" "}
+                                  <strong className="text-slate-900">
+                                    {formatVnd(item.lineTotal)}
+                                  </strong>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      )}
+                      ))}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Desktop & Print High-Density A4 Product Table (>= md & print) */}
+            {/* Desktop & Print High-Density A4 Product Table (>= md & print) — Grouped by Category -> Product -> Variant */}
             <div className="mt-3 hidden overflow-hidden rounded-lg border border-slate-300 md:block print:block print:rounded-lg">
               <table className="bill-pdf-table w-full border-collapse text-[11px]">
                 <thead>
@@ -342,10 +369,10 @@ export function OrderReconciliationBill({
                     <th className="px-2.5 py-1.5 text-left">
                       {b.colProductSku}
                     </th>
-                    <th className="w-36 px-2.5 py-1.5 text-left">
+                    <th className="w-40 px-2.5 py-1.5 text-left">
                       {b.colVariant}
                     </th>
-                    <th className="w-14 px-2 py-1.5 text-center">{b.colQty}</th>
+                    <th className="w-16 px-2 py-1.5 text-center">{b.colQty}</th>
                     <th className="w-28 px-2.5 py-1.5 text-right">
                       {b.colUnitPrice}
                     </th>
@@ -355,63 +382,110 @@ export function OrderReconciliationBill({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80">
-                  {order.items.map((item, idx) => (
-                    <tr
-                      key={item.id}
-                      className={idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"}
-                    >
-                      <td className="px-2 py-1 text-center font-semibold text-slate-500">
-                        {idx + 1}
-                      </td>
-                      {showImages && (
-                        <td className="px-1.5 py-1 text-center">
-                          {item.imageUrl ? (
-                            <img
-                              src={item.imageUrl}
-                              alt={item.sku}
-                              className="mx-auto h-6 w-6 rounded border border-slate-200 bg-white object-cover print:h-5 print:w-5"
-                            />
-                          ) : (
-                            <div className="mx-auto flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[8px] font-bold text-slate-400 print:h-5 print:w-5">
-                              LP
+                  {(() => {
+                    let prodIdx = 0;
+                    const colSpanFull = showImages ? 7 : 6;
+                    return groupedCategories.map((catGroup) => (
+                      <React.Fragment key={catGroup.categoryKey}>
+                        <tr className="bg-slate-100/90">
+                          <td
+                            colSpan={colSpanFull}
+                            className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-700"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span>{catGroup.categoryName}</span>
+                              <span className="tabular-nums text-teal-800">
+                                {catGroup.productCount}{" "}
+                                {locale === "vi" ? "mẫu" : "styles"} ·{" "}
+                                {catGroup.totalQty} {b.pcsUnit}
+                              </span>
                             </div>
-                          )}
-                        </td>
-                      )}
-                      <td className="px-2.5 py-1">
-                        <span className="font-mono text-[10.5px] font-bold text-teal-800">
-                          {item.sku}
-                        </span>
-                        {item.productName && (
-                          <div className="line-clamp-1 text-[10.5px] font-medium text-slate-800">
-                            {item.productName}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-1 font-medium text-slate-700">
-                        {item.variantName}
-                      </td>
-                      <td className="px-2 py-1 text-center font-extrabold tabular-nums text-slate-900">
-                        {item.quantity}
-                      </td>
-                      <td className="px-2.5 py-1 text-right tabular-nums text-slate-600">
-                        <div>{formatVnd(item.unitPrice)}</div>
-                        {formatUsd(item.unitPrice) && (
-                          <div className="text-[9.5px] text-slate-400">
-                            {formatUsd(item.unitPrice)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-1 text-right font-bold tabular-nums text-slate-900">
-                        <div>{formatVnd(item.lineTotal)}</div>
-                        {formatUsd(item.lineTotal) && (
-                          <div className="text-[9.5px] font-semibold text-slate-500">
-                            {formatUsd(item.lineTotal)}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                          </td>
+                        </tr>
+                        {catGroup.products.map((prodGroup) => {
+                          prodIdx += 1;
+                          const currentNo = prodIdx;
+                          return (
+                            <React.Fragment key={prodGroup.groupKey}>
+                              <tr className="bg-teal-50/40">
+                                <td className="px-2 py-1.5 text-center font-extrabold text-teal-800">
+                                  {currentNo}
+                                </td>
+                                {showImages && (
+                                  <td className="px-1.5 py-1 text-center">
+                                    {prodGroup.productImageUrl ? (
+                                      <img
+                                        src={prodGroup.productImageUrl}
+                                        alt={prodGroup.productName}
+                                        className="mx-auto h-7 w-7 rounded border border-slate-200 bg-white object-cover print:h-6 print:w-6"
+                                      />
+                                    ) : (
+                                      <div className="mx-auto flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[8px] font-bold text-slate-400">
+                                        LP
+                                      </div>
+                                    )}
+                                  </td>
+                                )}
+                                <td colSpan={2} className="px-2.5 py-1.5">
+                                  <div className="font-bold text-slate-900">
+                                    {prodGroup.productCode && (
+                                      <span className="mr-1.5 font-mono text-[10.5px] font-extrabold text-teal-800">
+                                        [{prodGroup.productCode}]
+                                      </span>
+                                    )}
+                                    {prodGroup.productName}
+                                  </div>
+                                </td>
+                                <td className="px-2 py-1.5 text-center font-extrabold tabular-nums text-teal-800">
+                                  {prodGroup.totalQty}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-[10px] font-semibold text-slate-500">
+                                  {prodGroup.items.length}{" "}
+                                  {locale === "vi" ? "phân loại" : "var"}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right font-extrabold tabular-nums text-teal-900">
+                                  {formatVnd(prodGroup.totalAmount)}
+                                </td>
+                              </tr>
+                              {prodGroup.items.map((item) => (
+                                <tr key={item.id} className="bg-white">
+                                  <td className="px-2 py-1 text-center text-[10px] text-slate-300">
+                                    ↳
+                                  </td>
+                                  {showImages && <td className="px-1.5 py-1" />}
+                                  <td className="px-2.5 py-1 pl-4 font-mono text-[10px] font-semibold text-slate-500">
+                                    {item.sku}
+                                  </td>
+                                  <td className="px-2.5 py-1 font-semibold text-slate-800">
+                                    {item.variantName}
+                                  </td>
+                                  <td className="px-2 py-1 text-center font-extrabold tabular-nums text-slate-900">
+                                    {item.quantity}
+                                  </td>
+                                  <td className="px-2.5 py-1 text-right tabular-nums text-slate-600">
+                                    <div>{formatVnd(item.unitPrice)}</div>
+                                    {formatUsd(item.unitPrice) && (
+                                      <div className="text-[9.5px] text-slate-400">
+                                        {formatUsd(item.unitPrice)}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-2.5 py-1 text-right font-bold tabular-nums text-slate-900">
+                                    <div>{formatVnd(item.lineTotal)}</div>
+                                    {formatUsd(item.lineTotal) && (
+                                      <div className="text-[9.5px] font-semibold text-slate-500">
+                                        {formatUsd(item.lineTotal)}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </React.Fragment>
+                          );
+                        })}
+                      </React.Fragment>
+                    ));
+                  })()}
                 </tbody>
               </table>
             </div>

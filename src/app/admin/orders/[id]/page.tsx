@@ -23,11 +23,23 @@ import {
 } from "lucide-react";
 import { formatVnd } from "@/lib/text";
 import { buildOrderContactUrl, formatCountryBadge } from "@/lib/contact-channel";
+import { groupOrderItems } from "@/lib/order-grouping";
+import {
+  AdminOrderProductPickerModal,
+  type PickerSelection,
+} from "@/components/admin/AdminOrderProductPickerModal";
 import type { CatalogProductDTO } from "@/types/wholesale";
 
 interface EditableItem {
   key: string;
   variantId: string | null;
+  productId?: string | null;
+  productCode?: string;
+  productImageUrl?: string;
+  categoryId?: string | null;
+  categoryName?: string;
+  categorySortOrder?: number;
+  variantSortOrder?: number;
   sku: string;
   productName: string;
   variantName: string;
@@ -83,6 +95,13 @@ interface OrderPayload {
   items: Array<{
     id: string;
     variantId: string | null;
+    productId?: string | null;
+    productCode?: string;
+    productImageUrl?: string;
+    categoryId?: string | null;
+    categoryName?: string;
+    categorySortOrder?: number;
+    variantSortOrder?: number;
     sku: string;
     productName: string;
     variantName: string;
@@ -124,7 +143,15 @@ export default function AdminEditOrderPage({
   const [invoiceMsg, setInvoiceMsg] = useState("");
   const [invoiceError, setInvoiceError] = useState("");
 
-  // Quick product search to add SKU into customer order
+  // Visual Product & Variant Picker Modal state
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<{
+    productId?: string | null;
+    productCode?: string;
+    productName?: string;
+  } | null>(null);
+
+  // Quick product search to add SKU into customer order (kept for fast keyboard SKU entry)
   const [searchQ, setSearchQ] = useState("");
   const [searchResults, setSearchResults] = useState<CatalogProductDTO[]>([]);
 
@@ -139,6 +166,19 @@ export default function AdminEditOrderPage({
               (it: OrderPayload["items"][number], idx: number) => ({
                 key: it.id || `row-${idx}`,
                 variantId: it.variantId,
+                productId: it.productId || null,
+                productCode: it.productCode || "",
+                productImageUrl: it.productImageUrl || it.imageUrl || "",
+                categoryId: it.categoryId || null,
+                categoryName: it.categoryName || "",
+                categorySortOrder:
+                  typeof it.categorySortOrder === "number"
+                    ? it.categorySortOrder
+                    : 999999,
+                variantSortOrder:
+                  typeof it.variantSortOrder === "number"
+                    ? it.variantSortOrder
+                    : 999999,
                 sku: it.sku,
                 productName: it.productName,
                 variantName: it.variantName,
@@ -187,31 +227,58 @@ export default function AdminEditOrderPage({
   const handleAddVariant = (product: CatalogProductDTO, variantIdx: number) => {
     const v = product.variants[variantIdx];
     if (!v || v.wholesalePrice === null) return;
-    setItems((prev) => {
-      const existing = prev.find((i) => i.variantId === v.id);
-      if (existing) {
-        return prev.map((i) =>
-          i.variantId === v.id ? { ...i, quantity: i.quantity + 1 } : i
-        );
-      }
-      return [
-        ...prev,
-        {
-          key: `new-${v.id}-${Date.now()}`,
-          variantId: v.id,
-          sku: v.sku,
-          productName: product.name,
-          variantName: v.variantName,
-          imageUrl: v.imageUrl || product.imageUrl,
-          packUnit: v.packUnit,
-          quantity: 1,
-          unitPrice: v.wholesalePrice ?? 0,
-          note: "",
-        },
-      ];
-    });
+    handleAddSelections(product, [
+      { variant: v, variantIndex: variantIdx, quantity: 1 },
+    ]);
     setSearchQ("");
     setSearchResults([]);
+  };
+
+  const handleAddSelections = (
+    product: CatalogProductDTO,
+    selections: PickerSelection[]
+  ) => {
+    setItems((prev) => {
+      const next = [...prev];
+      for (const sel of selections) {
+        const v = sel.variant;
+        const idx = next.findIndex((i) => i.variantId === v.id);
+        if (idx >= 0) {
+          next[idx] = {
+            ...next[idx],
+            quantity: next[idx].quantity + sel.quantity,
+            productId: next[idx].productId || product.id,
+            productCode: next[idx].productCode || product.code,
+            productImageUrl: next[idx].productImageUrl || product.imageUrl,
+            categoryId: next[idx].categoryId || product.category.id,
+            categoryName: next[idx].categoryName || product.category.name,
+            categorySortOrder: product.category.sortOrder,
+            variantSortOrder: sel.variantIndex,
+          };
+        } else {
+          next.push({
+            key: `new-${v.id}-${Date.now()}-${sel.variantIndex}`,
+            variantId: v.id,
+            productId: product.id,
+            productCode: product.code,
+            productImageUrl: product.imageUrl,
+            categoryId: product.category.id,
+            categoryName: product.category.name,
+            categorySortOrder: product.category.sortOrder,
+            variantSortOrder: sel.variantIndex,
+            sku: v.sku,
+            productName: product.name,
+            variantName: v.variantName,
+            imageUrl: v.imageUrl || product.imageUrl,
+            packUnit: v.packUnit,
+            quantity: sel.quantity,
+            unitPrice: v.wholesalePrice ?? 0,
+            note: "",
+          });
+        }
+      }
+      return next;
+    });
   };
 
   const subtotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
@@ -589,170 +656,267 @@ export default function AdminEditOrderPage({
         </div>
       </div>
 
-      {/* Add product into order */}
-      <div className="relative rounded-2xl border border-slate-200 bg-white p-4">
-        <label className="mb-1.5 block text-xs font-bold text-slate-800">
-          Thêm sản phẩm mới vào đơn của khách (tìm theo mã SKU hoặc tên):
-        </label>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQ}
-            onChange={(e) => setSearchQ(e.target.value)}
-            placeholder="Nhập mã S01, D01, H30 hoặc tên sản phẩm..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-4 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
-          />
+      {/* Grouped Editable Items: Category -> Product (with "+ Thêm" button) -> Variants */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+        {/* List Header with "+ Thêm sản phẩm" button & quick SKU search */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <div>
+            <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-800 sm:text-sm">
+              Danh sách sản phẩm trong đơn ({items.length} phân loại ·{" "}
+              {items.reduce((s, i) => s + i.quantity, 0)} SP)
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Tự động sắp xếp theo Loại sản phẩm → Sản phẩm → Phân loại
+            </p>
+          </div>
+
+          {order.canMutate !== false && (
+            <button
+              type="button"
+              onClick={() => {
+                setPickerTarget(null);
+                setPickerOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-800"
+            >
+              <Plus className="h-4 w-4" />
+              Thêm sản phẩm
+            </button>
+          )}
         </div>
-        {searchResults.length > 0 && (
-          <div className="mt-2 max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
-            {searchResults.map((p) => (
-              <div key={p.id} className="p-2.5 text-xs">
-                <div className="font-bold text-slate-900">
-                  [{p.code}] {p.name}
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {p.variants.map((v, vi) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => handleAddVariant(p, vi)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-700 hover:text-white"
-                    >
-                      <Plus className="h-3 w-3" />
-                      {v.sku} ({v.variantName}) —{" "}
-                      {formatVnd(v.wholesalePrice ?? 0)}
-                    </button>
-                  ))}
-                </div>
+
+        {/* Fast keyboard SKU search strip */}
+        {order.canMutate !== false && (
+          <div className="relative border-b border-slate-100 bg-white px-4 py-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="Tìm nhanh theo mã SKU (S01, C001...) hoặc bấm nút 'Thêm sản phẩm' phía trên..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+            {searchResults.length > 0 && (
+              <div className="mt-2 max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                {searchResults.map((p) => (
+                  <div key={p.id} className="p-2.5 text-xs">
+                    <div className="font-bold text-slate-900">
+                      [{p.code}] {p.name}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {p.variants.map((v, vi) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => handleAddVariant(p, vi)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-700 hover:text-white"
+                        >
+                          <Plus className="h-3 w-3" />
+                          {v.sku} ({v.variantName}) —{" "}
+                          {formatVnd(v.wholesalePrice ?? 0)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
-      </div>
 
-      {/* Editable Items Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Sản phẩm & Ghi chú màu</th>
-                <th className="px-3 py-3 text-right">Số lượng</th>
-                <th className="px-3 py-3 text-right">Đơn giá (VND)</th>
-                <th className="px-3 py-3 text-right">Thành tiền</th>
-                <th className="px-3 py-3 text-right">Xóa</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {items.map((item) => (
-                <tr key={item.key}>
-                  <td className="px-4 py-3">
-                    <div className="flex items-start gap-2.5">
-                      {item.imageUrl ? (
-                        <img
-                          src={item.imageUrl}
-                          alt={item.variantName || item.productName}
-                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-mono text-[9px] text-slate-400">
-                          {item.sku.slice(0, 4)}
+        {/* Grouped Product List */}
+        <div className="divide-y divide-slate-200">
+          {groupOrderItems(items).map((catGroup) => (
+            <div key={catGroup.categoryKey}>
+              {/* Category Header */}
+              <div className="flex items-center justify-between bg-slate-100/90 px-4 py-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-700">
+                <span>{catGroup.categoryName}</span>
+                <span className="tabular-nums text-teal-800">
+                  {catGroup.productCount} mẫu · Tổng {catGroup.totalQty} SP ·{" "}
+                  {formatVnd(catGroup.totalAmount)}
+                </span>
+              </div>
+
+              {/* Products inside Category */}
+              <div className="divide-y divide-slate-200/80">
+                {catGroup.products.map((prodGroup) => (
+                  <div key={prodGroup.groupKey} className="p-3 sm:p-4">
+                    {/* Product Group Header */}
+                    <div className="flex flex-wrap items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        {prodGroup.productImageUrl ? (
+                          <img
+                            src={prodGroup.productImageUrl}
+                            alt={prodGroup.productName}
+                            className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-slate-50 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 font-mono text-[10px] font-bold text-slate-400">
+                            {(prodGroup.productCode || "SP").slice(0, 4)}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {prodGroup.productCode && (
+                              <span className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-teal-800 ring-1 ring-teal-200/80">
+                                {prodGroup.productCode}
+                              </span>
+                            )}
+                            <span className="text-xs font-extrabold text-slate-900 sm:text-sm">
+                              {prodGroup.productName}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="rounded-full bg-teal-700 px-2 py-0.5 font-extrabold text-white tabular-nums">
+                              Tổng SL: {prodGroup.totalQty}{" "}
+                              {prodGroup.items[0]?.packUnit || "Cái"}
+                            </span>
+                            <span className="font-semibold text-slate-500">
+                              {prodGroup.items.length} phân loại
+                            </span>
+                            <span className="font-extrabold tabular-nums text-teal-800">
+                              {formatVnd(prodGroup.totalAmount)}
+                            </span>
+                          </div>
                         </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold text-slate-900">
-                          <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
-                            {item.sku}
-                          </span>
-                          {item.productName}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {item.variantName}
-                        </div>
-                        <input
-                          type="text"
-                          value={item.note}
-                          onChange={(e) =>
-                            setItems((prev) =>
-                              prev.map((x) =>
-                                x.key === item.key
-                                  ? { ...x, note: e.target.value }
-                                  : x
-                              )
-                            )
-                          }
-                          placeholder="Ghi chú màu sắc / phân loại..."
-                          className="mt-1 w-full max-w-sm rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
-                        />
                       </div>
+
+                      {order.canMutate !== false && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickerTarget({
+                              productId: prodGroup.productId,
+                              productCode: prodGroup.productCode,
+                              productName: prodGroup.productName,
+                            });
+                            setPickerOpen(true);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-2.5 py-1.5 text-[11px] font-bold text-teal-800 hover:bg-teal-700 hover:text-white transition"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Thêm phân loại
+                        </button>
+                      )}
                     </div>
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.quantity}
-                      onChange={(e) =>
-                        setItems((prev) =>
-                          prev.map((x) =>
-                            x.key === item.key
-                              ? {
-                                  ...x,
-                                  quantity: Math.max(
-                                    1,
-                                    parseInt(e.target.value || "1", 10)
-                                  ),
+
+                    {/* Variants List inside Product (editable, clean on both mobile & desktop) */}
+                    <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2 sm:ml-14 sm:p-2.5">
+                      {prodGroup.items.map((item) => (
+                        <div
+                          key={item.key}
+                          className="flex flex-col gap-2 rounded-xl bg-white p-2.5 text-xs shadow-2xs ring-1 ring-slate-200/70 md:flex-row md:items-center md:justify-between"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                                {item.sku}
+                              </span>
+                              <span className="font-bold text-slate-900">
+                                {item.variantName || "Mặc định"}
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              disabled={order.canMutate === false}
+                              value={item.note}
+                              onChange={(e) =>
+                                setItems((prev) =>
+                                  prev.map((x) =>
+                                    x.key === item.key
+                                      ? { ...x, note: e.target.value }
+                                      : x
+                                  )
+                                )
+                              }
+                              placeholder="Ghi chú màu sắc / phân loại..."
+                              className="w-full max-w-sm rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] focus:border-teal-600 focus:bg-white focus:outline-none disabled:opacity-60"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 md:justify-end md:border-t-0 md:pt-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-semibold text-slate-400 md:hidden">
+                                SL:
+                              </span>
+                              <input
+                                type="number"
+                                min={1}
+                                disabled={order.canMutate === false}
+                                value={item.quantity}
+                                onChange={(e) =>
+                                  setItems((prev) =>
+                                    prev.map((x) =>
+                                      x.key === item.key
+                                        ? {
+                                            ...x,
+                                            quantity: Math.max(
+                                              1,
+                                              parseInt(e.target.value || "1", 10)
+                                            ),
+                                          }
+                                        : x
+                                    )
+                                  )
                                 }
-                              : x
-                          )
-                        )
-                      }
-                      className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-right font-bold tabular-nums"
-                    />
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <input
-                      type="number"
-                      min={0}
-                      step={1000}
-                      value={item.unitPrice}
-                      onChange={(e) =>
-                        setItems((prev) =>
-                          prev.map((x) =>
-                            x.key === item.key
-                              ? {
-                                  ...x,
-                                  unitPrice: Math.max(
-                                    0,
-                                    parseInt(e.target.value || "0", 10)
-                                  ),
+                                className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-right font-extrabold tabular-nums text-slate-900 focus:border-teal-600 focus:outline-none disabled:opacity-60"
+                              />
+                              <span className="text-[10px] text-slate-400">×</span>
+                              <input
+                                type="number"
+                                min={0}
+                                step={1000}
+                                disabled={order.canMutate === false}
+                                value={item.unitPrice}
+                                onChange={(e) =>
+                                  setItems((prev) =>
+                                    prev.map((x) =>
+                                      x.key === item.key
+                                        ? {
+                                            ...x,
+                                            unitPrice: Math.max(
+                                              0,
+                                              parseInt(e.target.value || "0", 10)
+                                            ),
+                                          }
+                                        : x
+                                    )
+                                  )
                                 }
-                              : x
-                          )
-                        )
-                      }
-                      className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-right font-bold tabular-nums text-teal-700"
-                    />
-                  </td>
-                  <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-900">
-                    {formatVnd(item.quantity * item.unitPrice)}
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setItems((prev) => prev.filter((x) => x.key !== item.key))
-                      }
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                                className="w-24 rounded-lg border border-slate-200 px-2 py-1 text-right font-bold tabular-nums text-teal-700 focus:border-teal-600 focus:outline-none disabled:opacity-60"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span className="min-w-[82px] text-right font-extrabold tabular-nums text-slate-900">
+                                {formatVnd(item.quantity * item.unitPrice)}
+                              </span>
+                              {order.canMutate !== false && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setItems((prev) =>
+                                      prev.filter((x) => x.key !== item.key)
+                                    )
+                                  }
+                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                  title="Xóa phân loại này"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Commercial adjustments */}
@@ -1019,6 +1183,32 @@ export default function AdminEditOrderPage({
           </form>
         </div>
       </div>
+
+      {/* Product & Variant Picker Modal (Single Product OR Square-Grid Catalog with scroll memory) */}
+      <AdminOrderProductPickerModal
+        open={pickerOpen}
+        initialProductTarget={pickerTarget}
+        existingQtyByVariantId={
+          new Map(
+            items
+              .filter((i): i is EditableItem & { variantId: string } =>
+                Boolean(i.variantId)
+              )
+              .map((i) => [i.variantId, i.quantity])
+          )
+        }
+        existingQtyByProductId={(() => {
+          const map = new Map<string, number>();
+          for (const i of items) {
+            if (i.productId) {
+              map.set(i.productId, (map.get(i.productId) || 0) + i.quantity);
+            }
+          }
+          return map;
+        })()}
+        onClose={() => setPickerOpen(false)}
+        onAddSelections={handleAddSelections}
+      />
     </div>
   );
 }

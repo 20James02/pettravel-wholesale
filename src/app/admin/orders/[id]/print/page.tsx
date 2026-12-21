@@ -1,9 +1,10 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Printer, Package, Truck } from "lucide-react";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
+import { groupOrderItems } from "@/lib/order-grouping";
 
 interface PrintOrder {
   id: string;
@@ -26,7 +27,14 @@ interface PrintOrder {
   items: Array<{
     id: string;
     sku: string;
+    productId?: string | null;
+    productCode?: string;
     productName: string;
+    productImageUrl?: string;
+    categoryId?: string | null;
+    categoryName?: string;
+    categorySortOrder?: number;
+    variantSortOrder?: number;
     variantName: string;
     imageUrl?: string;
     packUnit: string;
@@ -243,47 +251,116 @@ export default function AdminOrderPrintPage({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {order.items.map((it, idx) => (
-              <tr key={it.id}>
-                <td className="py-2 pl-2">{idx + 1}</td>
-                <td className="py-2 pr-2">
-                  {it.imageUrl ? (
-                    <img
-                      src={it.imageUrl}
-                      alt={it.variantName || it.productName}
-                      className="h-10 w-10 rounded border border-slate-200 object-cover"
-                    />
-                  ) : (
-                    <div className="h-10 w-10 rounded border border-slate-200 bg-slate-50" />
-                  )}
-                </td>
-                <td className="py-2 font-mono font-bold">{it.sku}</td>
-                <td className="py-2">
-                  <div className="font-semibold">{it.productName}</div>
-                  <div className="text-[11px] text-slate-600">
-                    {it.variantName}
-                    {it.note ? ` · Ghi chú: ${it.note}` : ""}
-                  </div>
-                </td>
-                <td className="py-2 text-right font-bold tabular-nums">
-                  {it.quantity} {it.packUnit}
-                </td>
-                {mode === "PICKING" ? (
-                  <td className="py-2 pr-2 text-center">
-                    <span className="inline-block h-4 w-4 rounded border border-slate-400" />
-                  </td>
-                ) : (
-                  <>
-                    <td className="py-2 text-right tabular-nums">
-                      {formatVnd(it.unitPrice)}
+            {(() => {
+              const grouped = groupOrderItems(order.items);
+              let prodNo = 0;
+              const fullCols = mode === "PICKING" ? 6 : 7;
+              return grouped.map((catGroup) => (
+                <React.Fragment key={catGroup.categoryKey}>
+                  <tr className="bg-slate-100">
+                    <td
+                      colSpan={fullCols}
+                      className="px-2 py-1.5 text-[11px] font-extrabold uppercase tracking-wide text-slate-800"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span>{catGroup.categoryName}</span>
+                        <span className="tabular-nums">
+                          {catGroup.productCount} mẫu · Tổng {catGroup.totalQty} SP
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-2 pr-2 text-right font-bold tabular-nums">
-                      {formatVnd(it.lineTotal)}
-                    </td>
-                  </>
-                )}
-              </tr>
-            ))}
+                  </tr>
+                  {catGroup.products.map((prodGroup) => {
+                    prodNo += 1;
+                    const no = prodNo;
+                    return (
+                      <React.Fragment key={prodGroup.groupKey}>
+                        <tr className="bg-slate-50/80">
+                          <td className="py-2 pl-2 font-extrabold text-slate-900">
+                            {no}
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            {prodGroup.productImageUrl ? (
+                              <img
+                                src={prodGroup.productImageUrl}
+                                alt={prodGroup.productName}
+                                className="h-10 w-10 rounded border border-slate-200 object-cover"
+                              />
+                            ) : (
+                              <div className="h-10 w-10 rounded border border-slate-200 bg-slate-50" />
+                            )}
+                          </td>
+                          <td className="py-2 font-mono font-extrabold text-teal-800">
+                            {prodGroup.productCode || "—"}
+                          </td>
+                          <td className="py-2 font-bold text-slate-900">
+                            {prodGroup.productName}{" "}
+                            <span className="text-[10px] font-normal text-slate-500">
+                              ({prodGroup.items.length} phân loại)
+                            </span>
+                          </td>
+                          <td className="py-2 text-right font-extrabold tabular-nums text-teal-800">
+                            {prodGroup.totalQty} {prodGroup.items[0]?.packUnit || "Cái"}
+                          </td>
+                          {mode === "PICKING" ? (
+                            <td className="py-2 pr-2 text-center text-[10px] font-semibold text-slate-400">
+                              Tổng SP
+                            </td>
+                          ) : (
+                            <>
+                              <td className="py-2 text-right text-[10px] text-slate-400">
+                                —
+                              </td>
+                              <td className="py-2 pr-2 text-right font-extrabold tabular-nums text-slate-900">
+                                {formatVnd(prodGroup.totalAmount)}
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                        {prodGroup.items.map((it) => (
+                          <tr key={it.id} className="bg-white">
+                            <td className="py-1.5 pl-2 text-center text-slate-300">
+                              ↳
+                            </td>
+                            <td className="py-1.5 pr-2" />
+                            <td className="py-1.5 font-mono text-[11px] text-slate-600">
+                              {it.sku}
+                            </td>
+                            <td className="py-1.5">
+                              <span className="font-semibold text-slate-800">
+                                {it.variantName}
+                              </span>
+                              {it.note && (
+                                <span className="ml-1.5 text-[11px] italic text-slate-600">
+                                  · Ghi chú: {it.note}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 text-right font-bold tabular-nums">
+                              {it.quantity} {it.packUnit}
+                            </td>
+                            {mode === "PICKING" ? (
+                              <td className="py-1.5 pr-2 text-center">
+                                <span className="inline-block h-4 w-4 rounded border border-slate-400" />
+                              </td>
+                            ) : (
+                              <>
+                                <td className="py-1.5 text-right tabular-nums">
+                                  {formatVnd(it.unitPrice)}
+                                </td>
+                                <td className="py-1.5 pr-2 text-right font-bold tabular-nums">
+                                  {formatVnd(it.lineTotal)}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        ))}
+                      </React.Fragment>
+                    );
+                  })}
+                </React.Fragment>
+              ));
+            })()}
           </tbody>
         </table>
 
