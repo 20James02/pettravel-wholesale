@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   X,
   Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import {
@@ -97,6 +98,16 @@ export function AdminOrdersClient({
   const [invoiceFilter, setInvoiceFilter] = useState("");
   const [countryFilter, setCountryFilter] = useState("");
   const [adminBranchFilter, setAdminBranchFilter] = useState("");
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+
+  const activeFilterCount = [
+    statusFilter,
+    paymentFilter,
+    shippingFilter,
+    invoiceFilter,
+    countryFilter,
+    adminBranchFilter,
+  ].filter(Boolean).length;
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmState | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -296,36 +307,36 @@ export function AdminOrdersClient({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Quản lý Đơn hàng B2B ({filtered.length}/{orders.length})
+    <div className="space-y-2.5 sm:space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="truncate text-base font-bold text-slate-900 sm:text-xl">
+            Đơn hàng B2B ({filtered.length}/{orders.length})
           </h1>
-          <p className="text-xs text-slate-500">
-            Liên hệ Zalo xác nhận cọc, hình thức vận chuyển, tổng tiền & in phiếu soạn/giao hàng
+          <p className="hidden text-xs text-slate-500 sm:block">
+            Liên hệ Zalo xác nhận cọc, hình thức vận chuyển, tổng tiền &amp; in phiếu soạn/giao hàng
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Link
             href="/admin/orders/new"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-800"
+            className="inline-flex items-center gap-1 rounded-xl bg-teal-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-teal-800 sm:px-3.5 sm:py-2"
           >
             <Plus className="h-3.5 w-3.5" />
-            Tạo đơn cho khách
+            <span>Tạo đơn</span>
           </Link>
           <a
             href="/api/admin/reports/export?days=90"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700 sm:px-3.5 sm:py-2"
           >
             <Download className="h-3.5 w-3.5 text-teal-700" />
-            Xuất CSV
+            <span>CSV</span>
           </a>
         </div>
       </div>
 
-      {/* 1-Click Triage Pill Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* 1-Click Triage Pill Tabs — single horizontal strip on mobile */}
+      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
         {[
           {
             key: "ALL",
@@ -341,31 +352,31 @@ export function AdminOrdersClient({
           },
           {
             key: "AWAITING_CONFIRMATION",
-            label: `Khách báo đã CK (${triageCounts.awaitingPay})`,
+            label: `Báo đã CK (${triageCounts.awaitingPay})`,
             active: paymentFilter === "AWAITING_CONFIRMATION",
             badgeClass: "bg-blue-600 text-white",
           },
           {
             key: "PACKING",
-            label: `Đang đóng gói (${triageCounts.packing})`,
+            label: `Đóng gói (${triageCounts.packing})`,
             active: statusFilter === "PACKING",
             badgeClass: "bg-teal-700 text-white",
           },
           {
             key: "BUS_CARGO",
-            label: `Gửi chành xe (${triageCounts.busCargo})`,
+            label: `Chành xe (${triageCounts.busCargo})`,
             active: shippingFilter === "BUS_CARGO",
             badgeClass: "bg-indigo-600 text-white",
           },
           {
             key: "INVOICE_REQUESTED",
-            label: `Yêu cầu HĐĐT (${triageCounts.invoiceReq})`,
+            label: `HĐĐT (${triageCounts.invoiceReq})`,
             active: invoiceFilter === "REQUESTED",
             badgeClass: "bg-rose-600 text-white",
           },
           {
             key: "INTL",
-            label: `🌍 Quốc tế / WhatsApp (${triageCounts.intlCount})`,
+            label: `🌍 Quốc tế (${triageCounts.intlCount})`,
             active: countryFilter === "INTL",
             badgeClass: "bg-emerald-700 text-white",
           },
@@ -374,7 +385,7 @@ export function AdminOrdersClient({
             key={pill.key}
             type="button"
             onClick={() => applyTriagePreset(pill.key)}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
+            className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
               pill.active
                 ? pill.badgeClass
                 : "border border-slate-200 bg-white text-slate-700 hover:border-teal-600 hover:text-teal-700"
@@ -385,118 +396,171 @@ export function AdminOrdersClient({
         ))}
       </div>
 
-      {/* Multi-Filter Bar */}
-      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-7">
-        <div className="relative lg:col-span-2">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm mã đơn, SĐT, tên đại lý..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
-          />
+      {/* Compact Multi-Filter Bar (collapsible on mobile) */}
+      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-3.5">
+        <div className="flex items-center gap-2 lg:hidden">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã đơn, SĐT, đại lý..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              showMobileFilters || activeFilterCount > 0
+                ? "border-teal-600 bg-teal-50 text-teal-800"
+                : "border-slate-200 bg-slate-50 text-slate-700"
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Lọc</span>
+            {activeFilterCount > 0 && (
+              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-teal-700 px-1 text-[10px] text-white">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+        <div
+          className={`${
+            showMobileFilters ? "grid" : "hidden"
+          } grid-cols-2 gap-2 lg:grid lg:grid-cols-8 lg:gap-2.5`}
         >
-          <option value="">Tất cả trạng thái đơn</option>
-          <option value="PENDING">Chờ xác nhận</option>
-          <option value="CONFIRMED">Đã xác nhận</option>
-          <option value="PACKING">Đang đóng gói</option>
-          <option value="SHIPPED">Đang giao hàng</option>
-          <option value="COMPLETED">Hoàn thành</option>
-          <option value="CANCELLED">Đã hủy</option>
-        </select>
+          <div className="relative hidden lg:col-span-2 lg:block">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã đơn, SĐT, tên đại lý..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
 
-        <select
-          value={paymentFilter}
-          onChange={(e) => setPaymentFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="">Tất cả thanh toán</option>
-          <option value="UNPAID">Chưa cọc / Chưa TT</option>
-          <option value="AWAITING_CONFIRMATION">Khách báo đã CK</option>
-          <option value="DEPOSIT_PAID">Đã nhận cọc</option>
-          <option value="PAID">Đã TT 100%</option>
-        </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:px-3 sm:py-2 sm:text-xs"
+          >
+            <option value="">Trạng thái đơn</option>
+            <option value="PENDING">Chờ xác nhận</option>
+            <option value="CONFIRMED">Đã xác nhận</option>
+            <option value="PACKING">Đang đóng gói</option>
+            <option value="SHIPPED">Đang giao hàng</option>
+            <option value="COMPLETED">Hoàn thành</option>
+            <option value="CANCELLED">Đã hủy</option>
+          </select>
 
-        <select
-          value={shippingFilter}
-          onChange={(e) => setShippingFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="">Tất cả vận chuyển</option>
-          <option value="DELIVERY">Giao tận nơi</option>
-          <option value="BUS_CARGO">Gửi chành xe</option>
-        </select>
+          <select
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value)}
+            className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:px-3 sm:py-2 sm:text-xs"
+          >
+            <option value="">Thanh toán</option>
+            <option value="UNPAID">Chưa cọc / Chưa TT</option>
+            <option value="AWAITING_CONFIRMATION">Khách báo đã CK</option>
+            <option value="DEPOSIT_PAID">Đã nhận cọc</option>
+            <option value="PAID">Đã TT 100%</option>
+          </select>
 
-        <select
-          value={invoiceFilter}
-          onChange={(e) => setInvoiceFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="">Tất cả HĐĐT</option>
-          <option value="REQUESTED">Đang yêu cầu HĐĐT</option>
-          <option value="ISSUED">Đã phát hành PDF</option>
-          <option value="NONE">Chưa yêu cầu</option>
-        </select>
+          <select
+            value={shippingFilter}
+            onChange={(e) => setShippingFilter(e.target.value)}
+            className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:px-3 sm:py-2 sm:text-xs"
+          >
+            <option value="">Vận chuyển</option>
+            <option value="DELIVERY">Giao tận nơi</option>
+            <option value="BUS_CARGO">Gửi chành xe</option>
+          </select>
 
-        <select
-          aria-label="Lọc theo quốc gia"
-          value={countryFilter}
-          onChange={(e) => setCountryFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="">Tất cả quốc gia</option>
-          <option value="VN">🇻🇳 Việt Nam (VN)</option>
-          <option value="INTL">🌍 Quốc tế (Ngoài VN)</option>
-          {triageCounts.countries
-            .filter((c) => c !== "VN")
-            .map((c) => (
-              <option key={c} value={c}>
-                {formatCountryBadge(c)}
+          <select
+            value={invoiceFilter}
+            onChange={(e) => setInvoiceFilter(e.target.value)}
+            className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:px-3 sm:py-2 sm:text-xs"
+          >
+            <option value="">Hóa đơn ĐT</option>
+            <option value="REQUESTED">Đang yêu cầu</option>
+            <option value="ISSUED">Đã phát hành</option>
+            <option value="NONE">Chưa yêu cầu</option>
+          </select>
+
+          <select
+            aria-label="Lọc theo quốc gia"
+            value={countryFilter}
+            onChange={(e) => setCountryFilter(e.target.value)}
+            className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:px-3 sm:py-2 sm:text-xs"
+          >
+            <option value="">Quốc gia</option>
+            <option value="VN">🇻🇳 Việt Nam</option>
+            <option value="INTL">🌍 Quốc tế</option>
+            {triageCounts.countries
+              .filter((c) => c !== "VN")
+              .map((c) => (
+                <option key={c} value={c}>
+                  {formatCountryBadge(c)}
+                </option>
+              ))}
+          </select>
+
+          <select
+            aria-label="Lọc theo nhánh Admin"
+            value={adminBranchFilter}
+            onChange={(e) => setAdminBranchFilter(e.target.value)}
+            className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:px-3 sm:py-2 sm:text-xs"
+          >
+            <option value="">Nhánh Admin</option>
+            {currentScopeAdminId && (
+              <option value="MINE">★ Nhánh của tôi</option>
+            )}
+            {branchSummary.map((b) => (
+              <option key={b.key} value={b.key}>
+                {b.tag} ({b.count})
               </option>
             ))}
-        </select>
+          </select>
 
-        <select
-          aria-label="Lọc theo nhánh Admin"
-          value={adminBranchFilter}
-          onChange={(e) => setAdminBranchFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
-        >
-          <option value="">Tất cả nhánh Admin</option>
-          {currentScopeAdminId && (
-            <option value="MINE">★ Chỉ đơn nhánh của tôi</option>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("");
+                setPaymentFilter("");
+                setShippingFilter("");
+                setInvoiceFilter("");
+                setCountryFilter("");
+                setAdminBranchFilter("");
+              }}
+              className="col-span-2 rounded-xl border border-rose-200 bg-rose-50 py-1.5 text-[11px] font-bold text-rose-700 lg:hidden"
+            >
+              Xóa toàn bộ bộ lọc ({activeFilterCount})
+            </button>
           )}
-          {branchSummary.map((b) => (
-            <option key={b.key} value={b.key}>
-              {b.tag} ({b.count} đơn)
-            </option>
-          ))}
-        </select>
+        </div>
       </div>
 
-      {/* Multi-Admin Transparency Summary Strip */}
+      {/* Multi-Admin Transparency Summary Strip — single horizontal scroll row on mobile */}
       {branchSummary.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            Phân bổ theo Admin:
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-xs sm:flex-wrap sm:overflow-visible">
+          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-slate-500 sm:text-[11px]">
+            Admin:
           </span>
           <button
             type="button"
             onClick={() => setAdminBranchFilter("")}
-            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition sm:py-1 ${
               !adminBranchFilter
                 ? "border-slate-900 bg-slate-900 text-white"
                 : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Toàn hệ thống ({orders.length})
+            Tất cả ({orders.length})
           </button>
           {branchSummary.map((b) => {
             const style = getAdminTagStyle(b.color);
@@ -508,7 +572,7 @@ export function AdminOrdersClient({
                 onClick={() =>
                   setAdminBranchFilter(active ? "" : b.key)
                 }
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition sm:py-1 ${
                   active
                     ? "ring-2 ring-teal-500 ring-offset-1 " + style.badgeClass
                     : style.badgeClass + " opacity-90 hover:opacity-100"
