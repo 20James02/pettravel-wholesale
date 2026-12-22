@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { getClientMeta } from "@/lib/security";
+import { invalidateCatalogCache } from "@/lib/catalog";
 
 export const maxDuration = 60;
 
@@ -185,6 +187,9 @@ export async function POST(request: Request) {
         updatedCount,
       },
     });
+
+    invalidateCatalogCache();
+    revalidatePath("/", "layout");
 
     return NextResponse.json({ ok: true, updatedCount });
   } catch (err) {

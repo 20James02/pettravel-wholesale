@@ -11,27 +11,66 @@ export default async function AdminProductsPage({
 }) {
   await requireAdminPagePermission("products:manage");
   const sp = await searchParams;
-  const [variants, products, categories, tags] = await Promise.all([
-    prisma.productVariant.findMany({
-      include: { product: { select: { name: true, imageUrl: true } } },
-      orderBy: { sku: "asc" },
-    }),
-    prisma.product.findMany({
-      include: {
-        category: { select: { name: true } },
-        variants: { where: { isActive: true }, select: { stockQty: true } },
-        _count: { select: { variants: true } },
-      },
-      orderBy: [{ code: "asc" }, { name: "asc" }],
-    }),
-    prisma.category.findMany({
-      include: { _count: { select: { products: true } } },
-      orderBy: { sortOrder: "asc" },
-    }),
-    prisma.productTag.findMany({
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
-  ]);
+  const loadVariantsEagerly = Boolean(sp.stock);
+
+  const [variants, totalVariantCount, products, variantStats, categories, tags] =
+    await Promise.all([
+      loadVariantsEagerly
+        ? prisma.productVariant.findMany({
+            select: {
+              id: true,
+              sku: true,
+              variantName: true,
+              color: true,
+              size: true,
+              imageUrl: true,
+              packUnit: true,
+              moq: true,
+              wholesalePrice: true,
+              tierPricesJson: true,
+              stockQty: true,
+              stockStatus: true,
+              product: { select: { name: true, imageUrl: true } },
+            },
+            orderBy: { sku: "asc" },
+          })
+        : Promise.resolve([]),
+      prisma.productVariant.count(),
+      prisma.product.findMany({
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          categoryId: true,
+          imageUrl: true,
+          tags: true,
+          isActive: true,
+          category: { select: { name: true } },
+        },
+        orderBy: [{ code: "asc" }, { name: "asc" }],
+      }),
+      prisma.productVariant.groupBy({
+        by: ["productId"],
+        where: { isActive: true },
+        _sum: { stockQty: true },
+        _count: { _all: true },
+      }),
+      prisma.category.findMany({
+        include: { _count: { select: { products: true } } },
+        orderBy: { sortOrder: "asc" },
+      }),
+      prisma.productTag.findMany({
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      }),
+    ]);
+
+  const statsMap = new Map<string, { totalStock: number; variantCount: number }>();
+  for (const st of variantStats) {
+    statsMap.set(st.productId, {
+      totalStock: st._sum.stockQty ?? 0,
+      variantCount: st._count._all,
+    });
+  }
 
   const tagCountMap = new Map<string, number>();
   for (const p of products) {
@@ -44,6 +83,7 @@ export default async function AdminProductsPage({
   return (
     <AdminProductsClient
       initialStockFilter={sp.stock || ""}
+      initialVariantCount={totalVariantCount}
       initialVariants={variants.map((v) => ({
         id: v.id,
         sku: v.sku,
@@ -59,18 +99,21 @@ export default async function AdminProductsPage({
         stockQty: v.stockQty,
         stockStatus: v.stockStatus,
       }))}
-      initialProducts={products.map((p) => ({
-        id: p.id,
-        code: p.code,
-        name: p.name,
-        categoryId: p.categoryId,
-        categoryName: p.category.name,
-        imageUrl: p.imageUrl,
-        tags: p.tags,
-        isActive: p.isActive,
-        variantCount: p._count.variants,
-        totalStock: p.variants.reduce((sum, v) => sum + v.stockQty, 0),
-      }))}
+      initialProducts={products.map((p) => {
+        const st = statsMap.get(p.id);
+        return {
+          id: p.id,
+          code: p.code,
+          name: p.name,
+          categoryId: p.categoryId,
+          categoryName: p.category.name,
+          imageUrl: p.imageUrl,
+          tags: p.tags,
+          isActive: p.isActive,
+          variantCount: st?.variantCount ?? 0,
+          totalStock: st?.totalStock ?? 0,
+        };
+      })}
       initialCategories={categories.map((c) => ({
         id: c.id,
         name: c.name,
