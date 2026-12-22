@@ -28,6 +28,10 @@ const updateOrderSchema = z.object({
   shippingMethod: z.enum(["DELIVERY", "BUS_CARGO"]).optional(),
   shippingConfirmedByAdmin: z.boolean().optional(),
   depositAmount: z.number().int().min(0).max(1_000_000_000).optional(),
+  shippingName: z.string().trim().min(1).max(120).optional(),
+  shippingPhone: z.string().trim().min(6).max(30).optional(),
+  zaloPhone: z.string().trim().max(30).optional(),
+  shippingAddress: z.string().trim().min(2).max(350).optional(),
   trackingNote: z.string().max(300).optional(),
   shippingFee: z.number().int().min(0).max(100_000_000).optional(),
   discountAmount: z.number().int().min(0).max(1_000_000_000).optional(),
@@ -82,6 +86,10 @@ export async function PATCH(
         parsed.data.status !== undefined ||
         parsed.data.shippingMethod !== undefined ||
         parsed.data.shippingConfirmedByAdmin !== undefined ||
+        parsed.data.shippingName !== undefined ||
+        parsed.data.shippingPhone !== undefined ||
+        parsed.data.zaloPhone !== undefined ||
+        parsed.data.shippingAddress !== undefined ||
         parsed.data.trackingNote !== undefined ||
         parsed.data.shippingFee !== undefined ||
         parsed.data.discountAmount !== undefined ||
@@ -176,7 +184,16 @@ export async function PATCH(
           }
         }
       }
-      if (changedDiscount || changedShippingFee || changedItems) {
+      const changedCustomerContact =
+        (parsed.data.shippingName !== undefined &&
+          parsed.data.shippingName !== existing.shippingName) ||
+        (parsed.data.shippingPhone !== undefined &&
+          parsed.data.shippingPhone !== existing.shippingPhone) ||
+        (parsed.data.zaloPhone !== undefined &&
+          parsed.data.zaloPhone !== existing.zaloPhone) ||
+        (parsed.data.shippingAddress !== undefined &&
+          parsed.data.shippingAddress !== existing.shippingAddress);
+      if (changedDiscount || changedShippingFee || changedItems || changedCustomerContact) {
         return NextResponse.json(
           {
             error:
@@ -237,6 +254,41 @@ export async function PATCH(
         at: nowIso,
         actor: user.fullName,
         note: parsed.data.trackingNote,
+      });
+    }
+
+    const contactChanges: string[] = [];
+    if (
+      parsed.data.shippingName !== undefined &&
+      parsed.data.shippingName !== existing.shippingName
+    ) {
+      contactChanges.push(`Người nhận: ${parsed.data.shippingName}`);
+    }
+    if (
+      parsed.data.shippingPhone !== undefined &&
+      parsed.data.shippingPhone !== existing.shippingPhone
+    ) {
+      contactChanges.push(`SĐT nhận hàng: ${parsed.data.shippingPhone}`);
+    }
+    if (
+      parsed.data.zaloPhone !== undefined &&
+      parsed.data.zaloPhone !== existing.zaloPhone
+    ) {
+      contactChanges.push(`SĐT Zalo: ${parsed.data.zaloPhone || "(trống)"}`);
+    }
+    if (
+      parsed.data.shippingAddress !== undefined &&
+      parsed.data.shippingAddress !== existing.shippingAddress
+    ) {
+      contactChanges.push(`Địa chỉ: ${parsed.data.shippingAddress}`);
+    }
+    if (contactChanges.length > 0) {
+      eventsToAdd.push({
+        status: parsed.data.status || existing.status,
+        label: "Admin cập nhật thông tin giao hàng / liên hệ",
+        at: nowIso,
+        actor: user.fullName,
+        note: contactChanges.join(" · "),
       });
     }
 
@@ -554,6 +606,18 @@ export async function PATCH(
             : {}),
           ...(parsed.data.shippingMethod
             ? { shippingMethod: parsed.data.shippingMethod }
+            : {}),
+          ...(parsed.data.shippingName !== undefined
+            ? { shippingName: parsed.data.shippingName }
+            : {}),
+          ...(parsed.data.shippingPhone !== undefined
+            ? { shippingPhone: parsed.data.shippingPhone }
+            : {}),
+          ...(parsed.data.zaloPhone !== undefined
+            ? { zaloPhone: parsed.data.zaloPhone }
+            : {}),
+          ...(parsed.data.shippingAddress !== undefined
+            ? { shippingAddress: parsed.data.shippingAddress }
             : {}),
           ...(parsed.data.trackingNote !== undefined
             ? { trackingNote: parsed.data.trackingNote }

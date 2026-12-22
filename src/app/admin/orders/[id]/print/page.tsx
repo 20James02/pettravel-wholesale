@@ -199,8 +199,13 @@ export default function AdminOrderPrintPage({
               {order.user?.shopName || order.shippingName}
             </div>
             <div>
-              {order.shippingName} ·{" "}
+              {order.shippingName} · SĐT nhận:{" "}
               <strong className="font-mono">{order.shippingPhone}</strong>
+              {order.zaloPhone && order.zaloPhone !== order.shippingPhone && (
+                <span>
+                  {" "}· Zalo: <strong className="font-mono">{order.zaloPhone}</strong>
+                </span>
+              )}
             </div>
             <div className="mt-0.5 text-slate-700">{order.shippingAddress}</div>
           </div>

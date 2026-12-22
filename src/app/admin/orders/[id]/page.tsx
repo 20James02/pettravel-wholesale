@@ -127,6 +127,10 @@ export default function AdminEditOrderPage({
   const [status, setStatus] = useState("PENDING");
   const [paymentStatus, setPaymentStatus] = useState("UNPAID");
   const [shippingMethod, setShippingMethod] = useState<"DELIVERY" | "BUS_CARGO">("DELIVERY");
+  const [shippingName, setShippingName] = useState("");
+  const [shippingPhone, setShippingPhone] = useState("");
+  const [zaloPhone, setZaloPhone] = useState("");
+  const [shippingAddress, setShippingAddress] = useState("");
   const [trackingNote, setTrackingNote] = useState("");
   const [depositAmount, setDepositAmount] = useState(0);
   const [shippingFee, setShippingFee] = useState(0);
@@ -197,6 +201,10 @@ export default function AdminEditOrderPage({
           setShippingMethod(
             data.order.shippingMethod === "BUS_CARGO" ? "BUS_CARGO" : "DELIVERY"
           );
+          setShippingName(data.order.shippingName || "");
+          setShippingPhone(data.order.shippingPhone || "");
+          setZaloPhone(data.order.zaloPhone || "");
+          setShippingAddress(data.order.shippingAddress || "");
           setTrackingNote(data.order.trackingNote || "");
           setDepositAmount(data.order.depositAmount || 0);
           setShippingFee(data.order.shippingFee || 0);
@@ -307,6 +315,10 @@ export default function AdminEditOrderPage({
           ...(paymentStatus !== order?.paymentStatus ? { paymentStatus } : {}),
           shippingMethod,
           shippingConfirmedByAdmin: true,
+          shippingName: shippingName.trim(),
+          shippingPhone: shippingPhone.trim(),
+          zaloPhone: zaloPhone.trim(),
+          shippingAddress: shippingAddress.trim(),
           trackingNote,
           depositAmount,
           shippingFee,
@@ -406,11 +418,11 @@ export default function AdminEditOrderPage({
   const isOrderWhatsApp = orderChannel === "WHATSAPP";
   const customerContactUrl = buildOrderContactUrl({
     channel: orderChannel,
-    phone: order.zaloPhone || order.shippingPhone,
+    phone: zaloPhone || shippingPhone || order.zaloPhone || order.shippingPhone,
     orderCode: order.orderCode,
     orderLocale: order.orderLocale || "vi",
     totalFormatted: formatVnd(totalAmount),
-    shopName: order.shippingName,
+    shopName: shippingName || order.shippingName,
     isAdminSending: true,
   });
 
@@ -443,10 +455,15 @@ export default function AdminEditOrderPage({
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Khách: <strong>{order.shippingName}</strong> ·{" "}
-              {isOrderWhatsApp ? "WhatsApp" : "SĐT/Zalo"}:{" "}
-              <strong>{order.zaloPhone || order.shippingPhone}</strong> ·{" "}
-              {order.shippingAddress}
+              Người nhận: <strong>{shippingName || order.shippingName}</strong> · SĐT nhận hàng:{" "}
+              <strong className="font-mono text-slate-800">{shippingPhone || order.shippingPhone}</strong>
+              {zaloPhone && zaloPhone !== shippingPhone && (
+                <>
+                  {" "}· {isOrderWhatsApp ? "WhatsApp" : "Zalo"}:{" "}
+                  <strong className="font-mono text-teal-700">{zaloPhone}</strong>
+                </>
+              )}{" "}
+              · {shippingAddress || order.shippingAddress}
             </p>
           </div>
         </div>
@@ -666,6 +683,79 @@ export default function AdminEditOrderPage({
             placeholder="VD: Chành xe Phương Trang, gửi lúc 16h, mã vận đơn..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
           />
+        </div>
+      </div>
+
+      {/* Editable Recipient & Contact Info (Separate Receiver Phone vs Zalo/WhatsApp Phone) */}
+      <div
+        className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5 ${
+          order.canMutate === false ? "pointer-events-none opacity-70" : ""
+        }`}
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-800 sm:text-sm">
+              Thông tin người nhận hàng &amp; Liên hệ
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Tách biệt rõ <strong>SĐT người nhận hàng</strong> (in phiếu giao / shipper gọi) và{" "}
+              <strong>SĐT liên hệ {isOrderWhatsApp ? "WhatsApp" : "Zalo"}</strong> (chốt đơn)
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              Tên người nhận *
+            </label>
+            <input
+              type="text"
+              value={shippingName}
+              onChange={(e) => setShippingName(e.target.value)}
+              placeholder="Tên người nhận hoặc tên Pet Shop..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              SĐT người nhận hàng *
+            </label>
+            <input
+              type="tel"
+              value={shippingPhone}
+              onChange={(e) => setShippingPhone(e.target.value)}
+              placeholder="Số điện thoại shipper / chành xe gọi nhận hàng..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-teal-800">
+              SĐT liên hệ {isOrderWhatsApp ? "WhatsApp" : "Zalo"} (tách biệt)
+            </label>
+            <input
+              type="tel"
+              value={zaloPhone}
+              onChange={(e) => setZaloPhone(e.target.value)}
+              placeholder={
+                isOrderWhatsApp
+                  ? "Số WhatsApp chốt đơn (để trống nếu trùng SĐT nhận)"
+                  : "Số Zalo chốt đơn (để trống nếu trùng SĐT nhận)"
+              }
+              className="w-full rounded-xl border border-teal-200 bg-teal-50/40 px-3 py-2 font-mono text-xs font-bold text-teal-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              Địa chỉ giao hàng *
+            </label>
+            <input
+              type="text"
+              value={shippingAddress}
+              onChange={(e) => setShippingAddress(e.target.value)}
+              placeholder="Địa chỉ giao hàng đầy đủ hoặc tên chành xe..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
         </div>
       </div>
 
