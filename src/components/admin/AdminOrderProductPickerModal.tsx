@@ -93,7 +93,7 @@ export function AdminOrderProductPickerModal({
     }
     let cancelled = false;
     setLoadingCatalog(true);
-    fetch("/api/products?raw=1&limit=500", { cache: "no-store" })
+    fetch("/api/products?raw=1", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data?.products) return;

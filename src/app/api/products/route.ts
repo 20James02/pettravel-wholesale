@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
 
     const parsedLimit = limitParam !== null ? Number(limitParam) : NaN;
     const safeLimit = Number.isFinite(parsedLimit)
-      ? Math.min(100, Math.max(1, Math.floor(parsedLimit)))
+      ? Math.min(1000, Math.max(1, Math.floor(parsedLimit)))
       : undefined;
 
     const data = await queryCatalog(
