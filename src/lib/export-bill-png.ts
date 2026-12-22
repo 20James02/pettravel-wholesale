@@ -83,7 +83,7 @@ async function loadSafeCanvasImage(src: string): Promise<HTMLImageElement | null
     new Promise<HTMLImageElement | null>((resolve) => {
       const img = new Image();
       if (withCors) img.crossOrigin = "anonymous";
-      const timer = setTimeout(() => resolve(null), 4000);
+      const timer = setTimeout(() => resolve(null), 8000);
       img.onload = () => {
         clearTimeout(timer);
         resolve(img);
@@ -106,10 +106,15 @@ async function loadSafeCanvasImage(src: string): Promise<HTMLImageElement | null
       return await loadFromUrl(src, false);
     }
 
-    // External image (e.g. Cloudflare R2): fetch via CORS into a local Blob URL
-    // so the canvas stays 100% untainted even if the browser cached a non-CORS response.
+    // External image (e.g. Cloudflare R2 without CORS headers):
+    // 1. Load via our same-origin SSRF-safe /api/media-proxy so canvas stays 100% untainted
+    const proxyUrl = `/api/media-proxy?url=${encodeURIComponent(src)}`;
+    const proxied = await loadFromUrl(proxyUrl, false);
+    if (proxied) return proxied;
+
+    // 2. Fallback: direct CORS fetch into Blob URL (for non-R2 HTTPS hosts that support CORS)
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 7000);
     const res = await fetch(src, {
       mode: "cors",
       credentials: "omit",
@@ -619,8 +624,12 @@ export async function exportOrderBillPng(
         ctx.fill();
         ctx.clip();
         const imgEl = row.imageUrl ? imgMap.get(row.imageUrl) : null;
-        if (imgEl) {
-          ctx.drawImage(imgEl, imgX, imgY, imgSize, imgSize);
+        if (imgEl && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+          // Center-crop (object-cover) so non-square product photos never stretch
+          const side = Math.min(imgEl.naturalWidth, imgEl.naturalHeight);
+          const sx = (imgEl.naturalWidth - side) / 2;
+          const sy = (imgEl.naturalHeight - side) / 2;
+          ctx.drawImage(imgEl, sx, sy, side, side, imgX, imgY, imgSize, imgSize);
         }
         ctx.restore();
         ctx.strokeStyle = "#cbd5e1";
