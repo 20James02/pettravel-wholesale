@@ -26,6 +26,7 @@ export default async function AdminOrdersPage({
       initialStatus={sp.status || ""}
       initialPayment={sp.payment || ""}
       currentScopeAdminId={getEffectiveOwnerAdminId(user) || ""}
+      canDeleteOrders={user.role === "ADMIN"}
       initialOrders={orders.map((o) => ({
         id: o.id,
         orderCode: o.orderCode,

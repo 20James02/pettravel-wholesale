@@ -18,7 +18,12 @@ import {
   X,
   Plus,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
+import {
+  DeleteOrderOtpModal,
+  type DeleteOrderTarget,
+} from "@/components/admin/DeleteOrderOtpModal";
 import { formatDateTimeVN, formatVnd } from "@/lib/text";
 import {
   NEXT_ORDER_ACTION,
@@ -84,11 +89,13 @@ export function AdminOrdersClient({
   initialStatus = "",
   initialPayment = "",
   currentScopeAdminId = "",
+  canDeleteOrders = false,
 }: {
   initialOrders: AdminOrderListRow[];
   initialStatus?: string;
   initialPayment?: string;
   currentScopeAdminId?: string;
+  canDeleteOrders?: boolean;
 }) {
   const [orders, setOrders] = useState(initialOrders);
   const [search, setSearch] = useState("");
@@ -115,6 +122,7 @@ export function AdminOrdersClient({
   const [bulkStatus, setBulkStatus] = useState<"CONFIRMED" | "PACKING" | "SHIPPED" | "COMPLETED">("CONFIRMED");
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState("");
+  const [deleteTargets, setDeleteTargets] = useState<DeleteOrderTarget[]>([]);
 
   const toggleSelectOrder = (id: string) => {
     setSelectedOrderIds((prev) => {
@@ -619,6 +627,26 @@ export function AdminOrdersClient({
               >
                 {bulkUpdating ? "Đang xử lý..." : "Áp dụng hàng loạt"}
               </button>
+              {canDeleteOrders && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targets = orders
+                      .filter((o) => selectedOrderIds.has(o.id) && o.canMutate !== false)
+                      .map((o) => ({
+                        id: o.id,
+                        orderCode: o.orderCode,
+                        shopName: o.shopName,
+                        totalAmount: o.totalAmount,
+                      }));
+                    if (targets.length > 0) setDeleteTargets(targets);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Xóa đã chọn ({selectedOrderIds.size})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedOrderIds(new Set())}
@@ -657,7 +685,8 @@ export function AdminOrdersClient({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {o.status !== "CANCELLED" && o.canMutate !== false && (
+                      {(o.status !== "CANCELLED" || canDeleteOrders) &&
+                        o.canMutate !== false && (
                         <input
                           type="checkbox"
                           aria-label={`Chọn đơn ${o.orderCode}`}
@@ -848,6 +877,26 @@ export function AdminOrdersClient({
                     >
                       {o.canMutate === false ? "Xem chi tiết" : "Chi tiết / Sửa"}
                     </Link>
+                    {canDeleteOrders && o.canMutate !== false && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTargets([
+                            {
+                              id: o.id,
+                              orderCode: o.orderCode,
+                              shopName: o.shopName,
+                              totalAmount: o.totalAmount,
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                        title="Xóa vĩnh viễn đơn này (cần OTP Telegram)"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Xóa
+                      </button>
+                    )}
                     {o.canMutate !== false &&
                       o.status !== "CANCELLED" &&
                       o.paymentStatus !== "PAID" &&
@@ -1005,6 +1054,23 @@ export function AdminOrdersClient({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <DeleteOrderOtpModal
+        open={deleteTargets.length > 0}
+        targets={deleteTargets}
+        onClose={() => setDeleteTargets([])}
+        onDeleted={(deletedIds, message) => {
+          const delSet = new Set(deletedIds);
+          setOrders((prev) => prev.filter((o) => !delSet.has(o.id)));
+          setSelectedOrderIds((prev) => {
+            const next = new Set(prev);
+            deletedIds.forEach((id) => next.delete(id));
+            return next;
+          });
+          setBulkFeedback(message);
+          setTimeout(() => setBulkFeedback(""), 5000);
+        }}
+      />
     </div>
   );
 }

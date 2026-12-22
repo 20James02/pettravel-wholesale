@@ -28,6 +28,7 @@ import {
   AdminOrderProductPickerModal,
   type PickerSelection,
 } from "@/components/admin/AdminOrderProductPickerModal";
+import { DeleteOrderOtpModal } from "@/components/admin/DeleteOrderOtpModal";
 import type { CatalogProductDTO } from "@/types/wholesale";
 
 interface EditableItem {
@@ -145,6 +146,7 @@ export default function AdminEditOrderPage({
 
   // Visual Product & Variant Picker Modal state
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<{
     productId?: string | null;
     productCode?: string;
@@ -463,6 +465,17 @@ export default function AdminEditOrderPage({
             <MessageCircle className="h-3.5 w-3.5" />
             {isOrderWhatsApp ? "Nhắn WhatsApp khách" : "Nhắn Zalo khách"}
           </a>
+          {order.canMutate !== false && (
+            <button
+              type="button"
+              onClick={() => setDeleteModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              title="Xóa vĩnh viễn đơn hàng (yêu cầu mã OTP Telegram)"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Xóa đơn
+            </button>
+          )}
           <Link
             href={`/orders/${order.id}/bill`}
             className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100"
@@ -1208,6 +1221,27 @@ export default function AdminEditOrderPage({
         })()}
         onClose={() => setPickerOpen(false)}
         onAddSelections={handleAddSelections}
+      />
+
+      <DeleteOrderOtpModal
+        open={deleteModalOpen}
+        targets={
+          order
+            ? [
+                {
+                  id: order.id,
+                  orderCode: order.orderCode,
+                  shopName: order.shippingName,
+                  totalAmount,
+                },
+              ]
+            : []
+        }
+        onClose={() => setDeleteModalOpen(false)}
+        onDeleted={() => {
+          router.push("/admin/orders");
+          router.refresh();
+        }}
       />
     </div>
   );
