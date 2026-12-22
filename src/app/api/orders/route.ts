@@ -576,6 +576,17 @@ export async function POST(request: Request) {
       });
       // Atomically clear server-synced cart so ordered items never resurrect on other devices
       await tx.userCart.deleteMany({ where: { userId: user.id } });
+      // Save latest delivery info into customer's User profile for future orders
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          shippingName: parsed.data.shippingName.trim(),
+          shippingPhone: parsed.data.shippingPhone.trim(),
+          zaloPhone,
+          address: parsed.data.shippingAddress.trim(),
+          defaultShippingMethod: parsed.data.shippingMethod,
+        },
+      });
       return { order, lowStockTriggered };
     }, { timeout: 15000 });
 

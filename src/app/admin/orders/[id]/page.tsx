@@ -699,7 +699,10 @@ export default function AdminEditOrderPage({
             </h2>
             <p className="text-[11px] text-slate-500">
               Tách biệt rõ <strong>SĐT người nhận hàng</strong> (in phiếu giao / shipper gọi) và{" "}
-              <strong>SĐT liên hệ {isOrderWhatsApp ? "WhatsApp" : "Zalo"}</strong> (chốt đơn)
+              <strong>SĐT liên hệ {isOrderWhatsApp ? "WhatsApp" : "Zalo"}</strong> (chốt đơn).{" "}
+              <span className="font-semibold text-teal-700">
+                Tự động lưu vào hồ sơ khách hàng cho các đơn sau.
+              </span>
             </p>
           </div>
         </div>

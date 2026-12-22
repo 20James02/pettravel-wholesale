@@ -14,6 +14,8 @@ const updateProfileSchema = z.object({
   shopName: z.string().trim().min(2).max(120),
   phone: z.string().trim().min(8).max(30).optional(),
   zaloPhone: z.string().trim().max(30).optional().default(""),
+  shippingName: z.string().trim().max(120).optional().default(""),
+  shippingPhone: z.string().trim().max(30).optional().default(""),
   address: z.string().trim().min(5).max(300),
   avatarUrl: z.string().max(350_000).optional(),
   defaultShippingMethod: z
@@ -136,6 +138,10 @@ export async function PATCH(request: Request) {
         zaloPhone: parsed.data.zaloPhone
           ? normalizeContactPhone(parsed.data.zaloPhone)
           : nextPhone,
+        shippingName: parsed.data.shippingName || parsed.data.fullName,
+        shippingPhone: parsed.data.shippingPhone
+          ? normalizeContactPhone(parsed.data.shippingPhone)
+          : nextPhone,
         address: parsed.data.address,
         ...(parsed.data.avatarUrl !== undefined
           ? { avatarUrl: parsed.data.avatarUrl }
@@ -155,6 +161,8 @@ export async function PATCH(request: Request) {
         shopName: true,
         phone: true,
         zaloPhone: true,
+        shippingName: true,
+        shippingPhone: true,
         address: true,
         avatarUrl: true,
         defaultShippingMethod: true,

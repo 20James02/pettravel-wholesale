@@ -16,6 +16,8 @@ model User {
   fullName              String
   shopName              String
   zaloPhone             String         @default("")
+  shippingName          String         @default("")
+  shippingPhone         String         @default("")
   address               String
   avatarUrl             String         @default("")
   defaultShippingMethod String         @default("DELIVERY") // DELIVERY | BUS_CARGO

@@ -25,6 +25,8 @@ export interface SessionUser {
   shopName: string;
   phone: string;
   zaloPhone: string;
+  shippingName: string;
+  shippingPhone: string;
   address: string;
   avatarUrl: string;
   defaultShippingMethod: string;
@@ -171,6 +173,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
           shopName: true,
           phone: true,
           zaloPhone: true,
+          shippingName: true,
+          shippingPhone: true,
           address: true,
           avatarUrl: true,
           defaultShippingMethod: true,
@@ -296,6 +300,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     shopName: user.shopName,
     phone: user.phone,
     zaloPhone: user.zaloPhone,
+    shippingName: user.shippingName || "",
+    shippingPhone: user.shippingPhone || "",
     address: user.address,
     avatarUrl: user.avatarUrl,
     defaultShippingMethod: user.defaultShippingMethod,

@@ -597,7 +597,7 @@ export async function PATCH(
         }
       }
 
-      return tx.order.update({
+      const updatedOrder = await tx.order.update({
         where: { id },
         data: {
           ...(parsed.data.status ? { status: parsed.data.status } : {}),
@@ -640,6 +640,31 @@ export async function PATCH(
         },
         include: { items: true },
       });
+
+      // Auto-sync edited delivery/contact fields back to the customer's User profile
+      if (existing.userId && contactChanges.length > 0) {
+        const profilePatch: Record<string, string> = {};
+        if (parsed.data.shippingName !== undefined && parsed.data.shippingName.trim()) {
+          profilePatch.shippingName = parsed.data.shippingName.trim();
+        }
+        if (parsed.data.shippingPhone !== undefined && parsed.data.shippingPhone.trim()) {
+          profilePatch.shippingPhone = parsed.data.shippingPhone.trim();
+        }
+        if (parsed.data.zaloPhone !== undefined) {
+          profilePatch.zaloPhone = parsed.data.zaloPhone.trim();
+        }
+        if (parsed.data.shippingAddress !== undefined && parsed.data.shippingAddress.trim()) {
+          profilePatch.address = parsed.data.shippingAddress.trim();
+        }
+        if (Object.keys(profilePatch).length > 0) {
+          await tx.user.update({
+            where: { id: existing.userId },
+            data: profilePatch,
+          });
+        }
+      }
+
+      return updatedOrder;
     });
 
     const { ipAddress, userAgent } = getClientMeta(request);

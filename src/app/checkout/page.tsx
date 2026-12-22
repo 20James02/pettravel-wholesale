@@ -108,8 +108,8 @@ function CheckoutContent() {
       .then((r) => r.json())
       .then((data) => {
         if (data.user) {
-          setShippingName(data.user.fullName || "");
-          setShippingPhone(data.user.phone || "");
+          setShippingName(data.user.shippingName || data.user.fullName || "");
+          setShippingPhone(data.user.shippingPhone || data.user.phone || "");
           setZaloPhone(data.user.zaloPhone || data.user.phone || "");
           setShippingAddress(data.user.address || "");
           setAllowBelowMinOrder(Boolean(data.user.allowBelowMinOrder));

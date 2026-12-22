@@ -120,6 +120,12 @@ export function AccountDashboard({
   const [fullName, setFullName] = useState(initialUser.fullName);
   const [shopName, setShopName] = useState(initialUser.shopName);
   const [phone, setPhone] = useState(initialUser.phone);
+  const [shippingName, setShippingName] = useState(
+    initialUser.shippingName || initialUser.fullName
+  );
+  const [shippingPhone, setShippingPhone] = useState(
+    initialUser.shippingPhone || initialUser.phone
+  );
   const [zaloPhone, setZaloPhone] = useState(
     initialUser.zaloPhone || initialUser.phone
   );
@@ -209,6 +215,8 @@ export function AccountDashboard({
           fullName,
           shopName,
           phone,
+          shippingName,
+          shippingPhone,
           zaloPhone,
           address,
           avatarUrl,
@@ -653,6 +661,30 @@ export function AccountDashboard({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 text-base text-slate-900 focus:border-teal-600 focus:outline-none sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    {isVi ? "Tên người nhận hàng mặc định" : "Default Recipient Name"}
+                  </label>
+                  <input
+                    type="text"
+                    value={shippingName}
+                    onChange={(e) => setShippingName(e.target.value)}
+                    placeholder={isVi ? "Tên người nhận khi giao hàng" : "Recipient name"}
+                    className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 text-base text-slate-900 focus:border-teal-600 focus:outline-none sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    {isVi ? "SĐT người nhận hàng mặc định" : "Default Recipient Phone"}
+                  </label>
+                  <input
+                    type="tel"
+                    value={shippingPhone}
+                    onChange={(e) => setShippingPhone(e.target.value)}
+                    placeholder={isVi ? "SĐT shipper / chành xe gọi nhận hàng" : "Delivery phone"}
+                    className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-base text-slate-900 focus:border-teal-600 focus:outline-none sm:text-sm"
                   />
                 </div>
                 <div>
