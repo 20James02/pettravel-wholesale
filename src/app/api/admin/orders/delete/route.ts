@@ -10,6 +10,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { invalidateCatalogCache } from "@/lib/catalog";
 import { getFreshWholesaleSettings } from "@/lib/settings";
 import { deleteInvoicePdf } from "@/lib/invoice-storage";
+import { deleteShippingLabel } from "@/lib/shipping-label-storage";
 import { escapeTelegramHtml, sendTelegramAlert } from "@/lib/telegram";
 import { formatVnd } from "@/lib/text";
 
@@ -371,6 +372,7 @@ export async function POST(request: Request) {
             deletedTotal: 0,
             restoredStockUnits: 0,
             pdfKeysToCleanup: [] as string[],
+            labelKeysToCleanup: [] as string[],
           };
         }
 
@@ -378,13 +380,28 @@ export async function POST(request: Request) {
         const stockRestoreMap = new Map<string, number>();
         const voucherRefundMap = new Map<string, number>();
         const pdfKeysToCleanup: string[] = [];
+        const labelKeysToCleanup: string[] = [];
+        const dropshipRefunds: Array<{
+          partnerId: string;
+          orderCode: string;
+          amount: number;
+        }> = [];
 
         for (const ord of deletable) {
           if (ord.invoiceStorageKey) pdfKeysToCleanup.push(ord.invoiceStorageKey);
           if (ord.invoiceDraftStorageKey)
             pdfKeysToCleanup.push(ord.invoiceDraftStorageKey);
+          if (ord.shippingLabelStorageKey)
+            labelKeysToCleanup.push(ord.shippingLabelStorageKey);
 
           if (ord.status !== "CANCELLED") {
+            if (ord.source === "DROPSHIP_API" && ord.dropshipPartnerId) {
+              dropshipRefunds.push({
+                partnerId: ord.dropshipPartnerId,
+                orderCode: ord.orderCode,
+                amount: ord.totalAmount,
+              });
+            }
             for (const it of ord.items) {
               if (it.variantId && it.quantity > 0) {
                 stockRestoreMap.set(
@@ -441,6 +458,29 @@ export async function POST(request: Request) {
           });
         }
 
+        // Refund Dropship Partner debt for deleted non-cancelled DROPSHIP_API orders
+        for (const ref of dropshipRefunds) {
+          const p = await tx.dropshipPartner.update({
+            where: { id: ref.partnerId },
+            data: {
+              debtBalance: { decrement: ref.amount },
+              totalOrderedAmount: { decrement: ref.amount },
+            },
+            select: { debtBalance: true },
+          });
+          await tx.dropshipDebtLedger.create({
+            data: {
+              partnerId: ref.partnerId,
+              type: "ORDER_CANCEL_REFUND",
+              amount: -ref.amount,
+              balanceAfter: p.debtBalance,
+              referenceCode: ref.orderCode,
+              note: `Hoàn công nợ do Admin ${admin.fullName} xóa vĩnh viễn đơn ${ref.orderCode}`,
+              actorUserId: admin.id,
+            },
+          });
+        }
+
         const deletableIds = deletable.map((o) => o.id);
         await tx.order.deleteMany({
           where: { id: { in: deletableIds } },
@@ -452,6 +492,7 @@ export async function POST(request: Request) {
           deletedTotal: deletable.reduce((s, o) => s + o.totalAmount, 0),
           restoredStockUnits,
           pdfKeysToCleanup,
+          labelKeysToCleanup,
         };
       },
       { timeout: 20000 }
@@ -481,11 +522,14 @@ export async function POST(request: Request) {
       },
     });
 
-    // Background: delete orphaned PDF files + send confirmation Telegram alert
+    // Background: delete orphaned PDF & shipping label files + send confirmation Telegram alert
     after(async () => {
       await Promise.all([
         ...txResult.pdfKeysToCleanup.map((key) =>
           deleteInvoicePdf(key).catch(() => {})
+        ),
+        ...txResult.labelKeysToCleanup.map((key) =>
+          deleteShippingLabel(key).catch(() => {})
         ),
         (async () => {
           const tgDest = await resolveAdminOtpTelegram({

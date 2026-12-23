@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -78,7 +79,37 @@ export async function POST(
   const { ctx } = auth;
 
   try {
-    const rawBody = await request.json().catch(() => null);
+    const rawText = await request.text();
+
+    // Optional strict Shopify HMAC-SHA256 verification when ?verify_hmac=1 is enabled
+    if (platform === "shopify") {
+      const reqUrl = new URL(request.url);
+      if (reqUrl.searchParams.get("verify_hmac") === "1" && ctx.partner.webhookSecret) {
+        const shopifySig = (request.headers.get("x-shopify-hmac-sha256") || "").trim();
+        const expected = crypto
+          .createHmac("sha256", ctx.partner.webhookSecret)
+          .update(rawText, "utf8")
+          .digest("base64");
+        const bufA = Buffer.from(expected);
+        const bufB = Buffer.from(shopifySig);
+        if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+          return buildDropshipError(
+            "INVALID_SHOPIFY_HMAC",
+            "Chữ ký X-Shopify-Hmac-Sha256 không hợp lệ",
+            401,
+            undefined,
+            ctx.rateHeaders
+          );
+        }
+      }
+    }
+
+    let rawBody: unknown = null;
+    try {
+      rawBody = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      rawBody = null;
+    }
     if (!rawBody || typeof rawBody !== "object") {
       return buildDropshipResponse(
         { platform, ignored: true, reason: "Payload rỗng hoặc ping kiểm tra" },
@@ -325,8 +356,11 @@ export async function POST(
     const variantMap = new Map(dbVariants.map((v) => [v.sku.toUpperCase(), v]));
     const buffer = Math.max(0, ctx.partner.safetyStockBuffer || 0);
 
-    // Filter only items belonging to LyePet catalog (in case a shop sells mixed products on Shopee/Pancake!)
+    // Filter only items belonging to LyePet catalog & track unmatched SKUs for instant visibility
     const matchedItems = aggregatedItems.filter((i) => variantMap.has(i.sku));
+    const unmatchedSkus = aggregatedItems
+      .filter((i) => !variantMap.has(i.sku))
+      .map((i) => i.sku);
     if (matchedItems.length === 0) {
       after(() =>
         logDropshipApiCall({
@@ -383,32 +417,48 @@ export async function POST(
         ? d.shippingLabelUrl
         : "";
 
+    const unmatchedWarning =
+      unmatchedSkus.length > 0
+        ? `⚠️ SKU chưa khớp kho LyePet (đã bỏ qua): ${unmatchedSkus.join(", ")}`
+        : "";
+    const mergedNote = [d.note, unmatchedWarning].filter(Boolean).join(" | ").slice(0, 500);
+
     const timeline = [
       {
         at: new Date().toISOString(),
         status: "PENDING",
         title: `Đơn Dropship từ ${platform.toUpperCase()} (${ctx.partner.name})`,
-        note: `Mã đơn ${platform.toUpperCase()}: ${d.externalOrderCode}${d.trackingCode ? ` · Vận đơn: ${d.trackingCode}` : ""}`,
+        note: `Mã đơn ${platform.toUpperCase()}: ${d.externalOrderCode}${d.trackingCode ? ` · Vận đơn: ${d.trackingCode}` : ""}${unmatchedWarning ? ` · ${unmatchedWarning}` : ""}`,
         actor: `Adapter ${platform.toUpperCase()} (${ctx.partner.code})`,
       },
     ];
 
     const txResult = await prisma.$transaction(async (tx) => {
-      const freshPartner = await tx.dropshipPartner.findUnique({
-        where: { id: ctx.partner.id },
-        select: { status: true, creditLimit: true, debtBalance: true },
-      });
-      if (!freshPartner || freshPartner.status !== "ACTIVE") {
-        throw new AdapterCreditError("Tài khoản đối tác đang bị tạm khóa");
-      }
-      if (
-        freshPartner.creditLimit > 0 &&
-        freshPartner.debtBalance + totalAmount > freshPartner.creditLimit
-      ) {
+      // Single atomic conditional SQL update for creditLimit + debtBalance
+      const creditRows = await tx.$queryRaw<Array<{ debtBalance: number }>>`
+        UPDATE "DropshipPartner"
+        SET
+          "debtBalance" = "debtBalance" + ${totalAmount},
+          "totalOrderedAmount" = "totalOrderedAmount" + ${totalAmount},
+          "updatedAt" = NOW()
+        WHERE "id" = ${ctx.partner.id}
+          AND "status" = 'ACTIVE'
+          AND ("creditLimit" = 0 OR "debtBalance" + ${totalAmount} <= "creditLimit")
+        RETURNING "debtBalance"
+      `;
+      if (creditRows.length === 0) {
+        const cur = await tx.dropshipPartner.findUnique({
+          where: { id: ctx.partner.id },
+          select: { status: true, creditLimit: true, debtBalance: true },
+        });
+        if (!cur || cur.status !== "ACTIVE") {
+          throw new AdapterCreditError("Tài khoản đối tác đang bị tạm khóa");
+        }
         throw new AdapterCreditError(
-          `Vượt hạn mức công nợ (${freshPartner.creditLimit.toLocaleString("vi-VN")}đ)`
+          `Vượt hạn mức công nợ (${cur.creditLimit.toLocaleString("vi-VN")}đ)`
         );
       }
+      const newDebtBalance = Number(creditRows[0].debtBalance);
 
       const updatedVariants: Array<{
         sku: string;
@@ -480,7 +530,7 @@ export async function POST(
           carrierName: d.carrierName,
           trackingCode: d.trackingCode,
           shippingLabelUrl: safeLabelUrl,
-          note: d.note,
+          note: mergedNote,
           subtotal,
           discountAmount: 0,
           shippingFee: 0,
@@ -506,28 +556,19 @@ export async function POST(
         },
       });
 
-      const updatedPartner = await tx.dropshipPartner.update({
-        where: { id: ctx.partner.id },
-        data: {
-          debtBalance: { increment: totalAmount },
-          totalOrderedAmount: { increment: totalAmount },
-        },
-        select: { debtBalance: true },
-      });
-
       await tx.dropshipDebtLedger.create({
         data: {
           partnerId: ctx.partner.id,
           orderId: createdOrder.id,
           type: "ORDER_CHARGE",
           amount: totalAmount,
-          balanceAfter: updatedPartner.debtBalance,
+          balanceAfter: newDebtBalance,
           referenceCode: orderCode,
           note: `Ghi nợ đơn ${platform.toUpperCase()} ${orderCode} (${d.externalOrderCode})`,
         },
       });
 
-      return { createdOrder, updatedVariants, newDebtBalance: updatedPartner.debtBalance };
+      return { createdOrder, updatedVariants, newDebtBalance };
     });
 
     invalidateCatalogCache();
@@ -547,6 +588,7 @@ export async function POST(
           orderCode: txResult.createdOrder.orderCode,
           externalOrderCode: d.externalOrderCode,
           totalAmount,
+          ...(unmatchedSkus.length > 0 ? { unmatchedSkus } : {}),
         },
       });
 
@@ -585,6 +627,7 @@ export async function POST(
         totalAmount,
         debtBalanceAfter: txResult.newDebtBalance,
         matchedItems: orderItemsData.length,
+        ...(unmatchedSkus.length > 0 ? { unmatchedSkus } : {}),
       },
       201,
       ctx.rateHeaders

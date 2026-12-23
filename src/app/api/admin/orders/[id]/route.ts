@@ -731,6 +731,41 @@ export async function PATCH(
       });
     }
 
+    // Sync Dropship Partner debt ledger when Admin edits totalAmount of an active DROPSHIP_API order
+    if (
+      !shouldRestoreAllStock &&
+      existing.status !== "CANCELLED" &&
+      existing.source === "DROPSHIP_API" &&
+      existing.dropshipPartnerId &&
+      updated.totalAmount !== existing.totalAmount
+    ) {
+      const debtDelta = updated.totalAmount - existing.totalAmount;
+      await prisma
+        .$transaction(async (tx) => {
+          const p = await tx.dropshipPartner.update({
+            where: { id: existing.dropshipPartnerId! },
+            data: {
+              debtBalance: { increment: debtDelta },
+              totalOrderedAmount: { increment: debtDelta },
+            },
+            select: { debtBalance: true },
+          });
+          await tx.dropshipDebtLedger.create({
+            data: {
+              partnerId: existing.dropshipPartnerId!,
+              orderId: existing.id,
+              type: "MANUAL_ADJUSTMENT",
+              amount: debtDelta,
+              balanceAfter: p.debtBalance,
+              referenceCode: existing.orderCode,
+              note: `Admin ${user.fullName} chỉnh sửa đơn ${existing.orderCode} (${existing.totalAmount.toLocaleString("vi-VN")}đ → ${updated.totalAmount.toLocaleString("vi-VN")}đ)`,
+              actorUserId: user.id,
+            },
+          });
+        })
+        .catch((e) => console.error("Dropship debt edit sync error:", e));
+    }
+
     // Push real-time order.status_changed webhook to Dropship Partner
     if (
       existing.source === "DROPSHIP_API" &&

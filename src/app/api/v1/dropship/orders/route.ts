@@ -376,22 +376,31 @@ export async function POST(request: Request) {
     ];
 
     const txResult = await prisma.$transaction(async (tx) => {
-      // 1. Atomic credit limit check & debt update
-      const freshPartner = await tx.dropshipPartner.findUnique({
-        where: { id: ctx.partner.id },
-        select: { id: true, status: true, creditLimit: true, debtBalance: true },
-      });
-      if (!freshPartner || freshPartner.status !== "ACTIVE") {
-        throw new DropshipCreditError("Tài khoản đối tác Dropship đang bị tạm khóa");
-      }
-      if (
-        freshPartner.creditLimit > 0 &&
-        freshPartner.debtBalance + totalAmount > freshPartner.creditLimit
-      ) {
+      // 1. Single atomic conditional SQL update for creditLimit + debtBalance (zero race condition!)
+      const creditRows = await tx.$queryRaw<Array<{ debtBalance: number }>>`
+        UPDATE "DropshipPartner"
+        SET
+          "debtBalance" = "debtBalance" + ${totalAmount},
+          "totalOrderedAmount" = "totalOrderedAmount" + ${totalAmount},
+          "updatedAt" = NOW()
+        WHERE "id" = ${ctx.partner.id}
+          AND "status" = 'ACTIVE'
+          AND ("creditLimit" = 0 OR "debtBalance" + ${totalAmount} <= "creditLimit")
+        RETURNING "debtBalance"
+      `;
+      if (creditRows.length === 0) {
+        const cur = await tx.dropshipPartner.findUnique({
+          where: { id: ctx.partner.id },
+          select: { status: true, creditLimit: true, debtBalance: true },
+        });
+        if (!cur || cur.status !== "ACTIVE") {
+          throw new DropshipCreditError("Tài khoản đối tác Dropship đang bị tạm khóa");
+        }
         throw new DropshipCreditError(
-          `Vượt hạn mức công nợ cho phép (Công nợ hiện tại: ${freshPartner.debtBalance.toLocaleString("vi-VN")}đ, Hạn mức: ${freshPartner.creditLimit.toLocaleString("vi-VN")}đ). Vui lòng liên hệ Admin Zalo đối soát thanh toán.`
+          `Vượt hạn mức công nợ cho phép (Công nợ hiện tại: ${cur.debtBalance.toLocaleString("vi-VN")}đ, Hạn mức: ${cur.creditLimit.toLocaleString("vi-VN")}đ). Vui lòng liên hệ Admin Zalo đối soát thanh toán.`
         );
       }
+      const newDebtBalance = Number(creditRows[0].debtBalance);
 
       // 2. Atomic conditional stock deduction (prevents oversell under concurrent multi-partner bursts)
       const updatedVariants: Array<{
@@ -493,23 +502,14 @@ export async function POST(request: Request) {
         include: { items: true },
       });
 
-      // 4. Record Debt Ledger atomically
-      const updatedPartner = await tx.dropshipPartner.update({
-        where: { id: ctx.partner.id },
-        data: {
-          debtBalance: { increment: totalAmount },
-          totalOrderedAmount: { increment: totalAmount },
-        },
-        select: { debtBalance: true },
-      });
-
+      // 4. Append Debt Ledger entry matching the atomically updated balance
       await tx.dropshipDebtLedger.create({
         data: {
           partnerId: ctx.partner.id,
           orderId: createdOrder.id,
           type: "ORDER_CHARGE",
           amount: totalAmount,
-          balanceAfter: updatedPartner.debtBalance,
+          balanceAfter: newDebtBalance,
           referenceCode: orderCode,
           note: `Ghi nợ đơn Dropship ${orderCode} (Mã đối tác: ${d.externalOrderCode})`,
         },
@@ -517,7 +517,7 @@ export async function POST(request: Request) {
 
       return {
         order: createdOrder,
-        newDebtBalance: updatedPartner.debtBalance,
+        newDebtBalance,
         updatedVariants,
       };
     });
