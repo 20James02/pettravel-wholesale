@@ -76,6 +76,14 @@ interface OrderPayload {
   ownerAdminTag?: string;
   ownerAdminColor?: string;
   canMutate?: boolean;
+  source?: string;
+  externalOrderCode?: string | null;
+  blindShipping?: boolean;
+  carrierName?: string;
+  trackingCode?: string;
+  shippingLabelUrl?: string;
+  shippingLabelFileName?: string;
+  shippingLabelStorageKey?: string;
   invoiceStatus?:
     | "NONE"
     | "REQUESTED"
@@ -513,6 +521,53 @@ export default function AdminEditOrderPage({
           </Link>
         </div>
       </div>
+
+      {/* Dropship Order Banner & Shipping Label Viewer */}
+      {(order.source === "DROPSHIP_API" ||
+        order.shippingLabelStorageKey ||
+        order.shippingLabelUrl) && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-violet-200 bg-violet-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-violet-700 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                Đơn Dropship API
+              </span>
+              {order.externalOrderCode && (
+                <span className="rounded-md border border-violet-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-violet-900">
+                  Mã đối tác: {order.externalOrderCode}
+                </span>
+              )}
+              {order.blindShipping && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                  <AlertTriangle className="h-3 w-3" />
+                  Blind Shipping — KHÔNG bỏ card/báo giá kho
+                </span>
+              )}
+            </div>
+            {(order.carrierName || order.trackingCode) && (
+              <div className="text-slate-700">
+                Đơn vị vận chuyển:{" "}
+                <strong>{order.carrierName || "—"}</strong> · Mã vận đơn:{" "}
+                <strong className="font-mono text-slate-950">
+                  {order.trackingCode || "Chưa có"}
+                </strong>
+              </div>
+            )}
+          </div>
+          {(order.shippingLabelStorageKey || order.shippingLabelUrl) && (
+            <a
+              href={`/api/admin/orders/${order.id}/shipping-label`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-violet-800"
+            >
+              <FileText className="h-4 w-4" />
+              Xem / In phiếu vận đơn sàn
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+      )}
 
       {/* 3-Step Newcomer Processing Guide */}
       {status !== "CANCELLED" && (

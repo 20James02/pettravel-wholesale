@@ -17,6 +17,7 @@ import {
   Menu,
   X,
   ArrowLeft,
+  PlugZap,
 } from "lucide-react";
 import {
   ROLE_LABELS,
@@ -95,6 +96,12 @@ export function AdminSidebar({
       href: "/admin/customers",
       label: "Đại lý (CRM)",
       icon: Users,
+      permission: "customers:manage",
+    },
+    {
+      href: "/admin/dropship",
+      label: "Dropship & API",
+      icon: PlugZap,
       permission: "customers:manage",
     },
     {

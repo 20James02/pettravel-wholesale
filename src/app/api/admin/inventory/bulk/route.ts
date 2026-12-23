@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -7,6 +7,7 @@ import { requireAdminPermission } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { getClientMeta } from "@/lib/security";
 import { invalidateCatalogCache } from "@/lib/catalog";
+import { broadcastInventoryWebhook } from "@/lib/dropship";
 
 export const maxDuration = 60;
 
@@ -190,6 +191,36 @@ export async function POST(request: Request) {
 
     invalidateCatalogCache();
     revalidatePath("/", "layout");
+
+    if (
+      (operation === "set_stock" || operation === "adjust_stock_delta") &&
+      hasVariantFilter &&
+      variantIds &&
+      variantIds.length > 0
+    ) {
+      const targetIds = [...variantIds];
+      after(async () => {
+        const updatedVars = await prisma.productVariant.findMany({
+          where: { id: { in: targetIds } },
+          select: {
+            sku: true,
+            stockQty: true,
+            stockStatus: true,
+            wholesalePrice: true,
+            product: { select: { code: true } },
+          },
+        });
+        await broadcastInventoryWebhook(
+          updatedVars.map((v) => ({
+            sku: v.sku,
+            productCode: v.product.code,
+            stockQty: v.stockQty,
+            stockStatus: v.stockStatus,
+            wholesalePrice: v.wholesalePrice,
+          }))
+        );
+      });
+    }
 
     return NextResponse.json({ ok: true, updatedCount });
   } catch (err) {

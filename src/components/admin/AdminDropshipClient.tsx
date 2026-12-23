@@ -1,0 +1,1925 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  BookOpen,
+  Check,
+  Copy,
+  Edit3,
+  ExternalLink,
+  FileText,
+  KeyRound,
+  Loader2,
+  MessageCircle,
+  Package,
+  PlugZap,
+  Plus,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Wallet,
+  Webhook,
+  X,
+} from "lucide-react";
+import {
+  ALL_DROPSHIP_SCOPES,
+  DROPSHIP_SCOPE_LABELS,
+  type DropshipScope,
+} from "@/lib/dropship";
+
+interface ApiKeyRow {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string;
+  ipWhitelist: string;
+  lastUsedAt: string | null;
+  lastUsedIp: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+interface PartnerRow {
+  id: string;
+  code: string;
+  name: string;
+  contactName: string;
+  zaloPhone: string;
+  phone: string;
+  email: string;
+  address: string;
+  channels: string;
+  billingNote: string;
+  internalNote: string;
+  status: "ACTIVE" | "SUSPENDED";
+  ownerAdminTag: string;
+  safetyStockBuffer: number;
+  creditLimit: number;
+  debtBalance: number;
+  totalOrderedAmount: number;
+  totalPaidAmount: number;
+  rateLimitPerMin: number;
+  webhookUrl: string;
+  webhookSecret: string;
+  webhookEnabled: boolean;
+  orderCount: number;
+  ledgerCount: number;
+  apiKeys: ApiKeyRow[];
+  createdAt: string;
+}
+
+interface DropshipOrderRow {
+  id: string;
+  orderCode: string;
+  externalOrderCode: string | null;
+  dropshipPartner: { code: string; name: string; zaloPhone: string } | null;
+  status: string;
+  shippingName: string;
+  shippingPhone: string;
+  blindShipping: boolean;
+  carrierName: string;
+  trackingCode: string;
+  shippingLabelUrl: string;
+  shippingLabelFileName: string;
+  shippingLabelStorageKey: string;
+  totalAmount: number;
+  createdAt: string;
+  _count: { items: number };
+}
+
+interface ApiLogRow {
+  id: string;
+  method: string;
+  endpoint: string;
+  statusCode: number;
+  errorCode: string;
+  durationMs: number;
+  ipAddress: string;
+  metaJson: string;
+  createdAt: string;
+  partner: { code: string; name: string } | null;
+}
+
+interface WebhookRow {
+  id: string;
+  eventType: string;
+  endpointUrl: string;
+  status: string;
+  httpStatus: number | null;
+  durationMs: number | null;
+  attempts: number;
+  lastError: string;
+  createdAt: string;
+  partner: { code: string; name: string };
+}
+
+interface DebtLedgerRow {
+  id: string;
+  type: string;
+  amount: number;
+  balanceAfter: number;
+  paymentMethod: string;
+  referenceCode: string;
+  note: string;
+  createdAt: string;
+}
+
+interface SummaryData {
+  totalPartners: number;
+  activePartners: number;
+  totalActiveKeys: number;
+  totalDebtBalance: number;
+  totalPaidAmount: number;
+  totalOrderedAmount: number;
+  revenue30d: number;
+  validOrders30d: number;
+  cancelledOrders30d: number;
+  cancelRate30d: number;
+  apiCalls24h: number;
+  apiErrors24h: number;
+  apiErrorRate24h: number;
+  avgLatencyMs: number;
+  rateLimited24h: number;
+  oosRejects24h: number;
+}
+
+function fmtVnd(n: number) {
+  return `${n.toLocaleString("vi-VN")} đ`;
+}
+
+function fmtTime(iso: string | null) {
+  if (!iso) return "Chưa dùng";
+  return new Date(iso).toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function cleanZaloPhone(phone: string) {
+  return phone.replace(/[^0-9]/g, "");
+}
+
+export function AdminDropshipClient() {
+  const [tab, setTab] = useState<
+    "partners" | "orders" | "keys" | "telemetry" | "docs"
+  >("partners");
+  const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState<SummaryData | null>(null);
+  const [partners, setPartners] = useState<PartnerRow[]>([]);
+  const [orders, setOrders] = useState<DropshipOrderRow[]>([]);
+  const [logs, setLogs] = useState<ApiLogRow[]>([]);
+  const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
+  const [endpointStats, setEndpointStats] = useState<
+    Array<{ endpoint: string; calls: number; errors: number; avgMs: number }>
+  >([]);
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
+  // Partner create/edit modal
+  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [editingPartner, setEditingPartner] = useState<PartnerRow | null>(null);
+  const [savingPartner, setSavingPartner] = useState(false);
+  const [pForm, setPForm] = useState({
+    code: "",
+    name: "",
+    contactName: "",
+    zaloPhone: "",
+    email: "",
+    address: "",
+    channels: "Shopee, TikTok Shop",
+    billingNote: "",
+    internalNote: "",
+    safetyStockBuffer: "0",
+    creditLimit: "0",
+    rateLimitPerMin: "120",
+    webhookUrl: "",
+    webhookEnabled: false,
+    status: "ACTIVE" as "ACTIVE" | "SUSPENDED",
+  });
+
+  // API Key creation modal
+  const [keyModalPartner, setKeyModalPartner] = useState<PartnerRow | null>(null);
+  const [keyName, setKeyName] = useState("Production Sync");
+  const [keyScopes, setKeyScopes] = useState<DropshipScope[]>([
+    "inventory:read",
+    "catalog:read",
+    "orders:read",
+    "orders:write",
+  ]);
+  const [keyIpWhitelist, setKeyIpWhitelist] = useState("");
+  const [keyExpiresDays, setKeyExpiresDays] = useState("0");
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [revealedKey, setRevealedKey] = useState<{
+    rawKey: string;
+    partnerName: string;
+    keyName: string;
+  } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Debt settlement & ledger modal
+  const [debtPartner, setDebtPartner] = useState<PartnerRow | null>(null);
+  const [debtLedger, setDebtLedger] = useState<DebtLedgerRow[]>([]);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+  const [debtType, setDebtType] = useState<"PAYMENT_RECEIVED" | "MANUAL_ADJUSTMENT">(
+    "PAYMENT_RECEIVED"
+  );
+  const [debtAmount, setDebtAmount] = useState("");
+  const [debtRef, setDebtRef] = useState("");
+  const [debtNote, setDebtNote] = useState("");
+  const [savingDebt, setSavingDebt] = useState(false);
+  const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
+
+  const showToast = (type: "ok" | "err", text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/dropship/partners", {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể tải dữ liệu Dropship");
+        return;
+      }
+      setSummary(data.summary);
+      setPartners(data.partners || []);
+      setOrders(data.recentOrders || []);
+      setLogs(data.recentLogs || []);
+      setWebhooks(data.recentWebhooks || []);
+      setEndpointStats(data.endpointStats || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const copyText = (text: string, id: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
+    });
+  };
+
+  const openCreatePartner = () => {
+    setEditingPartner(null);
+    setPForm({
+      code: "",
+      name: "",
+      contactName: "",
+      zaloPhone: "",
+      email: "",
+      address: "",
+      channels: "Shopee, TikTok Shop",
+      billingNote: "",
+      internalNote: "",
+      safetyStockBuffer: "0",
+      creditLimit: "0",
+      rateLimitPerMin: "120",
+      webhookUrl: "",
+      webhookEnabled: false,
+      status: "ACTIVE",
+    });
+    setPartnerModalOpen(true);
+  };
+
+  const openEditPartner = (p: PartnerRow) => {
+    setEditingPartner(p);
+    setPForm({
+      code: p.code,
+      name: p.name,
+      contactName: p.contactName,
+      zaloPhone: p.zaloPhone,
+      email: p.email,
+      address: p.address,
+      channels: p.channels,
+      billingNote: p.billingNote,
+      internalNote: p.internalNote,
+      safetyStockBuffer: String(p.safetyStockBuffer),
+      creditLimit: String(p.creditLimit),
+      rateLimitPerMin: String(p.rateLimitPerMin),
+      webhookUrl: p.webhookUrl,
+      webhookEnabled: p.webhookEnabled,
+      status: p.status,
+    });
+    setPartnerModalOpen(true);
+  };
+
+  const handleSavePartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPartner(true);
+    try {
+      const payload = {
+        code: pForm.code,
+        name: pForm.name,
+        contactName: pForm.contactName,
+        zaloPhone: pForm.zaloPhone,
+        email: pForm.email,
+        address: pForm.address,
+        channels: pForm.channels,
+        billingNote: pForm.billingNote,
+        internalNote: pForm.internalNote,
+        safetyStockBuffer: Math.max(0, parseInt(pForm.safetyStockBuffer || "0", 10) || 0),
+        creditLimit: Math.max(0, parseInt(pForm.creditLimit || "0", 10) || 0),
+        rateLimitPerMin: Math.max(10, parseInt(pForm.rateLimitPerMin || "120", 10) || 120),
+        webhookUrl: pForm.webhookUrl,
+        webhookEnabled: pForm.webhookEnabled,
+        status: pForm.status,
+      };
+
+      const url = editingPartner
+        ? `/api/admin/dropship/partners/${editingPartner.id}`
+        : "/api/admin/dropship/partners";
+      const res = await fetch(url, {
+        method: editingPartner ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể lưu đối tác");
+        return;
+      }
+      setPartnerModalOpen(false);
+      showToast(
+        "ok",
+        editingPartner
+          ? `Đã cập nhật đối tác ${pForm.name}`
+          : `Đã tạo đối tác Dropship ${data.partner?.code || ""}`
+      );
+      await loadData();
+    } finally {
+      setSavingPartner(false);
+    }
+  };
+
+  const handleCreateApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyModalPartner) return;
+    setCreatingKey(true);
+    try {
+      const res = await fetch("/api/admin/dropship/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partnerId: keyModalPartner.id,
+          name: keyName,
+          scopes: keyScopes,
+          ipWhitelist: keyIpWhitelist,
+          expiresInDays: parseInt(keyExpiresDays || "0", 10) || 0,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể cấp API Key");
+        return;
+      }
+      setRevealedKey({
+        rawKey: data.rawKey,
+        partnerName: keyModalPartner.name,
+        keyName,
+      });
+      setKeyModalPartner(null);
+      setKeyName("Production Sync");
+      setKeyIpWhitelist("");
+      setKeyExpiresDays("0");
+      await loadData();
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeKey = async (keyId: string, prefix: string) => {
+    if (
+      !window.confirm(
+        `Thu hồi ngay API Key ${prefix}...? Mọi kết nối dùng khóa này sẽ bị chặn lập tức.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/admin/dropship/keys?id=${keyId}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      showToast("ok", `Đã thu hồi khóa ${prefix}...`);
+      await loadData();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      showToast("err", d.error || "Không thể thu hồi khóa");
+    }
+  };
+
+  const openDebtModal = async (p: PartnerRow) => {
+    setDebtPartner(p);
+    setDebtType("PAYMENT_RECEIVED");
+    setDebtAmount(p.debtBalance > 0 ? String(p.debtBalance) : "");
+    setDebtRef("");
+    setDebtNote(`Đối soát thanh toán qua Zalo - ${p.name}`);
+    setLoadingLedger(true);
+    try {
+      const res = await fetch(`/api/admin/dropship/partners/${p.id}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (res.ok && data.partner?.debtLedger) {
+        setDebtLedger(data.partner.debtLedger);
+      }
+    } finally {
+      setLoadingLedger(false);
+    }
+  };
+
+  const handleSubmitDebt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!debtPartner) return;
+    const amt = parseInt(debtAmount.replace(/[^\d-]/g, ""), 10);
+    if (!amt || Number.isNaN(amt)) {
+      showToast("err", "Vui lòng nhập số tiền hợp lệ");
+      return;
+    }
+    setSavingDebt(true);
+    try {
+      const res = await fetch("/api/admin/dropship/debt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partnerId: debtPartner.id,
+          type: debtType,
+          amount: amt,
+          paymentMethod:
+            debtType === "PAYMENT_RECEIVED" ? "ZALO_BANK_TRANSFER" : "ADJUSTMENT",
+          referenceCode: debtRef,
+          note: debtNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể ghi nhận công nợ");
+        return;
+      }
+      showToast(
+        "ok",
+        `Đã cập nhật công nợ ${debtPartner.name}. Số dư nợ mới: ${fmtVnd(data.debtBalance)}`
+      );
+      await loadData();
+      // Refresh ledger
+      await openDebtModal({
+        ...debtPartner,
+        debtBalance: data.debtBalance,
+        totalPaidAmount: data.totalPaidAmount,
+      });
+    } finally {
+      setSavingDebt(false);
+    }
+  };
+
+  const handleTestWebhook = async (
+    opts: { partnerId?: string; deliveryId?: string },
+    keyId: string
+  ) => {
+    setTestingWebhookId(keyId);
+    try {
+      const res = await fetch("/api/admin/dropship/webhooks/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(opts),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showToast("ok", `Webhook thành công (HTTP ${data.httpStatus || 200})`);
+      } else {
+        showToast("err", data.error || "Webhook thất bại");
+      }
+      await loadData();
+    } finally {
+      setTestingWebhookId(null);
+    }
+  };
+
+  const buildZaloDebtReportText = (p: PartnerRow) => {
+    return `[LyePet WholeSale] Báo cáo công nợ Dropship đối tác ${p.name} (${p.code}):\n• Tổng phát sinh: ${fmtVnd(p.totalOrderedAmount)}\n• Đã thanh toán: ${fmtVnd(p.totalPaidAmount)}\n• Công nợ hiện tại cần thanh toán: ${fmtVnd(p.debtBalance)}\nAnh/chị kiểm tra đối soát và chuyển khoản giúp kho nhé!`;
+  };
+
+  const allKeysFlat = partners.flatMap((p) =>
+    p.apiKeys.map((k) => ({ ...k, partner: p }))
+  );
+
+  const originBase =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://wholesale.lyepet.com";
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900">
+              Đối tác Dropship & Public API
+            </h1>
+            <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold uppercase text-teal-800">
+              v1 Live
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">
+            Quản lý hồ sơ đối tác Dropship tách biệt đại lý sỉ · Cấp API Key bảo mật · Công nợ Zalo · Phiếu vận đơn & Đo lường dữ liệu
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={loadData}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Làm mới
+          </button>
+          <button
+            type="button"
+            onClick={openCreatePartner}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 text-xs font-bold text-white shadow-xs hover:bg-teal-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Thêm đối tác Dropship
+          </button>
+        </div>
+      </div>
+
+      {toast && (
+        <div
+          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+            toast.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* KPI Summary Cards */}
+      {summary && (
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>Đối tác Dropship</span>
+              <PlugZap className="h-4 w-4 text-teal-600" />
+            </div>
+            <div className="mt-1.5 text-xl font-extrabold text-slate-900">
+              {summary.activePartners}
+              <span className="text-xs font-semibold text-slate-400">
+                {" "}
+                / {summary.totalPartners}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {summary.totalActiveKeys} API Key đang hoạt động
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-rose-700">
+              <span>Tổng công nợ cần thu</span>
+              <Wallet className="h-4 w-4 text-rose-600" />
+            </div>
+            <div className="mt-1.5 text-xl font-extrabold tabular-nums text-rose-700">
+              {fmtVnd(summary.totalDebtBalance)}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-600">
+              Đã thu lũy kế: <strong>{fmtVnd(summary.totalPaidAmount)}</strong>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>Doanh thu API (30 ngày)</span>
+              <Package className="h-4 w-4 text-emerald-600" />
+            </div>
+            <div className="mt-1.5 text-xl font-extrabold tabular-nums text-slate-900">
+              {fmtVnd(summary.revenue30d)}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {summary.validOrders30d} đơn · Tỷ lệ hủy:{" "}
+              <strong
+                className={
+                  summary.cancelRate30d > 10 ? "text-rose-600" : "text-slate-700"
+                }
+              >
+                {summary.cancelRate30d}%
+              </strong>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>Đo lường API (24h)</span>
+              <Activity className="h-4 w-4 text-blue-600" />
+            </div>
+            <div className="mt-1.5 text-xl font-extrabold tabular-nums text-slate-900">
+              {summary.apiCalls24h.toLocaleString("vi-VN")}{" "}
+              <span className="text-xs font-semibold text-slate-500">req</span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              TB <strong>{summary.avgLatencyMs}ms</strong> · Lỗi{" "}
+              <strong
+                className={
+                  summary.apiErrorRate24h > 5 ? "text-rose-600" : "text-emerald-700"
+                }
+              >
+                {summary.apiErrorRate24h}%
+              </strong>{" "}
+              · Hết kho: {summary.oosRejects24h}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 text-xs">
+        {[
+          { id: "partners", label: `Đối tác & Công nợ (${partners.length})`, icon: Wallet },
+          { id: "orders", label: `Đơn Dropship (${orders.length})`, icon: Package },
+          { id: "keys", label: `API Keys (${allKeysFlat.filter((k) => !k.revokedAt).length})`, icon: KeyRound },
+          { id: "telemetry", label: "Đo lường & Webhook", icon: Activity },
+          { id: "docs", label: "Tài liệu API", icon: BookOpen },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id as typeof tab)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 font-bold transition-colors ${
+                active
+                  ? "bg-teal-700 text-white shadow-2xs"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: PARTNERS & DEBT */}
+      {tab === "partners" && (
+        <div className="space-y-3">
+          {loading && partners.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500">
+              <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-teal-700" />
+              Đang tải danh sách đối tác Dropship...
+            </div>
+          ) : partners.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+              <PlugZap className="mx-auto h-8 w-8 text-slate-300" />
+              <p className="mt-2 text-sm font-bold text-slate-800">
+                Chưa có đối tác Dropship nào
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Tạo hồ sơ đối tác Dropship riêng (tách biệt đại lý sỉ), cấp API Key và theo dõi công nợ theo từng đối tác.
+              </p>
+              <button
+                type="button"
+                onClick={openCreatePartner}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
+              >
+                <Plus className="h-4 w-4" />
+                Tạo đối tác đầu tiên
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3">
+              {partners.map((p) => {
+                const activeKeys = p.apiKeys.filter((k) => !k.revokedAt).length;
+                const creditUsagePct =
+                  p.creditLimit > 0
+                    ? Math.min(100, Math.round((p.debtBalance / p.creditLimit) * 100))
+                    : 0;
+                return (
+                  <div
+                    key={p.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
+                  >
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                      {/* Left: Profile & Config */}
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                            {p.code}
+                          </span>
+                          <h3 className="text-sm font-extrabold text-slate-900">
+                            {p.name}
+                          </h3>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              p.status === "ACTIVE"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-rose-100 text-rose-700"
+                            }`}
+                          >
+                            {p.status === "ACTIVE" ? "Đang hoạt động" : "Tạm khóa"}
+                          </span>
+                          {p.ownerAdminTag && (
+                            <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                              Nhánh: {p.ownerAdminTag}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                          {p.contactName && <span>Liên hệ: <strong>{p.contactName}</strong></span>}
+                          <span>Zalo: <strong>{p.zaloPhone}</strong></span>
+                          {p.channels && <span>Kênh: <strong>{p.channels}</strong></span>}
+                          <span>Đơn API: <strong>{p.orderCount}</strong></span>
+                          <span>API Key: <strong>{activeKeys}</strong></span>
+                          <span>Tồn đệm: <strong>{p.safetyStockBuffer}</strong></span>
+                          <span>Rate: <strong>{p.rateLimitPerMin}/phút</strong></span>
+                        </div>
+
+                        {p.webhookUrl && (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <Webhook className="h-3.5 w-3.5 text-teal-600" />
+                            <span className="truncate font-mono">{p.webhookUrl}</span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                p.webhookEnabled
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              {p.webhookEnabled ? "Bật" : "Tắt"}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={testingWebhookId === p.id}
+                              onClick={() => handleTestWebhook({ partnerId: p.id }, p.id)}
+                              className="rounded border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              {testingWebhookId === p.id ? "Đang gửi..." : "Test Ping"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right: Debt Summary & Actions */}
+                      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-100 bg-slate-50/80 p-3 lg:w-[340px] lg:shrink-0">
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            Công nợ hiện tại
+                          </span>
+                          <span
+                            className={`text-base font-extrabold tabular-nums ${
+                              p.debtBalance > 0 ? "text-rose-700" : "text-emerald-700"
+                            }`}
+                          >
+                            {fmtVnd(p.debtBalance)}
+                          </span>
+                        </div>
+
+                        {p.creditLimit > 0 && (
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-[10px] text-slate-500">
+                              <span>Hạn mức công nợ</span>
+                              <span className="font-bold">
+                                {creditUsagePct}% / {fmtVnd(p.creditLimit)}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className={`h-full rounded-full ${
+                                  creditUsagePct >= 90
+                                    ? "bg-rose-600"
+                                    : creditUsagePct >= 70
+                                      ? "bg-amber-500"
+                                      : "bg-teal-600"
+                                }`}
+                                style={{ width: `${creditUsagePct}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => openDebtModal(p)}
+                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white hover:bg-teal-700"
+                          >
+                            <Wallet className="h-3.5 w-3.5" />
+                            Công nợ / Thu tiền
+                          </button>
+                          <a
+                            href={`https://zalo.me/${cleanZaloPhone(p.zaloPhone)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              copyText(buildZaloDebtReportText(p), `zalo-${p.id}`)
+                            }
+                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white hover:bg-blue-700"
+                            title="Tự động copy báo cáo công nợ và mở Zalo"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            {copiedId === `zalo-${p.id}` ? "Đã copy!" : "Báo Zalo"}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setKeyModalPartner(p)}
+                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 text-[11px] font-bold text-teal-800 hover:bg-teal-100"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            Cấp API Key
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditPartner(p)}
+                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Hồ sơ / Cấu hình
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: DROPSHIP ORDERS & SHIPPING LABELS */}
+      {tab === "orders" && (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Mã đơn / Mã đối tác</th>
+                  <th className="px-3 py-3">Đối tác Dropship</th>
+                  <th className="px-3 py-3">Người nhận cuối</th>
+                  <th className="px-3 py-3">Vận đơn / Tem sàn</th>
+                  <th className="px-3 py-3 text-right">Tổng tiền</th>
+                  <th className="px-3 py-3">Trạng thái</th>
+                  <th className="px-4 py-3 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-slate-500">
+                      Chưa có đơn hàng nào gửi từ Dropship API.
+                    </td>
+                  </tr>
+                ) : (
+                  orders.map((o) => {
+                    const hasLabel = Boolean(
+                      o.shippingLabelStorageKey || o.shippingLabelUrl
+                    );
+                    return (
+                      <tr key={o.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-bold text-teal-800">
+                            {o.orderCode}
+                          </div>
+                          {o.externalOrderCode && (
+                            <div className="font-mono text-[11px] text-slate-500">
+                              Ext: {o.externalOrderCode}
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-400">
+                            {fmtTime(o.createdAt)} · {o._count.items} dòng SP
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="font-bold text-slate-900">
+                            {o.dropshipPartner?.name || "—"}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {o.dropshipPartner?.code}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="font-semibold text-slate-900">
+                            {o.shippingName}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {o.shippingPhone}
+                          </div>
+                          {o.blindShipping && (
+                            <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                              Blind Shipping
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          {o.trackingCode ? (
+                            <div className="font-mono text-[11px] font-bold text-slate-800">
+                              {o.trackingCode}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">
+                              Chưa có mã vận đơn
+                            </span>
+                          )}
+                          {o.carrierName && (
+                            <div className="text-[10px] text-slate-500">
+                              {o.carrierName}
+                            </div>
+                          )}
+                          {hasLabel && (
+                            <a
+                              href={`/api/admin/orders/${o.id}/shipping-label`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1 inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-100"
+                            >
+                              <FileText className="h-3 w-3" />
+                              Xem / In tem sàn
+                            </a>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-900">
+                          {fmtVnd(o.totalAmount)}
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                            {o.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Link
+                            href={`/admin/orders/${o.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                          >
+                            Chi tiết
+                            <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: API KEYS & SECURITY */}
+      {tab === "keys" && (
+        <div className="space-y-3">
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
+            <div className="flex items-center gap-2 font-bold">
+              <ShieldCheck className="h-4 w-4 text-amber-700" />
+              Cơ chế bảo mật API Key cấp doanh nghiệp
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed">
+              Mọi khóa API chỉ hiển thị <strong>1 lần duy nhất</strong> lúc khởi tạo và được băm <strong>SHA-256</strong> trước khi lưu xuống database. Hỗ trợ phân quyền chi tiết theo Scope, giới hạn IP Whitelist, ngày hết hạn và thu hồi tức thì.
+            </p>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Đối tác / Tên khóa</th>
+                    <th className="px-3 py-3">Prefix</th>
+                    <th className="px-3 py-3">Phân quyền (Scopes)</th>
+                    <th className="px-3 py-3">IP / Dùng lần cuối</th>
+                    <th className="px-3 py-3">Trạng thái</th>
+                    <th className="px-4 py-3 text-right">Thu hồi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {allKeysFlat.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-slate-500">
+                        Chưa có API Key nào. Bấm &quot;Cấp API Key&quot; ở thẻ đối tác để tạo khóa bảo mật mới.
+                      </td>
+                    </tr>
+                  ) : (
+                    allKeysFlat.map((k) => (
+                      <tr key={k.id} className="hover:bg-slate-50/60">
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-slate-900">
+                            {k.partner.name}{" "}
+                            <span className="font-mono text-[10px] text-slate-500">
+                              ({k.partner.code})
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600">{k.name}</div>
+                        </td>
+                        <td className="px-3 py-3 font-mono text-[11px] font-bold text-teal-800">
+                          {k.keyPrefix}••••
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {k.scopes.split(",").map((s) => (
+                              <span
+                                key={s}
+                                className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-[11px] text-slate-600">
+                          <div>{fmtTime(k.lastUsedAt)}</div>
+                          {k.lastUsedIp && (
+                            <div className="font-mono text-[10px] text-slate-400">
+                              IP: {k.lastUsedIp}
+                            </div>
+                          )}
+                          {k.ipWhitelist && (
+                            <div className="font-mono text-[10px] text-teal-700">
+                              Whitelist: {k.ipWhitelist}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          {k.revokedAt ? (
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                              Đã thu hồi
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                              Hoạt động
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {!k.revokedAt && (
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeKey(k.id, k.keyPrefix)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-600 hover:text-white"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Thu hồi
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: TELEMETRY & WEBHOOKS */}
+      {tab === "telemetry" && (
+        <div className="space-y-4">
+          {endpointStats.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-2.5 text-xs font-bold uppercase text-slate-500">
+                Hiệu năng Endpoint (24 giờ gần nhất)
+              </h3>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {endpointStats.map((ep) => (
+                  <div
+                    key={ep.endpoint}
+                    className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs"
+                  >
+                    <div className="truncate font-mono text-[11px] font-bold text-slate-900">
+                      {ep.endpoint}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-600">
+                      <span>{ep.calls} req</span>
+                      <span>TB {ep.avgMs}ms</span>
+                      <span
+                        className={
+                          ep.errors > 0 ? "font-bold text-rose-600" : "text-emerald-700"
+                        }
+                      >
+                        {ep.errors} lỗi
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Webhook Delivery Log */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700">
+              Nhật ký Webhook Real-time ({webhooks.length})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-100 text-[11px] text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5">Thời gian / Sự kiện</th>
+                    <th className="px-3 py-2.5">Đối tác</th>
+                    <th className="px-3 py-2.5">Kết quả</th>
+                    <th className="px-4 py-2.5 text-right">Thử lại</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {webhooks.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="p-6 text-center text-slate-400">
+                        Chưa có sự kiện Webhook nào được gửi.
+                      </td>
+                    </tr>
+                  ) : (
+                    webhooks.map((w) => (
+                      <tr key={w.id}>
+                        <td className="px-4 py-2.5">
+                          <div className="font-mono text-[11px] font-bold text-slate-800">
+                            {w.eventType}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {fmtTime(w.createdAt)} · Lần {w.attempts}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">
+                            {w.partner.name}
+                          </div>
+                          <div className="max-w-[240px] truncate font-mono text-[10px] text-slate-400">
+                            {w.endpointUrl}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              w.status === "SUCCESS"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-rose-100 text-rose-700"
+                            }`}
+                          >
+                            {w.status} {w.httpStatus ? `(${w.httpStatus})` : ""}
+                          </span>
+                          {w.durationMs !== null && (
+                            <span className="ml-1.5 text-[10px] text-slate-400">
+                              {w.durationMs}ms
+                            </span>
+                          )}
+                          {w.lastError && (
+                            <div className="mt-0.5 max-w-[260px] truncate text-[10px] text-rose-600">
+                              {w.lastError}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            disabled={testingWebhookId === w.id}
+                            onClick={() =>
+                              handleTestWebhook({ deliveryId: w.id }, w.id)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Send className="h-3 w-3" />
+                            Gửi lại
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* API Request Telemetry Logs */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700">
+              Nhật ký gọi API gần nhất ({logs.length})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-100 text-[11px] text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5">Thời gian</th>
+                    <th className="px-3 py-2.5">Đối tác</th>
+                    <th className="px-3 py-2.5">Endpoint</th>
+                    <th className="px-3 py-2.5">HTTP / Lỗi</th>
+                    <th className="px-4 py-2.5 text-right">Độ trễ / IP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {logs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-6 text-center text-slate-400">
+                        Chưa ghi nhận lượt gọi API nào.
+                      </td>
+                    </tr>
+                  ) : (
+                    logs.map((l) => (
+                      <tr key={l.id}>
+                        <td className="px-4 py-2 text-[11px] text-slate-500">
+                          {fmtTime(l.createdAt)}
+                        </td>
+                        <td className="px-3 py-2 font-semibold text-slate-800">
+                          {l.partner ? `${l.partner.name} (${l.partner.code})` : "Unknown"}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-700">
+                          <span className="mr-1.5 font-bold text-teal-700">
+                            {l.method}
+                          </span>
+                          {l.endpoint}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                              l.statusCode < 300
+                                ? "bg-emerald-100 text-emerald-800"
+                                : l.statusCode < 500
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-rose-100 text-rose-700"
+                            }`}
+                          >
+                            {l.statusCode}
+                          </span>
+                          {l.errorCode && (
+                            <span className="ml-1.5 font-mono text-[10px] text-rose-600">
+                              {l.errorCode}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-[11px] text-slate-500">
+                          {l.durationMs}ms · {l.ipAddress || "—"}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: API DOCUMENTATION */}
+      {tab === "docs" && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Tài liệu tích hợp Dropship API (v1)
+            </h2>
+            <p className="mt-1 text-slate-500">
+              Base URL:{" "}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-teal-800">
+                {originBase}/api/v1/dropship
+              </code>{" "}
+              · Xác thực bằng header{" "}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
+                Authorization: Bearer lp_live_...
+              </code>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {[
+              {
+                title: "1. Lấy tồn kho thời gian thực (GET /inventory)",
+                code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/inventory?skus=S01-DEN-M,AO-C001-L"`,
+              },
+              {
+                title: "2. Kiểm tra giỏ hàng trước khi chốt (POST /inventory/check)",
+                code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"items":[{"sku":"AO-C001-L","quantity":2}]}' \\\n  "${originBase}/api/v1/dropship/inventory/check"`,
+              },
+              {
+                title: "3. Đồng bộ danh mục sản phẩm (GET /catalog)",
+                code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/catalog?limit=50"`,
+              },
+              {
+                title: "4. Tạo đơn Dropship (POST /orders — có Idempotency-Key)",
+                code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Idempotency-Key: SP-261223ABC" \\\n  -H "Content-Type: application/json" \\\n  -d '{"externalOrderCode":"SP-261223ABC","recipientName":"Nguyễn Văn A","recipientPhone":"0901234567","recipientAddress":"123 Nguyễn Trãi, Q1, HCM","blindShipping":true,"carrierName":"SPX","trackingCode":"SPXVN001","items":[{"sku":"AO-C001-L","quantity":1}]}' \\\n  "${originBase}/api/v1/dropship/orders"`,
+              },
+              {
+                title: "5. Gửi file phiếu vận đơn PDF/Ảnh (POST /orders/:code/shipping-label)",
+                code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -F "file=@label-SP-261223ABC.pdf" \\\n  -F "trackingCode=SPXVN001" \\\n  -F "carrierName=SPX Express" \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC/shipping-label"`,
+              },
+              {
+                title: "6. Tra cứu & Hủy đơn (GET /orders/:code · POST /orders/:code/cancel)",
+                code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC"\n\ncurl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"reason":"Khách sàn hủy đơn"}' \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC/cancel"`,
+              },
+            ].map((doc, idx) => (
+              <div
+                key={idx}
+                className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100"
+              >
+                <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3 py-2 text-[11px] font-bold text-teal-300">
+                  <span>{doc.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(doc.code, `doc-${idx}`)}
+                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                  >
+                    {copiedId === `doc-${idx}` ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-400" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="overflow-x-auto p-3 font-mono text-[11px] leading-relaxed text-slate-200">
+                  {doc.code}
+                </pre>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-700">
+            <strong>Xác thực Webhook (HMAC-SHA256):</strong> Mọi sự kiện{" "}
+            <code>inventory.updated</code>, <code>inventory.out_of_stock</code>,{" "}
+            <code>order.status_changed</code> đều gửi kèm header{" "}
+            <code>X-LyePet-Timestamp</code> và{" "}
+            <code>X-LyePet-Signature: sha256=&lt;hex&gt;</code> tính theo công thức{" "}
+            <code>HMAC_SHA256(webhookSecret, timestamp + &quot;.&quot; + rawBody)</code>.
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE / EDIT DROPSHIP PARTNER */}
+      {partnerModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSavePartner}
+            className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+              <h3 className="text-sm font-bold text-slate-900">
+                {editingPartner
+                  ? `Chỉnh sửa đối tác ${editingPartner.code}`
+                  : "Tạo hồ sơ đối tác Dropship mới"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPartnerModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-5 text-xs sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Tên đối tác / Shop *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={pForm.name}
+                  onChange={(e) => setPForm({ ...pForm, name: e.target.value })}
+                  placeholder="VD: PetZone Dropship"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Mã đối tác (để trống tự tạo)
+                </label>
+                <input
+                  type="text"
+                  disabled={Boolean(editingPartner)}
+                  value={pForm.code}
+                  onChange={(e) => setPForm({ ...pForm, code: e.target.value })}
+                  placeholder="VD: DS-001"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  SĐT Zalo đối soát công nợ *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={pForm.zaloPhone}
+                  onChange={(e) => setPForm({ ...pForm, zaloPhone: e.target.value })}
+                  placeholder="09xxxxxxxx"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Người phụ trách
+                </label>
+                <input
+                  type="text"
+                  value={pForm.contactName}
+                  onChange={(e) => setPForm({ ...pForm, contactName: e.target.value })}
+                  placeholder="Tên chủ shop / vận hành"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Kênh bán hàng
+                </label>
+                <input
+                  type="text"
+                  value={pForm.channels}
+                  onChange={(e) => setPForm({ ...pForm, channels: e.target.value })}
+                  placeholder="Shopee, TikTok Shop, Website..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Trạng thái tài khoản
+                </label>
+                <select
+                  value={pForm.status}
+                  onChange={(e) =>
+                    setPForm({
+                      ...pForm,
+                      status: e.target.value as "ACTIVE" | "SUSPENDED",
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold"
+                >
+                  <option value="ACTIVE">Đang hoạt động</option>
+                  <option value="SUSPENDED">Tạm khóa (chặn API)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Hạn mức công nợ (VND, 0 = không giới hạn)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={100000}
+                  value={pForm.creditLimit}
+                  onChange={(e) => setPForm({ ...pForm, creditLimit: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Tồn đệm (buffer)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={pForm.safetyStockBuffer}
+                    onChange={(e) =>
+                      setPForm({ ...pForm, safetyStockBuffer: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Rate / phút
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={2000}
+                    value={pForm.rateLimitPerMin}
+                    onChange={(e) =>
+                      setPForm({ ...pForm, rateLimitPerMin: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-bold text-slate-700">
+                  Webhook URL (HTTPS nhận cập nhật tồn kho & đơn hàng)
+                </label>
+                <input
+                  type="url"
+                  value={pForm.webhookUrl}
+                  onChange={(e) => setPForm({ ...pForm, webhookUrl: e.target.value })}
+                  placeholder="https://api.doitac.com/webhooks/lyepet"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+                />
+                <label className="mt-1.5 inline-flex items-center gap-2 font-semibold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={pForm.webhookEnabled}
+                    onChange={(e) =>
+                      setPForm({ ...pForm, webhookEnabled: e.target.checked })
+                    }
+                  />
+                  Kích hoạt gửi Webhook tự động cho đối tác này
+                </label>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-bold text-slate-700">
+                  Ghi chú đối soát / Thanh toán
+                </label>
+                <input
+                  type="text"
+                  value={pForm.billingNote}
+                  onChange={(e) => setPForm({ ...pForm, billingNote: e.target.value })}
+                  placeholder="VD: Chốt công nợ thứ 2 hàng tuần qua Zalo..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setPartnerModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingPartner}
+                className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {savingPartner ? "Đang lưu..." : "Lưu đối tác"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: CREATE API KEY */}
+      {keyModalPartner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleCreateApiKey}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Cấp API Key bảo mật
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Đối tác: <strong>{keyModalPartner.name}</strong> ({keyModalPartner.code})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKeyModalPartner(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Tên gợi nhớ khóa *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={keyName}
+                  onChange={(e) => setKeyName(e.target.value)}
+                  placeholder="VD: Production Shopee Sync"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block font-bold text-slate-700">
+                  Phân quyền (Scopes)
+                </label>
+                <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  {ALL_DROPSHIP_SCOPES.map((sc) => (
+                    <label
+                      key={sc}
+                      className="flex cursor-pointer items-center gap-2 text-[11px]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={keyScopes.includes(sc)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setKeyScopes((prev) => [...prev, sc]);
+                          } else {
+                            setKeyScopes((prev) => prev.filter((x) => x !== sc));
+                          }
+                        }}
+                      />
+                      <span className="font-mono font-bold text-teal-800">{sc}</span>
+                      <span className="text-slate-600">
+                        — {DROPSHIP_SCOPE_LABELS[sc]}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  IP Whitelist (tùy chọn, cách nhau dấu phẩy)
+                </label>
+                <input
+                  type="text"
+                  value={keyIpWhitelist}
+                  onChange={(e) => setKeyIpWhitelist(e.target.value)}
+                  placeholder="Để trống = mọi IP hợp lệ"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Thời hạn (ngày, 0 = không giới hạn)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={3650}
+                  value={keyExpiresDays}
+                  onChange={(e) => setKeyExpiresDays(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setKeyModalPartner(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={creatingKey || keyScopes.length === 0}
+                className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {creatingKey ? "Đang tạo..." : "Khởi tạo API Key"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: ONE-TIME RAW API KEY REVEAL */}
+      {revealedKey && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <ShieldAlert className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Đã tạo API Key cho {revealedKey.partnerName}
+                </h3>
+                <p className="mt-1 text-xs text-rose-700">
+                  Hãy sao chép và gửi riêng cho đối tác ngay bây giờ. Vì lý do bảo mật, hệ thống chỉ lưu bản băm SHA-256 và{" "}
+                  <strong>không thể xem lại khóa này lần thứ hai</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-950 p-3">
+              <code className="flex-1 break-all font-mono text-xs text-emerald-300">
+                {revealedKey.rawKey}
+              </code>
+              <button
+                type="button"
+                onClick={() => copyText(revealedKey.rawKey, "reveal-key")}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+              >
+                {copiedId === "reveal-key" ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Đã copy
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setRevealedKey(null)}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
+              >
+                Tôi đã lưu lại khóa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DEBT LEDGER & ZALO SETTLEMENT */}
+      {debtPartner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Sổ công nợ & Ghi nhận thanh toán — {debtPartner.name}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Zalo: <strong>{debtPartner.zaloPhone}</strong> · Công nợ hiện tại:{" "}
+                  <strong className="text-rose-700">
+                    {fmtVnd(debtPartner.debtBalance)}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDebtPartner(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              <form
+                onSubmit={handleSubmitDebt}
+                className="grid grid-cols-1 gap-2.5 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 sm:grid-cols-2"
+              >
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Loại bút toán
+                  </label>
+                  <select
+                    value={debtType}
+                    onChange={(e) =>
+                      setDebtType(
+                        e.target.value as "PAYMENT_RECEIVED" | "MANUAL_ADJUSTMENT"
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-semibold"
+                  >
+                    <option value="PAYMENT_RECEIVED">
+                      Thu tiền đối soát (giảm công nợ)
+                    </option>
+                    <option value="MANUAL_ADJUSTMENT">
+                      Điều chỉnh công nợ (+ tăng / - giảm)
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Số tiền (VND) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    value={debtAmount}
+                    onChange={(e) => setDebtAmount(e.target.value)}
+                    placeholder="VD: 5000000"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Mã giao dịch / Tham chiếu
+                  </label>
+                  <input
+                    type="text"
+                    value={debtRef}
+                    onChange={(e) => setDebtRef(e.target.value)}
+                    placeholder="VD: VCB-2312-9981"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Ghi chú đối soát *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={debtNote}
+                    onChange={(e) => setDebtNote(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(buildZaloDebtReportText(debtPartner), "copy-debt-msg")
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-700 hover:bg-blue-100"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {copiedId === "copy-debt-msg"
+                      ? "Đã copy tin nhắn báo Zalo!"
+                      : "Copy báo cáo công nợ gửi Zalo"}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingDebt}
+                    className="rounded-lg bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    {savingDebt ? "Đang ghi sổ..." : "Xác nhận ghi sổ công nợ"}
+                  </button>
+                </div>
+              </form>
+
+              <div>
+                <h4 className="mb-2 text-[11px] font-bold uppercase text-slate-500">
+                  Lịch sử sổ cái công nợ ({debtLedger.length})
+                </h4>
+                {loadingLedger ? (
+                  <div className="py-6 text-center text-slate-400">
+                    Đang tải sổ cái...
+                  </div>
+                ) : debtLedger.length === 0 ? (
+                  <div className="rounded-xl border border-slate-100 py-6 text-center text-slate-400">
+                    Chưa có giao dịch công nợ nào.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {debtLedger.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                entry.amount < 0
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-rose-100 text-rose-700"
+                              }`}
+                            >
+                              {entry.type}
+                            </span>
+                            {entry.referenceCode && (
+                              <span className="font-mono text-[10px] text-slate-500">
+                                {entry.referenceCode}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-700">
+                            {entry.note}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {fmtTime(entry.createdAt)}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <div
+                            className={`text-xs font-extrabold ${
+                              entry.amount < 0
+                                ? "text-emerald-700"
+                                : "text-rose-700"
+                            }`}
+                          >
+                            {entry.amount > 0 ? "+" : ""}
+                            {fmtVnd(entry.amount)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Dư nợ: {fmtVnd(entry.balanceAfter)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -37,8 +37,9 @@ model User {
   ownedUsers            User[]         @relation("AdminOwnership")
   customPermissionsJson String         @default("") // JSON array of AdminPermission overrides for staff
   adminProfile          AdminProfile?
-  ownedOrders           Order[]        @relation("OrderOwnerAdmin")
-  ownedLeads            WholesaleLead[] @relation("LeadOwnerAdmin")
+  ownedOrders           Order[]           @relation("OrderOwnerAdmin")
+  ownedLeads            WholesaleLead[]   @relation("LeadOwnerAdmin")
+  ownedDropshipPartners DropshipPartner[] @relation("DropshipPartnerOwnerAdmin")
   loyaltyTier           String         @default("AUTO") // AUTO | STANDARD | SILVER | GOLD | DIAMOND | VIP
   allowBelowMinOrder    Boolean        @default(false) // Admin override: allow orders below minimum order value
   // Role & Security
@@ -351,13 +352,27 @@ model Order {
   invoiceStorageKey       String      @default("")
   invoiceIssuedAt         DateTime?
   invoiceIssuedById       String?
-  countryCode             String      @default("VN")
-  contactChannel          String      @default("ZALO") // ZALO | WHATSAPP
-  orderLocale             String      @default("vi")
+  countryCode             String               @default("VN")
+  contactChannel          String               @default("ZALO") // ZALO | WHATSAPP
+  orderLocale             String               @default("vi")
+  // Dropship API & Shipping Label metadata
+  source                  String               @default("WEB") // WEB | ADMIN | DROPSHIP_API
+  dropshipPartnerId       String?
+  dropshipPartner         DropshipPartner?     @relation(fields: [dropshipPartnerId], references: [id], onDelete: SetNull)
+  externalOrderCode       String?
+  blindShipping           Boolean              @default(false)
+  carrierName             String               @default("")
+  trackingCode            String               @default("")
+  shippingLabelUrl        String               @default("")
+  shippingLabelFileName   String               @default("")
+  shippingLabelStorageKey String               @default("")
+  shippingLabelMimeType   String               @default("")
+  debtEntries             DropshipDebtLedger[]
   items                   OrderItem[]
-  createdAt               DateTime    @default(now())
-  updatedAt               DateTime    @updatedAt
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
 
+  @@unique([dropshipPartnerId, externalOrderCode])
   @@index([userId])
   @@index([userId, status])
   @@index([ownerAdminId, createdAt])
@@ -368,6 +383,8 @@ model Order {
   @@index([createdAt])
   @@index([invoiceStatus])
   @@index([countryCode])
+  @@index([source, createdAt])
+  @@index([dropshipPartnerId, createdAt])
 }
 
 model OrderItem {
@@ -441,4 +458,135 @@ model BlogPost {
   updatedAt           DateTime  @updatedAt
 
   @@index([isPublished, scheduledAt, createdAt])
+}
+
+model DropshipPartner {
+  id                 String                    @id @default(cuid())
+  code               String                    @unique
+  name               String
+  contactName        String                    @default("")
+  zaloPhone          String                    @default("")
+  phone              String                    @default("")
+  email              String                    @default("")
+  address            String                    @default("")
+  channels           String                    @default("") // e.g., Shopee, TikTok Shop, Website
+  billingNote        String                    @default("")
+  internalNote       String                    @default("")
+  status             String                    @default("ACTIVE") // ACTIVE | SUSPENDED
+  ownerAdminId       String?
+  ownerAdmin         User?                     @relation("DropshipPartnerOwnerAdmin", fields: [ownerAdminId], references: [id], onDelete: SetNull)
+  ownerAdminTag      String                    @default("")
+  ownerAdminColor    String                    @default("")
+  safetyStockBuffer  Int                       @default(0)
+  creditLimit        Int                       @default(0) // 0 = unlimited; >0 = max unpaid debt
+  debtBalance        Int                       @default(0)
+  totalOrderedAmount Int                       @default(0)
+  totalPaidAmount    Int                       @default(0)
+  rateLimitPerMin    Int                       @default(120)
+  webhookUrl         String                    @default("")
+  webhookSecret      String                    @default("")
+  webhookEnabled     Boolean                   @default(false)
+  apiKeys            DropshipApiKey[]
+  orders             Order[]
+  debtLedger         DropshipDebtLedger[]
+  idempotencyKeys    DropshipIdempotencyKey[]
+  webhookDeliveries  DropshipWebhookDelivery[]
+  apiLogs            DropshipApiLog[]
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  @@index([ownerAdminId, status])
+  @@index([status, createdAt])
+}
+
+model DropshipApiKey {
+  id          String          @id @default(cuid())
+  partnerId   String
+  partner     DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  name        String
+  keyPrefix   String
+  keyHash     String          @unique
+  scopes      String          @default("inventory:read,catalog:read,orders:read,orders:write")
+  ipWhitelist String          @default("")
+  lastUsedAt  DateTime?
+  lastUsedIp  String          @default("")
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdById String?
+  createdAt   DateTime        @default(now())
+
+  @@index([partnerId, revokedAt])
+}
+
+model DropshipDebtLedger {
+  id            String          @id @default(cuid())
+  partnerId     String
+  partner       DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  orderId       String?
+  order         Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type          String          // ORDER_CHARGE | ORDER_CANCEL_REFUND | PAYMENT_RECEIVED | MANUAL_ADJUSTMENT
+  amount        Int             // + increases debt, - reduces debt
+  balanceAfter  Int
+  paymentMethod String          @default("")
+  referenceCode String          @default("")
+  note          String          @default("")
+  actorUserId   String?
+  createdAt     DateTime        @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([orderId])
+}
+
+model DropshipIdempotencyKey {
+  id             String          @id @default(cuid())
+  partnerId      String
+  partner        DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  requestHash    String
+  statusCode     Int
+  responseJson   String
+  orderId        String?
+  expiresAt      DateTime
+  createdAt      DateTime        @default(now())
+
+  @@unique([partnerId, idempotencyKey])
+  @@index([expiresAt])
+}
+
+model DropshipWebhookDelivery {
+  id          String          @id @default(cuid())
+  partnerId   String
+  partner     DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  eventType   String          // inventory.updated | inventory.out_of_stock | order.status_changed | webhook.test
+  endpointUrl String
+  payloadJson String
+  status      String          @default("PENDING") // PENDING | SUCCESS | FAILED
+  httpStatus  Int?
+  durationMs  Int?
+  attempts    Int             @default(0)
+  lastError   String          @default("")
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([partnerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model DropshipApiLog {
+  id         String           @id @default(cuid())
+  partnerId  String?
+  partner    DropshipPartner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  apiKeyId   String?
+  method     String
+  endpoint   String
+  statusCode Int
+  errorCode  String           @default("")
+  durationMs Int              @default(0)
+  ipAddress  String           @default("")
+  metaJson   String           @default("{}")
+  createdAt  DateTime         @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([endpoint, createdAt])
+  @@index([statusCode, createdAt])
 }

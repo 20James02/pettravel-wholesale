@@ -7,6 +7,7 @@ import { canMutateOrder } from "@/lib/admin-scope";
 import { getClientMeta, isSafeMediaUrl, sanitizeOrderForRole } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 import { notifyOrderCancelledTelegram } from "@/lib/telegram";
+import { deliverWebhookToPartner } from "@/lib/dropship";
 import {
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
@@ -690,6 +691,34 @@ export async function PATCH(
     });
 
     if (shouldRestoreAllStock) {
+      // Reverse Dropship Partner debt ledger when Admin cancels a DROPSHIP_API order
+      if (existing.source === "DROPSHIP_API" && existing.dropshipPartnerId) {
+        await prisma
+          .$transaction(async (tx) => {
+            const p = await tx.dropshipPartner.update({
+              where: { id: existing.dropshipPartnerId! },
+              data: {
+                debtBalance: { decrement: existing.totalAmount },
+                totalOrderedAmount: { decrement: existing.totalAmount },
+              },
+              select: { debtBalance: true },
+            });
+            await tx.dropshipDebtLedger.create({
+              data: {
+                partnerId: existing.dropshipPartnerId!,
+                orderId: existing.id,
+                type: "ORDER_CANCEL_REFUND",
+                amount: -existing.totalAmount,
+                balanceAfter: p.debtBalance,
+                referenceCode: existing.orderCode,
+                note: `Admin ${user.fullName} hủy đơn Dropship ${existing.orderCode}`,
+                actorUserId: user.id,
+              },
+            });
+          })
+          .catch((e) => console.error("Dropship debt refund error:", e));
+      }
+
       after(async () => {
         await notifyOrderCancelledTelegram({
           orderCode: existing.orderCode,
@@ -699,6 +728,44 @@ export async function PATCH(
           ownerAdminId: existing.ownerAdminId,
           ownerAdminTag: existing.ownerAdminTag || undefined,
         });
+      });
+    }
+
+    // Push real-time order.status_changed webhook to Dropship Partner
+    if (
+      existing.source === "DROPSHIP_API" &&
+      existing.dropshipPartnerId &&
+      updated.status !== existing.status
+    ) {
+      const partnerId = existing.dropshipPartnerId;
+      after(async () => {
+        const partner = await prisma.dropshipPartner.findUnique({
+          where: { id: partnerId },
+          select: {
+            id: true,
+            status: true,
+            webhookEnabled: true,
+            webhookUrl: true,
+            webhookSecret: true,
+          },
+        });
+        if (partner && partner.status === "ACTIVE" && partner.webhookEnabled && partner.webhookUrl) {
+          await deliverWebhookToPartner({
+            partnerId: partner.id,
+            endpointUrl: partner.webhookUrl,
+            webhookSecret: partner.webhookSecret,
+            eventType: "order.status_changed",
+            data: {
+              orderCode: updated.orderCode,
+              externalOrderCode: updated.externalOrderCode,
+              previousStatus: existing.status,
+              status: updated.status,
+              carrierName: updated.carrierName,
+              trackingCode: updated.trackingCode,
+              totalAmount: updated.totalAmount,
+            },
+          });
+        }
       });
     }
 
