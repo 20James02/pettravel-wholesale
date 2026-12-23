@@ -31,6 +31,7 @@ import {
   DROPSHIP_SCOPE_LABELS,
   type DropshipScope,
 } from "@/lib/dropship";
+import { ADAPTER_PLATFORM_LIST } from "@/lib/dropship-adapters";
 
 interface ApiKeyRow {
   id: string;
@@ -169,7 +170,7 @@ function cleanZaloPhone(phone: string) {
 
 export function AdminDropshipClient() {
   const [tab, setTab] = useState<
-    "partners" | "orders" | "keys" | "telemetry" | "docs"
+    "partners" | "orders" | "keys" | "adapters" | "telemetry" | "docs"
   >("partners");
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<SummaryData | null>(null);
@@ -239,6 +240,79 @@ export function AdminDropshipClient() {
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [handoverPartnerId, setHandoverPartnerId] = useState("");
   const [webhookLang, setWebhookLang] = useState<"node" | "php" | "python">("node");
+
+  // Platform Adapter & SKU Mapping state
+  const [skuMappings, setSkuMappings] = useState<
+    Array<{
+      id: string;
+      partnerId: string;
+      platform: string;
+      externalSku: string;
+      lyepetSku: string;
+      partner: { code: string; name: string };
+    }>
+  >([]);
+  const [mapPartnerId, setMapPartnerId] = useState("");
+  const [mapPlatform, setMapPlatform] = useState("ALL");
+  const [mapExternalSku, setMapExternalSku] = useState("");
+  const [mapLyepetSku, setMapLyepetSku] = useState("");
+  const [savingMapping, setSavingMapping] = useState(false);
+
+  const loadSkuMappings = useCallback(async () => {
+    const res = await fetch("/api/admin/dropship/sku-mappings", { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      setSkuMappings(data.mappings || []);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === "adapters") {
+      loadSkuMappings();
+    }
+  }, [tab, loadSkuMappings]);
+
+  const handleAddSkuMapping = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const pid = mapPartnerId || partners[0]?.id;
+    if (!pid) {
+      showToast("err", "Vui lòng tạo ít nhất 1 đối tác Dropship trước");
+      return;
+    }
+    setSavingMapping(true);
+    try {
+      const res = await fetch("/api/admin/dropship/sku-mappings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partnerId: pid,
+          platform: mapPlatform,
+          externalSku: mapExternalSku,
+          lyepetSku: mapLyepetSku,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể lưu Map SKU");
+        return;
+      }
+      setMapExternalSku("");
+      setMapLyepetSku("");
+      showToast("ok", `Đã map ${data.mapping.externalSku} → ${data.mapping.lyepetSku}`);
+      await loadSkuMappings();
+    } finally {
+      setSavingMapping(false);
+    }
+  };
+
+  const handleDeleteSkuMapping = async (id: string) => {
+    const res = await fetch(`/api/admin/dropship/sku-mappings?id=${id}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setSkuMappings((prev) => prev.filter((m) => m.id !== id));
+    }
+  };
 
   const showToast = (type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -659,6 +733,7 @@ export function AdminDropshipClient() {
           { id: "partners", label: `Đối tác & Công nợ (${partners.length})`, icon: Wallet },
           { id: "orders", label: `Đơn Dropship (${orders.length})`, icon: Package },
           { id: "keys", label: `API Keys (${allKeysFlat.filter((k) => !k.revokedAt).length})`, icon: KeyRound },
+          { id: "adapters", label: "Nền tảng (5)", icon: PlugZap },
           { id: "telemetry", label: "Đo lường & Webhook", icon: Activity },
           { id: "docs", label: "Tài liệu API", icon: BookOpen },
         ].map((t) => {
@@ -1089,6 +1164,180 @@ export function AdminDropshipClient() {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: PLATFORM ADAPTERS (PANCAKE, NHANH, SHOPIFY, TIKTOK, SHOPEE) */}
+      {tab === "adapters" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4 text-xs text-teal-950">
+            <div className="font-bold">
+              Kết nối trực tiếp 5 nền tảng phổ biến (0đ phí duy trì trung gian)
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-teal-900">
+              Đối tác chỉ cần dán đúng đường dẫn <strong>Adapter Webhook URL</strong> bên dưới vào Pancake POS, Nhanh.vn, Shopify, TikTok Shop hoặc Shopee (thay <code>YOUR_API_KEY</code> bằng API Key đã cấp). Hệ thống tự nhận đơn, trừ tồn kho nguyên tử, ghi công nợ, lưu link tem vận đơn và tự hủy khi đơn sàn hủy. Nếu đơn có lẫn sản phẩm ngoài kho LyePet, hệ thống tự động lọc đúng các SKU của LyePet!
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {ADAPTER_PLATFORM_LIST.map((pl) => {
+              const webhookUrl = `${originBase}/api/v1/dropship/adapters/${pl.id}?api_key=YOUR_API_KEY`;
+              return (
+                <div
+                  key={pl.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 text-xs shadow-2xs"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        {pl.name}
+                      </h3>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${pl.badgeCls}`}
+                      >
+                        {pl.badge}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] font-semibold text-teal-700">
+                      {pl.eventsSupported}
+                    </p>
+
+                    <div className="mt-3 flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-950 p-2.5">
+                      <code className="flex-1 truncate font-mono text-[11px] text-emerald-300">
+                        {webhookUrl}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => copyText(webhookUrl, `adp-${pl.id}`)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-teal-600"
+                      >
+                        {copiedId === `adp-${pl.id}` ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-300" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Copy URL
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <ol className="mt-3 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600">
+                      {pl.setupSteps.map((step, i) => (
+                        <li key={i}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* SKU Mapping Manager */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs">
+            <h3 className="text-sm font-bold text-slate-900">
+              Bảng quy đổi mã SKU (SKU Mapping — Tùy chọn)
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Nếu mã SKU trên Shopee / TikTok / Pancake / Shopify trùng sẵn với mã SKU LyePet thì không cần khai báo. Chỉ thêm vào đây khi đối tác đặt mã SKU khác với kho LyePet.
+            </p>
+
+            <form
+              onSubmit={handleAddSkuMapping}
+              className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-5"
+            >
+              <select
+                value={mapPartnerId || partners[0]?.id || ""}
+                onChange={(e) => setMapPartnerId(e.target.value)}
+                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-2.5 font-semibold"
+              >
+                {partners.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={mapPlatform}
+                onChange={(e) => setMapPlatform(e.target.value)}
+                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-2.5 font-semibold"
+              >
+                <option value="ALL">Mọi nền tảng</option>
+                <option value="pancake">Pancake POS</option>
+                <option value="nhanh">Nhanh.vn</option>
+                <option value="shopify">Shopify</option>
+                <option value="tiktok">TikTok Shop</option>
+                <option value="shopee">Shopee</option>
+              </select>
+              <input
+                type="text"
+                required
+                value={mapExternalSku}
+                onChange={(e) => setMapExternalSku(e.target.value)}
+                placeholder="SKU trên sàn / POS đối tác"
+                className="h-9 rounded-xl border border-slate-200 px-3 font-mono"
+              />
+              <input
+                type="text"
+                required
+                value={mapLyepetSku}
+                onChange={(e) => setMapLyepetSku(e.target.value)}
+                placeholder="SKU chuẩn kho LyePet"
+                className="h-9 rounded-xl border border-slate-200 px-3 font-mono"
+              />
+              <button
+                type="submit"
+                disabled={savingMapping || partners.length === 0}
+                className="h-9 rounded-xl bg-teal-700 px-3 font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {savingMapping ? "Đang lưu..." : "+ Lưu Map SKU"}
+              </button>
+            </form>
+
+            {skuMappings.length > 0 && (
+              <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-100 bg-slate-50 text-[11px] text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Đối tác</th>
+                      <th className="px-3 py-2">Nền tảng</th>
+                      <th className="px-3 py-2">SKU đối tác</th>
+                      <th className="px-3 py-2">SKU kho LyePet</th>
+                      <th className="px-3 py-2 text-right">Xóa</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {skuMappings.map((m) => (
+                      <tr key={m.id}>
+                        <td className="px-3 py-2 font-semibold">
+                          {m.partner.name} ({m.partner.code})
+                        </td>
+                        <td className="px-3 py-2 uppercase">{m.platform}</td>
+                        <td className="px-3 py-2 font-mono font-bold text-slate-700">
+                          {m.externalSku}
+                        </td>
+                        <td className="px-3 py-2 font-mono font-bold text-teal-800">
+                          {m.lyepetSku}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSkuMapping(m.id)}
+                            className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

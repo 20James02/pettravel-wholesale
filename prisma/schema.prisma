@@ -492,6 +492,7 @@ model DropshipPartner {
   idempotencyKeys    DropshipIdempotencyKey[]
   webhookDeliveries  DropshipWebhookDelivery[]
   apiLogs            DropshipApiLog[]
+  skuMappings        DropshipSkuMapping[]
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
 
@@ -589,4 +590,17 @@ model DropshipApiLog {
   @@index([partnerId, createdAt])
   @@index([endpoint, createdAt])
   @@index([statusCode, createdAt])
+}
+
+model DropshipSkuMapping {
+  id          String          @id @default(cuid())
+  partnerId   String
+  partner     DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  platform    String          @default("ALL") // ALL | pancake | nhanh | shopify | tiktok | shopee
+  externalSku String
+  lyepetSku   String
+  createdAt   DateTime        @default(now())
+
+  @@unique([partnerId, platform, externalSku])
+  @@index([partnerId, externalSku])
 }

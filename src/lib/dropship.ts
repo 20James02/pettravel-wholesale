@@ -246,7 +246,8 @@ export interface AuthenticatedDropshipContext {
 export async function authenticateDropshipRequest(
   request: Request,
   requiredScope: DropshipScope,
-  endpointPath: string
+  endpointPath: string,
+  options?: { allowQueryApiKey?: boolean }
 ): Promise<
   | { ctx: AuthenticatedDropshipContext; response: null }
   | { ctx: null; response: NextResponse }
@@ -261,6 +262,13 @@ export async function authenticateDropshipRequest(
     rawKey = authHeader.slice(7).trim();
   } else if (apiKeyHeader) {
     rawKey = apiKeyHeader.trim();
+  } else if (options?.allowQueryApiKey) {
+    try {
+      const u = new URL(request.url);
+      rawKey = (u.searchParams.get("api_key") || u.searchParams.get("key") || "").trim();
+    } catch {
+      rawKey = "";
+    }
   }
 
   if (!rawKey || !rawKey.startsWith("lp_live_") || rawKey.length < 32) {
