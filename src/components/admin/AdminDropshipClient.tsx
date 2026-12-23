@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
   FileText,
@@ -236,6 +237,8 @@ export function AdminDropshipClient() {
   const [debtNote, setDebtNote] = useState("");
   const [savingDebt, setSavingDebt] = useState(false);
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
+  const [handoverPartnerId, setHandoverPartnerId] = useState("");
+  const [webhookLang, setWebhookLang] = useState<"node" | "php" | "python">("node");
 
   const showToast = (type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -1276,90 +1279,279 @@ export function AdminDropshipClient() {
         </div>
       )}
 
-      {/* TAB 5: API DOCUMENTATION */}
+      {/* TAB 5: API DOCUMENTATION & DOWNLOADABLE KIT */}
       {tab === "docs" && (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Tài liệu tích hợp Dropship API (v1)
-            </h2>
-            <p className="mt-1 text-slate-500">
-              Base URL:{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-teal-800">
-                {originBase}/api/v1/dropship
-              </code>{" "}
-              · Xác thực bằng header{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
-                Authorization: Bearer lp_live_...
-              </code>
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {[
-              {
-                title: "1. Lấy tồn kho thời gian thực (GET /inventory)",
-                code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/inventory?skus=S01-DEN-M,AO-C001-L"`,
-              },
-              {
-                title: "2. Kiểm tra giỏ hàng trước khi chốt (POST /inventory/check)",
-                code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"items":[{"sku":"AO-C001-L","quantity":2}]}' \\\n  "${originBase}/api/v1/dropship/inventory/check"`,
-              },
-              {
-                title: "3. Đồng bộ danh mục sản phẩm (GET /catalog)",
-                code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/catalog?limit=50"`,
-              },
-              {
-                title: "4. Tạo đơn Dropship (POST /orders — có Idempotency-Key)",
-                code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Idempotency-Key: SP-261223ABC" \\\n  -H "Content-Type: application/json" \\\n  -d '{"externalOrderCode":"SP-261223ABC","recipientName":"Nguyễn Văn A","recipientPhone":"0901234567","recipientAddress":"123 Nguyễn Trãi, Q1, HCM","blindShipping":true,"carrierName":"SPX","trackingCode":"SPXVN001","items":[{"sku":"AO-C001-L","quantity":1}]}' \\\n  "${originBase}/api/v1/dropship/orders"`,
-              },
-              {
-                title: "5. Gửi file phiếu vận đơn PDF/Ảnh (POST /orders/:code/shipping-label)",
-                code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -F "file=@label-SP-261223ABC.pdf" \\\n  -F "trackingCode=SPXVN001" \\\n  -F "carrierName=SPX Express" \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC/shipping-label"`,
-              },
-              {
-                title: "6. Tra cứu & Hủy đơn (GET /orders/:code · POST /orders/:code/cancel)",
-                code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC"\n\ncurl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"reason":"Khách sàn hủy đơn"}' \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC/cancel"`,
-              },
-            ].map((doc, idx) => (
-              <div
-                key={idx}
-                className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100"
-              >
-                <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3 py-2 text-[11px] font-bold text-teal-300">
-                  <span>{doc.title}</span>
-                  <button
-                    type="button"
-                    onClick={() => copyText(doc.code, `doc-${idx}`)}
-                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
-                  >
-                    {copiedId === `doc-${idx}` ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-400" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" />
-                        Copy
-                      </>
-                    )}
-                  </button>
-                </div>
-                <pre className="overflow-x-auto p-3 font-mono text-[11px] leading-relaxed text-slate-200">
-                  {doc.code}
-                </pre>
+        <div className="space-y-4">
+          {/* Downloadable Documentation Kit */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Kho tài liệu kết nối Dropship API (v1)
+                </h2>
+                <p className="mt-1 text-slate-500">
+                  Base URL:{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-teal-800">
+                    {originBase}/api/v1/dropship
+                  </code>{" "}
+                  · Header:{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
+                    Authorization: Bearer lp_live_...
+                  </code>
+                </p>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() =>
+                  copyText(`${originBase}/api/v1/dropship`, "copy-baseurl")
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-100"
+              >
+                {copiedId === "copy-baseurl" ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    Đã copy Base URL
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy Base URL
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  title: "Hướng dẫn tích hợp (Guide)",
+                  file: "LyePet-Dropship-API-Guide-v1.md",
+                  desc: "Đặc tả đầy đủ 7 endpoint, xác thực, bảng mã lỗi & Webhook HMAC.",
+                  href: "/api/admin/dropship/docs?format=guide",
+                  badge: "Markdown",
+                  color: "bg-teal-50 text-teal-800 border-teal-200",
+                },
+                {
+                  title: "Postman Collection v2.1",
+                  file: "LyePet-Dropship-API-v1.postman_collection.json",
+                  desc: "Import trực tiếp vào Postman / Insomnia để test 8 API trong 1 click.",
+                  href: "/api/admin/dropship/docs?format=postman",
+                  badge: "Postman JSON",
+                  color: "bg-orange-50 text-orange-800 border-orange-200",
+                },
+                {
+                  title: "OpenAPI 3.1 / Swagger",
+                  file: "LyePet-Dropship-OpenAPI-v1.json",
+                  desc: "Import vào Swagger UI, Apidog hoặc tự sinh SDK (TS/PHP/Python).",
+                  href: "/api/admin/dropship/docs?format=openapi",
+                  badge: "OpenAPI 3.1",
+                  color: "bg-blue-50 text-blue-800 border-blue-200",
+                },
+                {
+                  title: "SOP & Checklist Go-Live",
+                  file: "LyePet-Dropship-Onboarding.md",
+                  desc: "Quy trình vận hành, gửi tem sàn, đối soát Zalo & checklist kiểm thử.",
+                  href: `/api/admin/dropship/docs?format=onboarding${
+                    handoverPartnerId
+                      ? `&partnerId=${encodeURIComponent(handoverPartnerId)}`
+                      : ""
+                  }`,
+                  badge: "SOP / Checklist",
+                  color: "bg-violet-50 text-violet-800 border-violet-200",
+                },
+              ].map((item) => (
+                <div
+                  key={item.title}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                >
+                  <div>
+                    <span
+                      className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-bold ${item.color}`}
+                    >
+                      {item.badge}
+                    </span>
+                    <div className="mt-2 font-bold text-slate-900">
+                      {item.title}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                      {item.desc}
+                    </p>
+                  </div>
+                  <a
+                    href={item.href}
+                    download={item.file}
+                    className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[11px] font-bold text-white hover:bg-teal-700"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Tải tài liệu
+                  </a>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-700">
-            <strong>Xác thực Webhook (HMAC-SHA256):</strong> Mọi sự kiện{" "}
-            <code>inventory.updated</code>, <code>inventory.out_of_stock</code>,{" "}
-            <code>order.status_changed</code> đều gửi kèm header{" "}
-            <code>X-LyePet-Timestamp</code> và{" "}
-            <code>X-LyePet-Signature: sha256=&lt;hex&gt;</code> tính theo công thức{" "}
-            <code>HMAC_SHA256(webhookSecret, timestamp + &quot;.&quot; + rawBody)</code>.
+          {/* 1-Click Partner Handover Brief for Zalo */}
+          {partners.length > 0 && (
+            <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-teal-950">
+                    Bàn giao nhanh bộ thông số kết nối qua Zalo
+                  </h3>
+                  <p className="text-[11px] text-teal-800">
+                    Chọn đối tác để tạo sẵn tin nhắn bàn giao (Base URL, Mã đối tác, Hạn mức, Webhook Secret) và file Onboarding riêng.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={handoverPartnerId || partners[0]?.id || ""}
+                    onChange={(e) => setHandoverPartnerId(e.target.value)}
+                    className="h-9 rounded-xl border border-teal-300 bg-white px-3 text-xs font-bold text-slate-800"
+                  >
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  {(() => {
+                    const target =
+                      partners.find((p) => p.id === handoverPartnerId) ||
+                      partners[0];
+                    if (!target) return null;
+                    const brief = `[LyePet WholeSale] Thông tin kết nối Dropship API v1 cho ${target.name} (${target.code}):\n• Base URL: ${originBase}/api/v1/dropship\n• Header: Authorization: Bearer <API_KEY_DA_CAP>\n• Rate Limit: ${target.rateLimitPerMin} req/phút\n• Tồn kho đệm: ${target.safetyStockBuffer}\n• Hạn mức công nợ: ${target.creditLimit > 0 ? fmtVnd(target.creditLimit) : "Không giới hạn"}\n• Webhook Secret (HMAC-SHA256): ${target.webhookSecret || "(Chưa cấu hình)"}\n• Quy trình: Dùng GET /catalog & GET /inventory đồng bộ tồn → POST /orders (kèm Idempotency-Key) đẩy đơn → POST /orders/:code/shipping-label gửi file PDF/ảnh tem vận đơn sàn.`;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => copyText(brief, "copy-handover")}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 text-xs font-bold text-white hover:bg-teal-800"
+                      >
+                        {copiedId === "copy-handover" ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            Đã copy tin nhắn bàn giao!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy tin nhắn gửi Zalo
+                          </>
+                        )}
+                      </button>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* cURL Quick Examples */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+            <h3 className="text-sm font-bold text-slate-900">
+              Lệnh cURL mẫu nhanh cho 6 nghiệp vụ chính
+            </h3>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {[
+                {
+                  title: "1. Lấy tồn kho thời gian thực (GET /inventory)",
+                  code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/inventory?skus=S01-DEN-M,AO-C001-L"`,
+                },
+                {
+                  title: "2. Kiểm tra giỏ hàng trước khi chốt (POST /inventory/check)",
+                  code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"items":[{"sku":"AO-C001-L","quantity":2}]}' \\\n  "${originBase}/api/v1/dropship/inventory/check"`,
+                },
+                {
+                  title: "3. Đồng bộ danh mục sản phẩm (GET /catalog)",
+                  code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/catalog?limit=50"`,
+                },
+                {
+                  title: "4. Tạo đơn Dropship (POST /orders — có Idempotency-Key)",
+                  code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Idempotency-Key: SP-261223ABC" \\\n  -H "Content-Type: application/json" \\\n  -d '{"externalOrderCode":"SP-261223ABC","recipientName":"Nguyễn Văn A","recipientPhone":"0901234567","recipientAddress":"123 Nguyễn Trãi, Q1, HCM","blindShipping":true,"carrierName":"SPX","trackingCode":"SPXVN001","items":[{"sku":"AO-C001-L","quantity":1}]}' \\\n  "${originBase}/api/v1/dropship/orders"`,
+                },
+                {
+                  title: "5. Gửi file phiếu vận đơn PDF/Ảnh (POST /orders/:code/shipping-label)",
+                  code: `curl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -F "file=@label-SP-261223ABC.pdf" \\\n  -F "trackingCode=SPXVN001" \\\n  -F "carrierName=SPX Express" \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC/shipping-label"`,
+                },
+                {
+                  title: "6. Tra cứu & Hủy đơn (GET /orders/:code · POST /orders/:code/cancel)",
+                  code: `curl -H "Authorization: Bearer YOUR_API_KEY" \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC"\n\ncurl -X POST -H "Authorization: Bearer YOUR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"reason":"Khách sàn hủy đơn"}' \\\n  "${originBase}/api/v1/dropship/orders/SP-261223ABC/cancel"`,
+                },
+              ].map((doc, idx) => (
+                <div
+                  key={idx}
+                  className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3 py-2 text-[11px] font-bold text-teal-300">
+                    <span>{doc.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(doc.code, `doc-${idx}`)}
+                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                    >
+                      {copiedId === `doc-${idx}` ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <pre className="overflow-x-auto p-3 font-mono text-[11px] leading-relaxed text-slate-200">
+                    {doc.code}
+                  </pre>
+                </div>
+              ))}
+            </div>
+
+            {/* Webhook HMAC Verification Code Switcher */}
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 text-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2">
+                <span className="text-[11px] font-bold text-amber-300">
+                  Xác thực chữ ký Webhook (HMAC-SHA256) — Chống giả mạo & Replay Attack
+                </span>
+                <div className="flex items-center gap-1">
+                  {(["node", "php", "python"] as const).map((lang) => (
+                    <button
+                      key={lang}
+                      type="button"
+                      onClick={() => setWebhookLang(lang)}
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        webhookLang === lang
+                          ? "bg-teal-600 text-white"
+                          : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      }`}
+                    >
+                      {lang}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <pre className="overflow-x-auto p-3.5 font-mono text-[11px] leading-relaxed text-slate-200">
+                {webhookLang === "node"
+                  ? `import crypto from "crypto";
+export function verifyLyePetWebhook(rawBody: string, ts: string, sig: string, secret: string) {
+  if (Math.abs(Math.floor(Date.now() / 1000) - Number(ts)) > 300) return false;
+  const expected = "sha256=" + crypto.createHmac("sha256", secret).update(\`\${ts}.\${rawBody}\`).digest("hex");
+  return expected.length === sig.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig));
+}`
+                  : webhookLang === "php"
+                    ? `function verifyLyePetWebhook(string $rawBody, string $ts, string $sig, string $secret): bool {
+  if (abs(time() - (int)$ts) > 300) return false;
+  $expected = 'sha256=' . hash_hmac('sha256', $ts . '.' . $rawBody, $secret);
+  return hash_equals($expected, $sig);
+}`
+                    : `import hmac, hashlib, time
+def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool:
+    if abs(int(time.time()) - int(ts)) > 300: return False
+    expected = "sha256=" + hmac.new(secret.encode(), f"{ts}.{raw_body}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, sig or "")`}
+              </pre>
+            </div>
           </div>
         </div>
       )}
