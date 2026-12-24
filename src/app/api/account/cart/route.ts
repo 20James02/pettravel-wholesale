@@ -30,6 +30,12 @@ export async function GET() {
   try {
     const auth = await requireActiveUser();
     if (auth.response) return auth.response;
+    if (auth.user.role === "DROPSHIP") {
+      return NextResponse.json(
+        { error: "Tài khoản Dropship không sử dụng giỏ hàng sỉ" },
+        { status: 403 }
+      );
+    }
 
     const row = await prisma.userCart.findUnique({
       where: { userId: auth.user.id },
@@ -137,6 +143,12 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireActiveUser();
     if (auth.response) return auth.response;
+    if (auth.user.role === "DROPSHIP") {
+      return NextResponse.json(
+        { error: "Tài khoản Dropship không sử dụng giỏ hàng sỉ" },
+        { status: 403 }
+      );
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = putCartSchema.safeParse(body);

@@ -22,7 +22,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { normalizeVietnamese } from "@/lib/text";
+import { getEffectiveUnitPrice, normalizeVietnamese } from "@/lib/text";
 
 interface DropVariant {
   id: string;
@@ -33,6 +33,7 @@ interface DropVariant {
   imageUrl: string;
   packUnit: string;
   wholesalePrice: number;
+  tierPrices?: Array<{ minQty: number; price: number }>;
   availableQty: number;
   stockStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
 }
@@ -168,6 +169,7 @@ export function DropshipPortalClient() {
 
   // Quick Order Modal state
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [clientRequestId, setClientRequestId] = useState("");
   const [modalSearch, setModalSearch] = useState("");
   const [selectedQtyMap, setSelectedQtyMap] = useState<Record<string, number>>({});
   const [labelFile, setLabelFile] = useState<File | null>(null);
@@ -276,6 +278,11 @@ export function DropshipPortalClient() {
     setTrackingCode("");
     setOrderNote("");
     setModalSearch(prefillProductCode || "");
+    setClientRequestId(
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    );
     setOrderModalOpen(true);
   };
 
@@ -305,15 +312,20 @@ export function DropshipPortalClient() {
       if (qty <= 0) continue;
       const v = allDropVariantsMap.get(vid);
       if (!v) continue;
+      const effectiveUnitPrice = getEffectiveUnitPrice(
+        v.wholesalePrice,
+        v.tierPrices || [],
+        qty
+      );
       totalUnits += qty;
-      totalAmount += v.wholesalePrice * qty;
+      totalAmount += effectiveUnitPrice * qty;
       entries.push({
         variantId: vid,
         sku: v.sku,
         productName: v.productName,
         variantName: v.variantName,
         quantity: qty,
-        unitPrice: v.wholesalePrice,
+        unitPrice: effectiveUnitPrice,
       });
     }
     return { totalUnits, totalAmount, entries };
@@ -333,6 +345,7 @@ export function DropshipPortalClient() {
     try {
       const fd = new FormData();
       fd.append("file", labelFile);
+      if (clientRequestId) fd.append("clientRequestId", clientRequestId);
       fd.append(
         "itemsJson",
         JSON.stringify(

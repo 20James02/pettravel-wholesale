@@ -6,9 +6,11 @@ import { broadcastInventoryWebhook } from "@/lib/dropship";
 import {
   MAX_SHIPPING_LABEL_BYTES,
   buildShippingLabelStorageKey,
+  deleteShippingLabel,
   detectShippingLabelFile,
   saveShippingLabel,
 } from "@/lib/shipping-label-storage";
+import { hashRequestPayload } from "@/lib/dropship";
 import { generateOrderCode } from "@/lib/security";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { getEffectiveUnitPrice, parseTierPrices } from "@/lib/text";
@@ -50,10 +52,14 @@ export async function POST(request: Request) {
     );
   }
 
+  let savedStorageKey: string | null = null;
   try {
     const formData = await request.formData();
     const file = formData.get("file");
     const rawItemsJson = String(formData.get("itemsJson") || "[]");
+    const clientRequestId = String(formData.get("clientRequestId") || "")
+      .trim()
+      .slice(0, 120);
     const externalOrderCodeInput = String(
       formData.get("externalOrderCode") || ""
     )
@@ -68,6 +74,32 @@ export async function POST(request: Request) {
     const note = String(formData.get("note") || "")
       .trim()
       .slice(0, 500);
+
+    // 0. Double-submit Idempotency guard (prevents duplicate stock deduction & double debt charge)
+    const idemKey = clientRequestId
+      ? `portal:${clientRequestId}`
+      : externalOrderCodeInput
+        ? `portal-ext:${externalOrderCodeInput}`
+        : "";
+    if (idemKey) {
+      const existingIdem = await prisma.dropshipIdempotencyKey.findUnique({
+        where: {
+          partnerId_idempotencyKey: {
+            partnerId: partner.id,
+            idempotencyKey: idemKey,
+          },
+        },
+      });
+      if (existingIdem) {
+        return new Response(existingIdem.responseJson, {
+          status: existingIdem.statusCode,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Idempotent-Replayed": "true",
+          },
+        });
+      }
+    }
 
     // 1. Validate shipping label PDF / Image file (REQUIRED)
     if (!file || !(file instanceof File)) {
@@ -211,12 +243,13 @@ export async function POST(request: Request) {
       }
     }
 
-    // 3. Save shipping label to private R2
+    // 3. Save shipping label to private R2 (auto-cleaned if transaction rolls back)
     const storageKey = buildShippingLabelStorageKey(orderCode, detected.ext);
     const cleanFileName = (file.name || `${orderCode}.${detected.ext}`)
       .replace(/[^\w.\-() ]+/g, "_")
       .slice(0, 120);
     await saveShippingLabel(storageKey, fileBuf, detected.mime);
+    savedStorageKey = storageKey;
 
     const subtotal = orderItemsData.reduce((s, i) => s + i.lineTotal, 0);
     const totalAmount = subtotal;
@@ -398,20 +431,45 @@ export async function POST(request: Request) {
       await broadcastInventoryWebhook(txResult.updatedVariants);
     });
 
-    return NextResponse.json(
-      {
-        ok: true,
-        order: {
-          id: txResult.createdOrder.id,
-          orderCode: txResult.createdOrder.orderCode,
-          externalOrderCode: txResult.createdOrder.externalOrderCode,
-          totalAmount,
-          debtBalanceAfter: txResult.newDebtBalance,
-        },
+    const responsePayload = {
+      ok: true,
+      order: {
+        id: txResult.createdOrder.id,
+        orderCode: txResult.createdOrder.orderCode,
+        externalOrderCode: txResult.createdOrder.externalOrderCode,
+        totalAmount,
+        debtBalanceAfter: txResult.newDebtBalance,
       },
-      { status: 201 }
-    );
+    };
+
+    if (idemKey) {
+      await prisma.dropshipIdempotencyKey
+        .create({
+          data: {
+            partnerId: partner.id,
+            idempotencyKey: idemKey,
+            requestHash: hashRequestPayload({
+              items: orderItemsData.map((i) => ({
+                variantId: i.variantId,
+                quantity: i.quantity,
+              })),
+              externalOrderCode: externalOrderCodeInput,
+            }),
+            statusCode: 201,
+            responseJson: JSON.stringify(responsePayload),
+            orderId: txResult.createdOrder.id,
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          },
+        })
+        .catch(() => {});
+    }
+
+    return NextResponse.json(responsePayload, { status: 201 });
   } catch (err) {
+    // Cleanup orphaned shipping label PDF on R2 if DB transaction rolled back
+    if (savedStorageKey) {
+      await deleteShippingLabel(savedStorageKey).catch(() => {});
+    }
     if (err instanceof PortalStockError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }

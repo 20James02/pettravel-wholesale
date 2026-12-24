@@ -16,6 +16,7 @@ import { MarketingPixels } from "@/components/MarketingPixels";
 import { CartSyncManager } from "@/components/CartSyncManager";
 import { ContactChannelProvider } from "@/components/ContactChannelProvider";
 import { WelcomeLanguageModal } from "@/components/WelcomeLanguageModal";
+import { DropshipRouteGuard } from "@/components/dropship/DropshipRouteGuard";
 import { normalizeGeoCountry } from "@/lib/contact-channel";
 import {
   DEFAULT_WHOLESALE_SETTINGS,
@@ -149,6 +150,7 @@ export default async function RootLayout({
                 initialGeoCountry={geoCountry}
                 initialHasLocaleCookie={hasLocaleCookie}
               >
+              {user?.role === "DROPSHIP" && <DropshipRouteGuard />}
               {user?.role !== "DROPSHIP" && (
                 <Header user={user} unreadNotifications={unreadNotifications} />
               )}

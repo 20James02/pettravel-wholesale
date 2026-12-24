@@ -163,6 +163,25 @@ export async function PATCH(
       },
     });
 
+    // Sync login account status & revoke active sessions when partner is suspended/activated
+    if (d.status !== undefined && existing.loginUserId) {
+      const nextActive = d.status === "ACTIVE";
+      await prisma.$transaction([
+        prisma.user.update({
+          where: { id: existing.loginUserId },
+          data: { status: d.status, isActive: nextActive },
+        }),
+        ...(!nextActive
+          ? [
+              prisma.userSession.updateMany({
+                where: { userId: existing.loginUserId, revokedAt: null },
+                data: { revokedAt: new Date() },
+              }),
+            ]
+          : []),
+      ]);
+    }
+
     const { ipAddress, userAgent } = getClientMeta(request);
     await recordAuditLog({
       actorUserId: auth.user.id,
