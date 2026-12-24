@@ -17,11 +17,13 @@ import {
   Package,
   PlugZap,
   Plus,
+  Printer,
   RefreshCw,
   Send,
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  TrendingUp,
   UserCheck,
   UserPlus,
   Wallet,
@@ -74,6 +76,7 @@ interface PartnerRow {
   orderCount: number;
   ledgerCount: number;
   dropProductCount?: number;
+  grossProfit30d?: number;
   loginUser?: {
     id: string;
     phone: string;
@@ -103,6 +106,13 @@ interface DropshipOrderRow {
   shippingLabelStorageKey: string;
   totalAmount: number;
   createdAt: string;
+  items?: Array<{
+    sku: string;
+    productName: string;
+    variantName: string;
+    quantity: number;
+    imageUrl: string;
+  }>;
   _count: { items: number };
 }
 
@@ -151,6 +161,8 @@ interface SummaryData {
   totalPaidAmount: number;
   totalOrderedAmount: number;
   revenue30d: number;
+  grossProfit30d?: number;
+  grossMargin30d?: number;
   validOrders30d: number;
   cancelledOrders30d: number;
   cancelRate30d: number;
@@ -252,6 +264,91 @@ export function AdminDropshipClient() {
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [handoverPartnerId, setHandoverPartnerId] = useState("");
   const [webhookLang, setWebhookLang] = useState<"node" | "php" | "python">("node");
+
+  // Bulk Label Print & Picking List state
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(() => new Set());
+  const [mergingLabels, setMergingLabels] = useState(false);
+  const [pickingListOpen, setPickingListOpen] = useState(false);
+
+  const toggleSelectOrder = (id: string) => {
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkPrintLabels = async () => {
+    setMergingLabels(true);
+    try {
+      const ids = Array.from(selectedOrderIds);
+      const res = await fetch("/api/admin/dropship/orders/bulk-labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ids.length > 0 ? { orderIds: ids } : {}),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast("err", data.error || "Không thể ghép file PDF vận đơn");
+        return;
+      }
+      const mergedCount = res.headers.get("X-Merged-Orders-Count") || "";
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      showToast(
+        "ok",
+        `Đã ghép thành công ${mergedCount || ""} phiếu vận đơn thành 1 file PDF!`
+      );
+    } finally {
+      setMergingLabels(false);
+    }
+  };
+
+  const pickingListOrders =
+    selectedOrderIds.size > 0
+      ? orders.filter((o) => selectedOrderIds.has(o.id))
+      : orders.filter((o) =>
+          ["PENDING", "CONFIRMED", "PACKING"].includes(o.status)
+        );
+
+  const pickingSummary = (() => {
+    const map = new Map<
+      string,
+      {
+        sku: string;
+        productName: string;
+        variantName: string;
+        imageUrl: string;
+        totalQty: number;
+        orderCodes: string[];
+      }
+    >();
+    for (const o of pickingListOrders) {
+      for (const it of o.items || []) {
+        const prev = map.get(it.sku);
+        if (prev) {
+          prev.totalQty += it.quantity;
+          if (!prev.orderCodes.includes(o.orderCode)) {
+            prev.orderCodes.push(o.orderCode);
+          }
+        } else {
+          map.set(it.sku, {
+            sku: it.sku,
+            productName: it.productName,
+            variantName: it.variantName,
+            imageUrl: it.imageUrl,
+            totalQty: it.quantity,
+            orderCodes: [o.orderCode],
+          });
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.sku.localeCompare(b.sku, "vi", { numeric: true })
+    );
+  })();
 
   // Dropship Login Account Modal state
   const [accountPartner, setAccountPartner] = useState<PartnerRow | null>(null);
@@ -776,21 +873,32 @@ export function AdminDropshipClient() {
 
           <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-              <span>Doanh thu API (30 ngày)</span>
-              <Package className="h-4 w-4 text-emerald-600" />
+              <span>Doanh thu & Lãi gộp (30d)</span>
+              <TrendingUp className="h-4 w-4 text-emerald-600" />
             </div>
             <div className="mt-1.5 text-xl font-extrabold tabular-nums text-slate-900">
               {fmtVnd(summary.revenue30d)}
             </div>
             <div className="mt-1 text-[11px] text-slate-500">
-              {summary.validOrders30d} đơn · Tỷ lệ hủy:{" "}
-              <strong
-                className={
-                  summary.cancelRate30d > 10 ? "text-rose-600" : "text-slate-700"
-                }
-              >
-                {summary.cancelRate30d}%
-              </strong>
+              {summary.grossProfit30d !== undefined ? (
+                <>
+                  Lãi gộp:{" "}
+                  <strong className="text-emerald-700">
+                    {fmtVnd(summary.grossProfit30d)} ({summary.grossMargin30d ?? 0}%)
+                  </strong>
+                </>
+              ) : (
+                <>
+                  {summary.validOrders30d} đơn · Hủy:{" "}
+                  <strong
+                    className={
+                      summary.cancelRate30d > 10 ? "text-rose-600" : "text-slate-700"
+                    }
+                  >
+                    {summary.cancelRate30d}%
+                  </strong>
+                </>
+              )}
             </div>
           </div>
 
@@ -919,6 +1027,11 @@ export function AdminDropshipClient() {
                           {p.channels && <span>Kênh: <strong>{p.channels}</strong></span>}
                           <span>Đơn API: <strong>{p.orderCount}</strong></span>
                           <span>SP Drop: <strong>{p.dropProductCount ?? 0}</strong></span>
+                          {p.grossProfit30d !== undefined && (
+                            <span className="text-emerald-700">
+                              Lãi gộp 30d: <strong>{fmtVnd(p.grossProfit30d)}</strong>
+                            </span>
+                          )}
                           <span>API Key: <strong>{activeKeys}</strong></span>
                           <span>Tồn đệm: <strong>{p.safetyStockBuffer}</strong></span>
                           <span>Rate: <strong>{p.rateLimitPerMin}/phút</strong></span>
@@ -1066,35 +1179,116 @@ export function AdminDropshipClient() {
 
       {/* TAB 2: DROPSHIP ORDERS & SHIPPING LABELS */}
       {tab === "orders" && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Mã đơn / Mã đối tác</th>
-                  <th className="px-3 py-3">Đối tác Dropship</th>
-                  <th className="px-3 py-3">Người nhận cuối</th>
-                  <th className="px-3 py-3">Vận đơn / Tem sàn</th>
-                  <th className="px-3 py-3 text-right">Tổng tiền</th>
-                  <th className="px-3 py-3">Trạng thái</th>
-                  <th className="px-4 py-3 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {orders.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-500">
-                      Chưa có đơn hàng nào gửi từ Dropship API.
-                    </td>
-                  </tr>
+        <div className="space-y-3">
+          {/* Bulk Warehouse Action Bar: Merge PDF Labels + Picking List */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-xs">
+            <div className="font-semibold text-violet-950">
+              {selectedOrderIds.size > 0 ? (
+                <>
+                  Đang chọn <strong>{selectedOrderIds.size}</strong> đơn Dropship
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrderIds(new Set())}
+                    className="ml-2 font-bold text-violet-700 underline"
+                  >
+                    Bỏ chọn
+                  </button>
+                </>
+              ) : (
+                <>
+                  Thao tác kho nhanh (mặc định áp dụng cho các đơn Chờ xử lý / Đã xác nhận / Đang đóng gói)
+                </>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPickingListOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                <Package className="h-3.5 w-3.5 text-teal-700" />
+                Bảng nhặt hàng ({pickingSummary.reduce((s, i) => s + i.totalQty, 0)} SP)
+              </button>
+              <button
+                type="button"
+                disabled={mergingLabels}
+                onClick={handleBulkPrintLabels}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-violet-700 px-3.5 text-xs font-bold text-white shadow-xs hover:bg-violet-800 disabled:opacity-50"
+              >
+                {mergingLabels ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Đang ghép PDF...
+                  </>
                 ) : (
-                  orders.map((o) => {
-                    const hasLabel = Boolean(
-                      o.shippingLabelStorageKey || o.shippingLabelUrl
-                    );
-                    return (
-                      <tr key={o.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3">
+                  <>
+                    <Printer className="h-3.5 w-3.5" />
+                    In gộp tem PDF{" "}
+                    {selectedOrderIds.size > 0 ? `(${selectedOrderIds.size} đơn)` : ""}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="w-9 px-3 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={
+                          orders.length > 0 && selectedOrderIds.size === orders.length
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedOrderIds(new Set(orders.map((o) => o.id)));
+                          } else {
+                            setSelectedOrderIds(new Set());
+                          }
+                        }}
+                      />
+                    </th>
+                    <th className="px-3 py-3">Mã đơn / Mã đối tác</th>
+                    <th className="px-3 py-3">Đối tác Dropship</th>
+                    <th className="px-3 py-3">Người nhận cuối</th>
+                    <th className="px-3 py-3">Vận đơn / Tem sàn</th>
+                    <th className="px-3 py-3 text-right">Tổng tiền</th>
+                    <th className="px-3 py-3">Trạng thái</th>
+                    <th className="px-4 py-3 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {orders.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-slate-500">
+                        Chưa có đơn hàng nào gửi từ Dropship API.
+                      </td>
+                    </tr>
+                  ) : (
+                    orders.map((o) => {
+                      const hasLabel = Boolean(
+                        o.shippingLabelStorageKey || o.shippingLabelUrl
+                      );
+                      return (
+                        <tr
+                          key={o.id}
+                          className={
+                            selectedOrderIds.has(o.id)
+                              ? "bg-violet-50/40"
+                              : "hover:bg-slate-50/70"
+                          }
+                        >
+                          <td className="px-3 py-3 text-center">
+                            <input
+                              type="checkbox"
+                              checked={selectedOrderIds.has(o.id)}
+                              onChange={() => toggleSelectOrder(o.id)}
+                            />
+                          </td>
+                          <td className="px-3 py-3">
                           <div className="font-mono font-bold text-teal-800">
                             {o.orderCode}
                           </div>
@@ -1179,6 +1373,7 @@ export function AdminDropshipClient() {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       )}
 
@@ -2298,6 +2493,97 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
               >
                 Tôi đã lưu lại khóa
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONSOLIDATED PICKING LIST (BẢNG NHẶT HÀNG TỔNG HỢP THEO SKU) */}
+      {pickingListOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPickingListOpen(false);
+          }}
+        >
+          <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-3.5 print:hidden">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Bảng nhặt hàng tổng hợp (Picking List)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Gom từ <strong>{pickingListOrders.length}</strong> đơn Dropship · Tổng{" "}
+                  <strong>
+                    {pickingSummary.reduce((s, i) => s + i.totalQty, 0)}
+                  </strong>{" "}
+                  sản phẩm cần nhặt
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-bold text-white hover:bg-teal-700"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  In bảng nhặt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickingListOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 text-xs">
+              {pickingSummary.length === 0 ? (
+                <div className="py-10 text-center text-slate-400">
+                  Không có đơn nào cần nhặt hàng.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {pickingSummary.map((row, idx) => (
+                    <div
+                      key={row.sku}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="w-5 text-center font-mono text-[11px] font-bold text-slate-400">
+                          {idx + 1}
+                        </span>
+                        {row.imageUrl && (
+                          <img
+                            src={row.imageUrl}
+                            alt={row.productName}
+                            className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="font-mono text-[11px] font-bold text-teal-800">
+                            {row.sku}
+                          </div>
+                          <div className="font-bold text-slate-900">
+                            {row.productName}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Phân loại: <strong>{row.variantName}</strong> · Đơn:{" "}
+                            <span className="font-mono text-[10px]">
+                              {row.orderCodes.join(", ")}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="shrink-0 rounded-xl bg-teal-700 px-3 py-1.5 text-sm font-extrabold tabular-nums text-white">
+                        ×{row.totalQty}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

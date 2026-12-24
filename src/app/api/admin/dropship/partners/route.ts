@@ -97,6 +97,7 @@ export async function GET() {
       orders30dStats,
       cancelled30dCount,
       apiLogs24h,
+      profitItems30d,
     ] = await Promise.all([
       prisma.order.findMany({
         where: {
@@ -121,6 +122,15 @@ export async function GET() {
           shippingLabelStorageKey: true,
           totalAmount: true,
           createdAt: true,
+          items: {
+            select: {
+              sku: true,
+              productName: true,
+              variantName: true,
+              quantity: true,
+              imageUrl: true,
+            },
+          },
           _count: { select: { items: true } },
         },
         orderBy: { createdAt: "desc" },
@@ -172,6 +182,24 @@ export async function GET() {
           durationMs: true,
         },
       }),
+      auth.user.role === "ADMIN"
+        ? prisma.orderItem.findMany({
+            where: {
+              order: {
+                source: "DROPSHIP_API",
+                dropshipPartnerId: scopedFilter,
+                createdAt: { gte: last30d },
+                status: { not: "CANCELLED" },
+              },
+            },
+            select: {
+              quantity: true,
+              unitCost: true,
+              lineTotal: true,
+              order: { select: { dropshipPartnerId: true } },
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const total24hCalls = apiLogs24h.length;
@@ -213,7 +241,22 @@ export async function GET() {
       }))
       .sort((a, b) => b.calls - a.calls);
 
+    const isFullAdmin = auth.user.role === "ADMIN";
+    const partnerProfit30dMap = new Map<string, number>();
+    let totalGrossProfit30d = 0;
+    if (isFullAdmin) {
+      for (const it of profitItems30d) {
+        const profit = it.lineTotal - (it.unitCost || 0) * it.quantity;
+        totalGrossProfit30d += profit;
+        const pid = it.order.dropshipPartnerId;
+        if (pid) {
+          partnerProfit30dMap.set(pid, (partnerProfit30dMap.get(pid) || 0) + profit);
+        }
+      }
+    }
+
     const totalOrders30d = orders30dStats._count._all + cancelled30dCount;
+    const revenue30dVal = orders30dStats._sum.totalAmount || 0;
     const summary = {
       totalPartners: partners.length,
       activePartners: partners.filter((p) => p.status === "ACTIVE").length,
@@ -224,7 +267,16 @@ export async function GET() {
       totalDebtBalance: partners.reduce((s, p) => s + p.debtBalance, 0),
       totalPaidAmount: partners.reduce((s, p) => s + p.totalPaidAmount, 0),
       totalOrderedAmount: partners.reduce((s, p) => s + p.totalOrderedAmount, 0),
-      revenue30d: orders30dStats._sum.totalAmount || 0,
+      revenue30d: revenue30dVal,
+      ...(isFullAdmin
+        ? {
+            grossProfit30d: totalGrossProfit30d,
+            grossMargin30d:
+              revenue30dVal > 0
+                ? Math.round((totalGrossProfit30d / revenue30dVal) * 1000) / 10
+                : 0,
+          }
+        : {}),
       validOrders30d: orders30dStats._count._all,
       cancelledOrders30d: cancelled30dCount,
       cancelRate30d:
@@ -273,6 +325,7 @@ export async function GET() {
         orderCount: p._count.orders,
         ledgerCount: p._count.debtLedger,
         dropProductCount: p._count.dropProducts,
+        ...(isFullAdmin ? { grossProfit30d: partnerProfit30dMap.get(p.id) || 0 } : {}),
         loginUser: p.loginUser,
         apiKeys: p.apiKeys,
         createdAt: p.createdAt,

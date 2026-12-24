@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   ExternalLink,
   FileText,
+  KeyRound,
   Layers,
   Loader2,
   LogOut,
@@ -169,15 +173,26 @@ export function DropshipPortalClient() {
 
   // Quick Order Modal state
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [pickingProduct, setPickingProduct] = useState<DropProduct | null>(null);
   const [clientRequestId, setClientRequestId] = useState("");
   const [modalSearch, setModalSearch] = useState("");
   const [selectedQtyMap, setSelectedQtyMap] = useState<Record<string, number>>({});
   const [labelFile, setLabelFile] = useState<File | null>(null);
+  const [autoDetectedHint, setAutoDetectedHint] = useState("");
   const [externalOrderCode, setExternalOrderCode] = useState("");
   const [carrierName, setCarrierName] = useState("");
   const [trackingCode, setTrackingCode] = useState("");
   const [orderNote, setOrderNote] = useState("");
   const [submittingOrder, setSubmittingOrder] = useState(false);
+
+  // Alert banner & Change Password Modal state
+  const [showAlertDetails, setShowAlertDetails] = useState(false);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [curPw, setCurPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwError, setPwError] = useState("");
 
   const showToast = (type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -270,14 +285,16 @@ export function DropshipPortalClient() {
     }
   };
 
-  const openQuickOrderModal = (prefillProductCode?: string) => {
+  const openQuickOrderModal = (prefillProduct?: DropProduct) => {
     setSelectedQtyMap({});
     setLabelFile(null);
+    setAutoDetectedHint("");
     setExternalOrderCode("");
     setCarrierName("");
     setTrackingCode("");
     setOrderNote("");
-    setModalSearch(prefillProductCode || "");
+    setModalSearch("");
+    setPickingProduct(prefillProduct || null);
     setClientRequestId(
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
@@ -285,6 +302,126 @@ export function DropshipPortalClient() {
     );
     setOrderModalOpen(true);
   };
+
+  /**
+   * Auto-detect carrier, tracking code, and Shopee/TikTok order code from filename & PDF text stream.
+   */
+  const handleLabelFileSelected = async (file: File | null) => {
+    setLabelFile(file);
+    setAutoDetectedHint("");
+    if (!file) return;
+    try {
+      let textPool = file.name.toUpperCase();
+      if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+        const slice = await file.slice(0, 120_000).arrayBuffer();
+        const latin = new TextDecoder("latin1").decode(slice);
+        textPool += " " + latin.replace(/[^\x20-\x7E]+/g, " ");
+      }
+
+      let foundCarrier = "";
+      let foundTracking = "";
+      let foundExtCode = "";
+
+      const spxMatch = textPool.match(/\b(SPXVN[A-Z0-9]{8,18})\b/);
+      const ghtkMatch = textPool.match(/\b(S\d{6,10}\.[A-Z0-9.]{5,18})\b/);
+      const ghnMatch = textPool.match(/\b(G[A-Z0-9]{7,12})\b/);
+      const njvMatch = textPool.match(/\b(NJV[A-Z0-9]{8,16})\b/);
+      const vtpMatch = textPool.match(/\b(VTP[A-Z0-9]{8,16})\b/);
+      const shopeeOrdMatch = textPool.match(/\b(2[4-9][01]\d[0-3]\d[A-Z0-9]{8})\b/);
+
+      if (spxMatch) {
+        foundTracking = spxMatch[1];
+        foundCarrier = "SPX Express";
+      } else if (ghtkMatch) {
+        foundTracking = ghtkMatch[1];
+        foundCarrier = "GHTK";
+      } else if (njvMatch) {
+        foundTracking = njvMatch[1];
+        foundCarrier = "Ninja Van";
+      } else if (vtpMatch) {
+        foundTracking = vtpMatch[1];
+        foundCarrier = "Viettel Post";
+      } else if (ghnMatch && textPool.includes("GHN")) {
+        foundTracking = ghnMatch[1];
+        foundCarrier = "GHN";
+      } else if (textPool.includes("J&T") || textPool.includes("JT")) {
+        foundCarrier = "J&T Express";
+      }
+
+      if (shopeeOrdMatch) {
+        foundExtCode = shopeeOrdMatch[1];
+      }
+
+      if (foundTracking && !trackingCode) setTrackingCode(foundTracking);
+      if (foundCarrier && !carrierName) setCarrierName(foundCarrier);
+      if (foundExtCode && !externalOrderCode) setExternalOrderCode(foundExtCode);
+
+      const hints = [foundCarrier, foundTracking, foundExtCode].filter(Boolean);
+      if (hints.length > 0) {
+        setAutoDetectedHint(`Tự nhận diện: ${hints.join(" · ")}`);
+      }
+    } catch {
+      // Ignore parse errors; user can always enter manually
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError("");
+    if (newPw.length < 8) {
+      setPwError("Mật khẩu mới tối thiểu 8 ký tự (gồm chữ hoa, chữ thường, số)");
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setPwError("Xác nhận mật khẩu chưa khớp");
+      return;
+    }
+    setSavingPw(true);
+    try {
+      const res = await fetch("/api/account/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: curPw,
+          newPassword: newPw,
+          confirmPassword: confirmPw,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPwError(data.error || "Không thể đổi mật khẩu");
+        return;
+      }
+      setPwModalOpen(false);
+      setCurPw("");
+      setNewPw("");
+      setConfirmPw("");
+      showToast("ok", "Đã đổi mật khẩu thành công!");
+    } finally {
+      setSavingPw(false);
+    }
+  };
+
+  // Stock alerts for curated Drop SKUs (OOS and Low Stock <= 5)
+  const stockAlerts = useMemo(() => {
+    const oos: Array<{ sku: string; name: string; variant: string }> = [];
+    const low: Array<{ sku: string; name: string; variant: string; qty: number }> = [];
+    for (const p of dropProducts) {
+      for (const v of p.variants) {
+        if (v.availableQty <= 0) {
+          oos.push({ sku: v.sku, name: p.name, variant: v.variantName });
+        } else if (v.availableQty <= 5) {
+          low.push({
+            sku: v.sku,
+            name: p.name,
+            variant: v.variantName,
+            qty: v.availableQty,
+          });
+        }
+      }
+    }
+    return { oos, low };
+  }, [dropProducts]);
 
   // All variants indexed for quick order summary
   const allDropVariantsMap = useMemo(() => {
@@ -529,6 +666,19 @@ export function DropshipPortalClient() {
 
             <button
               type="button"
+              onClick={() => {
+                setPwError("");
+                setPwModalOpen(true);
+              }}
+              title="Đổi mật khẩu tài khoản"
+              className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 hover:text-white"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Đổi MK</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleLogout}
               title="Đăng xuất"
               className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-xs font-semibold text-slate-300 hover:bg-rose-600 hover:text-white"
@@ -587,6 +737,63 @@ export function DropshipPortalClient() {
       {/* TAB 1: CURATED DROP CATALOG & LIVE STOCK MONITOR */}
       {tab === "stock" && (
         <div className="space-y-3">
+          {/* Low Stock / Out-of-Stock Alert Banner for Partner's Drop SKUs */}
+          {(stockAlerts.oos.length > 0 || stockAlerts.low.length > 0) && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/75 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-rose-900">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                  <span>
+                    Cảnh báo kho Drop:{" "}
+                    {stockAlerts.oos.length > 0 && (
+                      <span className="text-rose-700">
+                        {stockAlerts.oos.length} SKU đã hết hàng
+                      </span>
+                    )}
+                    {stockAlerts.oos.length > 0 && stockAlerts.low.length > 0 && " · "}
+                    {stockAlerts.low.length > 0 && (
+                      <span className="text-amber-800">
+                        {stockAlerts.low.length} SKU sắp hết (≤ 5)
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAlertDetails((s) => !s)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 shadow-2xs hover:bg-rose-100"
+                >
+                  {showAlertDetails ? "Thu gọn" : "Xem chi tiết"}
+                  {showAlertDetails ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+              {showAlertDetails && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-rose-200/70 pt-2.5">
+                  {stockAlerts.oos.map((item) => (
+                    <span
+                      key={item.sku}
+                      className="rounded-lg border border-rose-300 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700"
+                    >
+                      <strong className="font-mono">{item.sku}</strong> · {item.variant} (Hết: 0)
+                    </span>
+                  ))}
+                  {stockAlerts.low.map((item) => (
+                    <span
+                      key={item.sku}
+                      className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900"
+                    >
+                      <strong className="font-mono">{item.sku}</strong> · {item.variant} (Còn: {item.qty})
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Compact Live Filter Bar */}
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
             <div className="relative min-w-[170px] flex-1">
@@ -725,7 +932,7 @@ export function DropshipPortalClient() {
                       <button
                         type="button"
                         disabled={p.totalStock <= 0}
-                        onClick={() => openQuickOrderModal(p.code || p.name)}
+                        onClick={() => openQuickOrderModal(p)}
                         className="inline-flex h-8 items-center gap-1 rounded-lg bg-teal-700 px-3 text-[11px] font-bold text-white hover:bg-teal-800 disabled:opacity-45"
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -1274,119 +1481,112 @@ export function DropshipPortalClient() {
                       />
                     </div>
 
-                    <div className="max-h-60 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-2.5">
-                      {filteredModalProducts.map((p) => (
-                        <div
-                          key={p.id}
-                          className="rounded-xl border border-slate-200 bg-white p-2.5"
-                        >
-                          <div className="mb-1.5 flex items-center gap-2">
-                            {p.imageUrl && (
-                              <img
-                                src={p.imageUrl}
-                                alt={p.name}
-                                className="h-8 w-8 rounded-lg object-cover"
-                              />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <span className="mr-1.5 rounded bg-teal-700 px-1 py-0.5 font-mono text-[9px] font-bold text-white">
-                                {p.code}
-                              </span>
-                              <span className="font-bold text-slate-900">
-                                {p.name}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1">
-                            {p.variants.map((v) => {
-                              const qty = selectedQtyMap[v.id] || 0;
-                              const disabled = v.availableQty <= 0;
-                              return (
-                                <div
-                                  key={v.id}
-                                  className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 ${
-                                    qty > 0
-                                      ? "bg-teal-50 ring-1 ring-teal-300"
-                                      : "bg-slate-50"
+                    <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-2.5">
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                        {filteredModalProducts.map((p) => {
+                          const pickedCount = p.variants.reduce(
+                            (sum, v) => sum + (selectedQtyMap[v.id] || 0),
+                            0
+                          );
+                          const isOut = p.totalStock <= 0;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setPickingProduct(p)}
+                              className={`group relative flex flex-col overflow-hidden rounded-xl border text-left transition-all ${
+                                pickedCount > 0
+                                  ? "border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/25"
+                                  : isOut
+                                    ? "border-slate-200 bg-slate-100/80 opacity-65"
+                                    : "border-slate-200 bg-white hover:border-teal-500 hover:shadow-xs"
+                              }`}
+                            >
+                              <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
+                                {p.imageUrl ? (
+                                  <img
+                                    src={p.imageUrl}
+                                    alt={p.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
+                                    No img
+                                  </div>
+                                )}
+                                {p.code && (
+                                  <span className="absolute left-1.5 top-1.5 rounded bg-slate-900/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                    {p.code}
+                                  </span>
+                                )}
+                                {pickedCount > 0 && (
+                                  <span className="absolute right-1.5 top-1.5 rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-xs">
+                                    ×{pickedCount}
+                                  </span>
+                                )}
+                                <span
+                                  className={`absolute bottom-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-bold tabular-nums ${
+                                    isOut
+                                      ? "bg-rose-600 text-white"
+                                      : "bg-emerald-600/90 text-white"
                                   }`}
                                 >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="truncate font-semibold text-slate-900">
-                                      {v.variantName || v.sku}
-                                    </div>
-                                    <div className="text-[10px] text-slate-500">
-                                      <span className="font-mono">{v.sku}</span> ·{" "}
-                                      <strong>{fmtVnd(v.wholesalePrice)}</strong> · Tồn:{" "}
-                                      <strong
-                                        className={
-                                          disabled ? "text-rose-600" : "text-emerald-700"
-                                        }
-                                      >
-                                        {v.availableQty}
-                                      </strong>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={disabled || qty <= 0}
-                                      onClick={() =>
-                                        setSelectedQtyMap((prev) => ({
-                                          ...prev,
-                                          [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
-                                        }))
-                                      }
-                                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                                    >
-                                      <Minus className="h-3 w-3" />
-                                    </button>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={v.availableQty}
-                                      disabled={disabled}
-                                      value={qty}
-                                      onChange={(e) => {
-                                        const val = Math.max(
-                                          0,
-                                          Math.min(
-                                            v.availableQty,
-                                            parseInt(e.target.value || "0", 10) || 0
-                                          )
-                                        );
-                                        setSelectedQtyMap((prev) => ({
-                                          ...prev,
-                                          [v.id]: val,
-                                        }));
-                                      }}
-                                      className="h-7 w-12 rounded-lg border border-slate-200 bg-white text-center font-bold tabular-nums"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={disabled || qty >= v.availableQty}
-                                      onClick={() =>
-                                        setSelectedQtyMap((prev) => ({
-                                          ...prev,
-                                          [v.id]: Math.min(
-                                            v.availableQty,
-                                            (prev[v.id] || 0) + 1
-                                          ),
-                                        }))
-                                      }
-                                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                                    >
-                                      <Plus className="h-3 w-3" />
-                                    </button>
-                                  </div>
+                                  Tồn: {p.totalStock}
+                                </span>
+                              </div>
+                              <div className="p-2">
+                                <div className="line-clamp-2 text-[11px] font-bold leading-snug text-slate-900">
+                                  {p.name}
                                 </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
+                                <div className="mt-1 flex items-center justify-between text-[10px]">
+                                  <span className="font-extrabold text-teal-700 tabular-nums">
+                                    {fmtVnd(p.minPrice)}
+                                  </span>
+                                  <span className="text-slate-400">
+                                    {p.variants.length} loại
+                                  </span>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
+
+                    {/* Selected Items Summary Strip */}
+                    {selectedSummary.entries.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 rounded-xl border border-teal-200 bg-teal-50/50 p-2">
+                        {selectedSummary.entries.map((entry) => (
+                          <span
+                            key={entry.variantId}
+                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800"
+                          >
+                            <strong className="font-mono text-teal-800">
+                              {entry.sku}
+                            </strong>
+                            <span className="max-w-[110px] truncate text-slate-500">
+                              {entry.variantName}
+                            </span>
+                            <strong className="text-teal-700">×{entry.quantity}</strong>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedQtyMap((prev) => {
+                                  const next = { ...prev };
+                                  delete next[entry.variantId];
+                                  return next;
+                                })
+                              }
+                              className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -1425,9 +1625,14 @@ export function DropshipPortalClient() {
                     type="file"
                     accept="application/pdf,image/png,image/jpeg,image/webp"
                     className="hidden"
-                    onChange={(e) => setLabelFile(e.target.files?.[0] || null)}
+                    onChange={(e) => handleLabelFileSelected(e.target.files?.[0] || null)}
                   />
                 </label>
+                {autoDetectedHint && (
+                  <div className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                    ✓ {autoDetectedHint}
+                  </div>
+                )}
               </div>
 
               {/* Optional metadata */}
@@ -1502,6 +1707,261 @@ export function DropshipPortalClient() {
                   )}
                 </button>
               </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SUB-POPUP: VARIANT & QUANTITY PICKER FOR CLICKED PRODUCT */}
+      {orderModalOpen && pickingProduct && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/70 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPickingProduct(null);
+          }}
+        >
+          <div className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {pickingProduct.imageUrl && (
+                  <img
+                    src={pickingProduct.imageUrl}
+                    alt={pickingProduct.name}
+                    className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    {pickingProduct.code && (
+                      <span className="rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                        {pickingProduct.code}
+                      </span>
+                    )}
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Chọn phân loại & số lượng
+                    </span>
+                  </div>
+                  <h4 className="truncate text-xs font-extrabold text-slate-900 sm:text-sm">
+                    {pickingProduct.name}
+                  </h4>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickingProduct(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto p-4 text-xs">
+              {pickingProduct.variants.map((v) => {
+                const qty = selectedQtyMap[v.id] || 0;
+                const disabled = v.availableQty <= 0;
+                return (
+                  <div
+                    key={v.id}
+                    className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-colors ${
+                      qty > 0
+                        ? "border-teal-500 bg-teal-50/60"
+                        : disabled
+                          ? "border-slate-100 bg-slate-50 opacity-60"
+                          : "border-slate-200 bg-white"
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      {v.imageUrl && (
+                        <img
+                          src={v.imageUrl}
+                          alt={v.variantName}
+                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-bold text-slate-900">
+                          {v.variantName || v.sku}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          <span className="font-mono">{v.sku}</span> ·{" "}
+                          <strong className="text-teal-800">
+                            {fmtVnd(v.wholesalePrice)}
+                          </strong>{" "}
+                          · Tồn:{" "}
+                          <strong
+                            className={
+                              disabled ? "text-rose-600" : "text-emerald-700"
+                            }
+                          >
+                            {v.availableQty}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={disabled || qty <= 0}
+                        onClick={() =>
+                          setSelectedQtyMap((prev) => ({
+                            ...prev,
+                            [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
+                          }))
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={v.availableQty}
+                        disabled={disabled}
+                        value={qty}
+                        onChange={(e) => {
+                          const val = Math.max(
+                            0,
+                            Math.min(
+                              v.availableQty,
+                              parseInt(e.target.value || "0", 10) || 0
+                            )
+                          );
+                          setSelectedQtyMap((prev) => ({
+                            ...prev,
+                            [v.id]: val,
+                          }));
+                        }}
+                        className="h-8 w-12 rounded-lg border border-slate-200 bg-white text-center font-bold tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        disabled={disabled || qty >= v.availableQty}
+                        onClick={() =>
+                          setSelectedQtyMap((prev) => ({
+                            ...prev,
+                            [v.id]: Math.min(
+                              v.availableQty,
+                              (prev[v.id] || 0) + 1
+                            ),
+                          }))
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs">
+              <span className="font-semibold text-slate-600">
+                Tổng đã chọn:{" "}
+                <strong className="text-teal-800">
+                  {pickingProduct.variants.reduce(
+                    (s, v) => s + (selectedQtyMap[v.id] || 0),
+                    0
+                  )}{" "}
+                  SP
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setPickingProduct(null)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-700 px-5 text-xs font-bold text-white hover:bg-teal-800"
+              >
+                <Check className="h-4 w-4" />
+                Xác nhận chọn
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHANGE PASSWORD MODAL FOR DROPSHIP PARTNER */}
+      {pwModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingPw) setPwModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleChangePassword}
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-sm font-bold text-slate-900">
+                Đổi mật khẩu tài khoản
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPwModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {pwError && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-semibold text-rose-700">
+                {pwError}
+              </div>
+            )}
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Mật khẩu hiện tại *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={curPw}
+                  onChange={(e) => setCurPw(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Mật khẩu mới (≥ 8 ký tự, chữ hoa, thường, số) *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPw}
+                  onChange={(e) => setNewPw(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Nhập lại mật khẩu mới *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={confirmPw}
+                  onChange={(e) => setConfirmPw(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPwModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingPw}
+                className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {savingPw ? "Đang lưu..." : "Lưu mật khẩu"}
+              </button>
             </div>
           </form>
         </div>
