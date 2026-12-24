@@ -70,6 +70,12 @@ export async function GET(request: Request) {
     const auth = await requireActiveUser();
     if (auth.response) return auth.response;
     const user = auth.user;
+    if (user.role === "DROPSHIP") {
+      return NextResponse.json(
+        { error: "Tài khoản Dropship vui lòng lên đơn tại Cổng Dropship (/dropship)" },
+        { status: 403 }
+      );
+    }
     const isRaw = new URL(request.url).searchParams.get("raw") === "1";
 
     const orders = await prisma.order.findMany({
@@ -125,6 +131,12 @@ export async function POST(request: Request) {
     const auth = await requireActiveUser();
     if (auth.response) return auth.response;
     const user = auth.user;
+    if (user.role === "DROPSHIP") {
+      return NextResponse.json(
+        { error: "Tài khoản Dropship vui lòng lên đơn tại Cổng Dropship (/dropship)" },
+        { status: 403 }
+      );
+    }
 
     const rl = await checkRateLimitPersistent(`create-order:${user.id}`, 10, 5 * 60 * 1000);
     if (!rl.allowed) {

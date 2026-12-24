@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { canAccessWholesale, getSessionUser } from "@/lib/auth";
 import { queryCatalog } from "@/lib/catalog";
 import { getServerLocale } from "@/lib/i18n/server-locale";
@@ -35,6 +36,10 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     searchParams,
     getServerLocale(),
   ]);
+
+  if (user?.role === "DROPSHIP") {
+    redirect("/dropship");
+  }
 
   const data = await queryCatalog(
     {

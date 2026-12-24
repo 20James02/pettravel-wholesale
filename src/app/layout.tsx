@@ -149,32 +149,44 @@ export default async function RootLayout({
                 initialGeoCountry={geoCountry}
                 initialHasLocaleCookie={hasLocaleCookie}
               >
-              <Header user={user} unreadNotifications={unreadNotifications} />
+              {user?.role !== "DROPSHIP" && (
+                <Header user={user} unreadNotifications={unreadNotifications} />
+              )}
               <AnalyticsTracker />
               <MarketingPixels
                 ga4MeasurementId={initialSettings.ga4MeasurementId}
                 metaPixelId={initialSettings.metaPixelId}
                 tiktokPixelId={initialSettings.tiktokPixelId}
               />
-              <main className="mx-auto w-full max-w-[1440px] overflow-x-clip px-3 py-4 pb-36 sm:px-6 sm:py-5 lg:px-8 lg:pb-10 print:max-w-none print:p-0">
+              <main
+                className={
+                  user?.role === "DROPSHIP"
+                    ? "mx-auto w-full max-w-[1440px] overflow-x-clip px-3 py-3 pb-24 sm:px-6 sm:py-4 lg:px-8 lg:pb-10"
+                    : "mx-auto w-full max-w-[1440px] overflow-x-clip px-3 py-4 pb-36 sm:px-6 sm:py-5 lg:px-8 lg:pb-10 print:max-w-none print:p-0"
+                }
+              >
                 <MotionPageTransition>{children}</MotionPageTransition>
               </main>
-              <CartDrawer
-                isAuthenticated={canAccessWholesale(user)}
-                allowBelowMinOrder={Boolean(user?.allowBelowMinOrder)}
-              />
-              <CartSyncManager
-                isAuthenticated={canAccessWholesale(user)}
-                userId={user?.id}
-              />
-              <MobileBottomNav
-                user={user}
-                unreadNotifications={unreadNotifications}
-              />
+              {user?.role !== "DROPSHIP" && (
+                <>
+                  <CartDrawer
+                    isAuthenticated={canAccessWholesale(user)}
+                    allowBelowMinOrder={Boolean(user?.allowBelowMinOrder)}
+                  />
+                  <CartSyncManager
+                    isAuthenticated={canAccessWholesale(user)}
+                    userId={user?.id}
+                  />
+                  <MobileBottomNav
+                    user={user}
+                    unreadNotifications={unreadNotifications}
+                  />
+                </>
+              )}
               {user?.mustChangePassword && (
                 <ForceChangePasswordModal open={true} phone={user.phone} />
               )}
-              <WelcomeLanguageModal />
+              {user?.role !== "DROPSHIP" && <WelcomeLanguageModal />}
               </ContactChannelProvider>
             </I18nProvider>
           </SettingsProvider>

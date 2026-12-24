@@ -1,5 +1,6 @@
 export type UserRole =
   | "CUSTOMER"
+  | "DROPSHIP"
   | "ADMIN"
   | "SALES_STAFF"
   | "ACCOUNTANT"
@@ -43,6 +44,7 @@ export const PERMISSION_LABELS: Record<AdminPermission, string> = {
 
 export const ROLE_PERMISSIONS: Record<UserRole, AdminPermission[]> = {
   CUSTOMER: [],
+  DROPSHIP: [],
   ADMIN: [
     "dashboard:view",
     "orders:view",
@@ -78,6 +80,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, AdminPermission[]> = {
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   CUSTOMER: "Đại lý",
+  DROPSHIP: "Đối tác Dropship",
   ADMIN: "Quản trị viên (Admin nhánh)",
   SALES_STAFF: "Nhân viên Sale / CSKH",
   ACCOUNTANT: "Kế toán",
@@ -86,6 +89,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 
 export function normalizeRole(raw: string): UserRole {
   if (
+    raw === "DROPSHIP" ||
     raw === "ADMIN" ||
     raw === "SALES_STAFF" ||
     raw === "ACCOUNTANT" ||

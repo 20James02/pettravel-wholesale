@@ -1,0 +1,427 @@
+import { after, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { requireDropshipPartner } from "@/lib/auth";
+import { broadcastInventoryWebhook } from "@/lib/dropship";
+import {
+  MAX_SHIPPING_LABEL_BYTES,
+  buildShippingLabelStorageKey,
+  detectShippingLabelFile,
+  saveShippingLabel,
+} from "@/lib/shipping-label-storage";
+import { generateOrderCode } from "@/lib/security";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
+import { getEffectiveUnitPrice, parseTierPrices } from "@/lib/text";
+import { invalidateCatalogCache } from "@/lib/catalog";
+import {
+  notifyLowStockTelegram,
+  notifyNewOrderTelegram,
+} from "@/lib/telegram";
+
+export const dynamic = "force-dynamic";
+
+class PortalStockError extends Error {}
+class PortalCreditError extends Error {}
+
+const itemsSchema = z
+  .array(
+    z.object({
+      variantId: z.string().min(1),
+      quantity: z.number().int().positive().max(10_000),
+    })
+  )
+  .min(1, "Vui lòng chọn ít nhất 1 phân loại sản phẩm")
+  .max(100);
+
+export async function POST(request: Request) {
+  const auth = await requireDropshipPartner();
+  if (auth.response) return auth.response;
+  const { user, partner } = auth;
+
+  const rl = await checkRateLimitPersistent(
+    `ds-portal-order:${partner.id}`,
+    30,
+    5 * 60 * 1000
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Bạn thao tác tạo đơn quá nhanh, vui lòng thử lại sau ít phút" },
+      { status: 429 }
+    );
+  }
+
+  try {
+    const formData = await request.formData();
+    const file = formData.get("file");
+    const rawItemsJson = String(formData.get("itemsJson") || "[]");
+    const externalOrderCodeInput = String(
+      formData.get("externalOrderCode") || ""
+    )
+      .trim()
+      .slice(0, 80);
+    const carrierName = String(formData.get("carrierName") || "")
+      .trim()
+      .slice(0, 80);
+    const trackingCode = String(formData.get("trackingCode") || "")
+      .trim()
+      .slice(0, 100);
+    const note = String(formData.get("note") || "")
+      .trim()
+      .slice(0, 500);
+
+    // 1. Validate shipping label PDF / Image file (REQUIRED)
+    if (!file || !(file instanceof File)) {
+      return NextResponse.json(
+        { error: "Vui lòng tải lên file mã vận đơn (PDF, PNG, JPG hoặc WebP)" },
+        { status: 400 }
+      );
+    }
+    if (file.size <= 0 || file.size > MAX_SHIPPING_LABEL_BYTES) {
+      return NextResponse.json(
+        { error: "File mã vận đơn không được vượt quá 5MB" },
+        { status: 400 }
+      );
+    }
+    const fileBuf = Buffer.from(await file.arrayBuffer());
+    const detected = detectShippingLabelFile(fileBuf);
+    if (!detected) {
+      return NextResponse.json(
+        { error: "File không hợp lệ. Chỉ chấp nhận file PDF, PNG, JPG hoặc WebP." },
+        { status: 400 }
+      );
+    }
+
+    // 2. Validate items
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(rawItemsJson);
+    } catch {
+      return NextResponse.json(
+        { error: "Danh sách sản phẩm đặt không hợp lệ" },
+        { status: 400 }
+      );
+    }
+    const itemsParsed = itemsSchema.safeParse(parsedRaw);
+    if (!itemsParsed.success) {
+      return NextResponse.json(
+        { error: itemsParsed.error.issues[0]?.message || "Vui lòng chọn sản phẩm" },
+        { status: 400 }
+      );
+    }
+
+    // Aggregate duplicate variantIds
+    const aggMap = new Map<string, number>();
+    for (const it of itemsParsed.data) {
+      aggMap.set(it.variantId, (aggMap.get(it.variantId) || 0) + it.quantity);
+    }
+    const variantIds = Array.from(aggMap.keys());
+
+    // Fetch variants & verify they belong to active products in partner's Drop catalog
+    const [dbVariants, dropLinks] = await Promise.all([
+      prisma.productVariant.findMany({
+        where: {
+          id: { in: variantIds },
+          isActive: true,
+          product: { isActive: true },
+        },
+        include: { product: { select: { id: true, code: true, name: true, imageUrl: true } } },
+      }),
+      prisma.dropshipPartnerProduct.findMany({
+        where: { partnerId: partner.id },
+        select: { productId: true },
+      }),
+    ]);
+
+    const dropProductSet = new Set(dropLinks.map((d) => d.productId));
+    const variantMap = new Map(dbVariants.map((v) => [v.id, v]));
+    const buffer = Math.max(0, partner.safetyStockBuffer || 0);
+
+    const orderItemsData: Array<{
+      variantId: string;
+      sku: string;
+      productCode: string;
+      productName: string;
+      variantName: string;
+      imageUrl: string;
+      packUnit: string;
+      quantity: number;
+      unitPrice: number;
+      unitCost: number;
+      lineTotal: number;
+    }> = [];
+
+    for (const [vid, qty] of aggMap.entries()) {
+      const v = variantMap.get(vid);
+      if (!v) {
+        return NextResponse.json(
+          { error: "Có phân loại sản phẩm không tồn tại hoặc đã ngừng bán" },
+          { status: 400 }
+        );
+      }
+      if (!dropProductSet.has(v.product.id)) {
+        return NextResponse.json(
+          { error: `Sản phẩm "${v.product.name}" chưa nằm trong danh mục Drop của bạn` },
+          { status: 400 }
+        );
+      }
+      const available = Math.max(0, v.stockQty - buffer);
+      if (available < qty) {
+        return NextResponse.json(
+          {
+            error: `SKU ${v.sku} (${v.variantName}) chỉ còn ${available} khả dụng (bạn chọn ${qty})`,
+          },
+          { status: 409 }
+        );
+      }
+      const tiers = parseTierPrices(v.tierPricesJson);
+      const unitPrice = getEffectiveUnitPrice(v.wholesalePrice, tiers, qty);
+      orderItemsData.push({
+        variantId: v.id,
+        sku: v.sku,
+        productCode: v.product.code,
+        productName: v.product.name,
+        variantName: v.variantName,
+        imageUrl: v.imageUrl || v.product.imageUrl,
+        packUnit: v.packUnit,
+        quantity: qty,
+        unitPrice,
+        unitCost: v.costPrice || 0,
+        lineTotal: unitPrice * qty,
+      });
+    }
+
+    const orderCode = generateOrderCode();
+    const externalOrderCode =
+      externalOrderCodeInput || `DROP-${orderCode.slice(-8)}`;
+
+    // Check duplicate externalOrderCode if partner entered one
+    if (externalOrderCodeInput) {
+      const dup = await prisma.order.findFirst({
+        where: {
+          dropshipPartnerId: partner.id,
+          externalOrderCode: externalOrderCodeInput,
+        },
+        select: { orderCode: true },
+      });
+      if (dup) {
+        return NextResponse.json(
+          { error: `Mã đơn sàn '${externalOrderCodeInput}' đã tồn tại (${dup.orderCode})` },
+          { status: 409 }
+        );
+      }
+    }
+
+    // 3. Save shipping label to private R2
+    const storageKey = buildShippingLabelStorageKey(orderCode, detected.ext);
+    const cleanFileName = (file.name || `${orderCode}.${detected.ext}`)
+      .replace(/[^\w.\-() ]+/g, "_")
+      .slice(0, 120);
+    await saveShippingLabel(storageKey, fileBuf, detected.mime);
+
+    const subtotal = orderItemsData.reduce((s, i) => s + i.lineTotal, 0);
+    const totalAmount = subtotal;
+
+    const timeline = [
+      {
+        at: new Date().toISOString(),
+        status: "PENDING",
+        title: `Đơn Dropship từ cổng đối tác (${partner.name})`,
+        note: `Đã đính kèm phiếu vận đơn: ${cleanFileName}${trackingCode ? ` · Mã vận đơn: ${trackingCode}` : ""}`,
+        actor: `${user.fullName} (${partner.code})`,
+      },
+    ];
+
+    // 4. Atomic transaction: credit limit + stock deduction + order + debt ledger
+    const txResult = await prisma.$transaction(async (tx) => {
+      const creditRows = await tx.$queryRaw<Array<{ debtBalance: number }>>`
+        UPDATE "DropshipPartner"
+        SET
+          "debtBalance" = "debtBalance" + ${totalAmount},
+          "totalOrderedAmount" = "totalOrderedAmount" + ${totalAmount},
+          "updatedAt" = NOW()
+        WHERE "id" = ${partner.id}
+          AND "status" = 'ACTIVE'
+          AND ("creditLimit" = 0 OR "debtBalance" + ${totalAmount} <= "creditLimit")
+        RETURNING "debtBalance"
+      `;
+      if (creditRows.length === 0) {
+        const cur = await tx.dropshipPartner.findUnique({
+          where: { id: partner.id },
+          select: { status: true, creditLimit: true, debtBalance: true },
+        });
+        if (!cur || cur.status !== "ACTIVE") {
+          throw new PortalCreditError("Tài khoản đối tác đang bị tạm khóa");
+        }
+        throw new PortalCreditError(
+          `Vượt hạn mức công nợ (${cur.creditLimit.toLocaleString("vi-VN")}đ). Vui lòng liên hệ Admin Zalo đối soát thanh toán.`
+        );
+      }
+      const newDebtBalance = Number(creditRows[0].debtBalance);
+
+      const updatedVariants: Array<{
+        sku: string;
+        productCode: string;
+        stockQty: number;
+        stockStatus: string;
+        wholesalePrice: number;
+      }> = [];
+
+      for (const item of orderItemsData) {
+        const minRequired = item.quantity + buffer;
+        const affected = await tx.$executeRaw`
+          UPDATE "ProductVariant"
+          SET
+            "stockQty" = "stockQty" - ${item.quantity},
+            "stockStatus" = CASE
+              WHEN "stockQty" - ${item.quantity} <= 0 THEN 'OUT_OF_STOCK'
+              WHEN "stockQty" - ${item.quantity} < 10 THEN 'LOW_STOCK'
+              ELSE 'IN_STOCK'
+            END
+          WHERE "id" = ${item.variantId}
+            AND "isActive" = true
+            AND "stockQty" >= ${minRequired}
+        `;
+        if (Number(affected) === 0) {
+          throw new PortalStockError(
+            `SKU ${item.sku} vừa thay đổi tồn kho, không đủ số lượng yêu cầu`
+          );
+        }
+        const afterRow = await tx.productVariant.findUnique({
+          where: { id: item.variantId },
+          select: { stockQty: true, stockStatus: true, wholesalePrice: true },
+        });
+        if (afterRow) {
+          updatedVariants.push({
+            sku: item.sku,
+            productCode: item.productCode,
+            stockQty: afterRow.stockQty,
+            stockStatus: afterRow.stockStatus,
+            wholesalePrice: afterRow.wholesalePrice,
+          });
+        }
+      }
+
+      const createdOrder = await tx.order.create({
+        data: {
+          orderCode,
+          source: "DROPSHIP_API",
+          dropshipPartnerId: partner.id,
+          externalOrderCode,
+          ownerAdminId: partner.ownerAdminId,
+          ownerAdminTag: partner.ownerAdminTag,
+          ownerAdminColor: partner.ownerAdminColor,
+          status: "PENDING",
+          paymentMethod: "COD",
+          paymentStatus: "UNPAID",
+          shippingMethod: "DELIVERY",
+          shippingName: `Đơn Dropship (${partner.name}) — Xem phiếu PDF`,
+          shippingPhone: partner.zaloPhone || user.phone,
+          zaloPhone: partner.zaloPhone || user.phone,
+          shippingAddress: "Xem thông tin người nhận trên phiếu vận đơn PDF đính kèm",
+          blindShipping: true,
+          carrierName: carrierName || "Phiếu vận đơn PDF",
+          trackingCode,
+          shippingLabelFileName: cleanFileName,
+          shippingLabelStorageKey: storageKey,
+          shippingLabelMimeType: detected.mime,
+          note,
+          subtotal,
+          discountAmount: 0,
+          shippingFee: 0,
+          depositAmount: 0,
+          codAmount: totalAmount,
+          totalAmount,
+          timelineJson: JSON.stringify(timeline),
+          items: {
+            create: orderItemsData.map((i) => ({
+              variantId: i.variantId,
+              sku: i.sku,
+              productName: i.productName,
+              variantName: i.variantName,
+              imageUrl: i.imageUrl,
+              packUnit: i.packUnit,
+              quantity: i.quantity,
+              unitPrice: i.unitPrice,
+              unitCost: i.unitCost,
+              lineTotal: i.lineTotal,
+            })),
+          },
+        },
+      });
+
+      await tx.dropshipDebtLedger.create({
+        data: {
+          partnerId: partner.id,
+          orderId: createdOrder.id,
+          type: "ORDER_CHARGE",
+          amount: totalAmount,
+          balanceAfter: newDebtBalance,
+          referenceCode: orderCode,
+          note: `Đơn Dropship ${orderCode} (File vận đơn: ${cleanFileName})`,
+          actorUserId: user.id,
+        },
+      });
+
+      return { createdOrder, newDebtBalance, updatedVariants };
+    });
+
+    invalidateCatalogCache();
+    const totalQty = orderItemsData.reduce((s, i) => s + i.quantity, 0);
+
+    // 5. Instant Telegram notification to owning Admin + Inventory webhook broadcast
+    after(async () => {
+      await notifyNewOrderTelegram({
+        orderCode: txResult.createdOrder.orderCode,
+        customerName: trackingCode
+          ? `Vận đơn: ${trackingCode} (📎 Có file PDF)`
+          : `📎 Đã gửi file vận đơn: ${cleanFileName}`,
+        shopName: `[DROPSHIP PORTAL] ${partner.name}`,
+        phone: partner.zaloPhone || user.phone,
+        totalAmount,
+        itemCount: totalQty,
+        ownerAdminId: partner.ownerAdminId,
+        ownerAdminTag: partner.ownerAdminTag,
+      }).catch(() => {});
+
+      const lowStock = txResult.updatedVariants
+        .filter((v) => v.stockQty < 10)
+        .map((v) => ({
+          sku: v.sku,
+          productName:
+            orderItemsData.find((x) => x.sku === v.sku)?.productName || v.sku,
+          stockQty: v.stockQty,
+        }));
+      if (lowStock.length > 0) {
+        await notifyLowStockTelegram(lowStock).catch(() => {});
+      }
+
+      await broadcastInventoryWebhook(txResult.updatedVariants);
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        order: {
+          id: txResult.createdOrder.id,
+          orderCode: txResult.createdOrder.orderCode,
+          externalOrderCode: txResult.createdOrder.externalOrderCode,
+          totalAmount,
+          debtBalanceAfter: txResult.newDebtBalance,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    if (err instanceof PortalStockError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
+    if (err instanceof PortalCreditError) {
+      return NextResponse.json({ error: err.message }, { status: 402 });
+    }
+    console.error("POST /api/dropship/orders error:", err);
+    return NextResponse.json(
+      { error: "Không thể tạo đơn Dropship, vui lòng thử lại" },
+      { status: 500 }
+    );
+  }
+}

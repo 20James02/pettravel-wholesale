@@ -40,10 +40,11 @@ model User {
   ownedOrders           Order[]           @relation("OrderOwnerAdmin")
   ownedLeads            WholesaleLead[]   @relation("LeadOwnerAdmin")
   ownedDropshipPartners DropshipPartner[] @relation("DropshipPartnerOwnerAdmin")
+  dropshipPartner       DropshipPartner?  @relation("DropshipPartnerLogin")
   loyaltyTier           String         @default("AUTO") // AUTO | STANDARD | SILVER | GOLD | DIAMOND | VIP
   allowBelowMinOrder    Boolean        @default(false) // Admin override: allow orders below minimum order value
   // Role & Security
-  role                  String         @default("CUSTOMER") // CUSTOMER | ADMIN | SALES_STAFF | ACCOUNTANT | WAREHOUSE_STAFF
+  role                  String         @default("CUSTOMER") // CUSTOMER | DROPSHIP | ADMIN | SALES_STAFF | ACCOUNTANT | WAREHOUSE_STAFF
   status                String         @default("ACTIVE") // ACTIVE | SUSPENDED
   isActive              Boolean        @default(true)
   mustChangePassword    Boolean        @default(false)
@@ -259,9 +260,10 @@ model Product {
   isActive    Boolean          @default(true)
   categoryId  String
   brandId     String
-  category    Category         @relation(fields: [categoryId], references: [id])
-  brand       Brand            @relation(fields: [brandId], references: [id])
+  category    Category                 @relation(fields: [categoryId], references: [id])
+  brand       Brand                    @relation(fields: [brandId], references: [id])
   variants    ProductVariant[]
+  dropshipPartners DropshipPartnerProduct[]
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
@@ -473,6 +475,8 @@ model DropshipPartner {
   billingNote        String                    @default("")
   internalNote       String                    @default("")
   status             String                    @default("ACTIVE") // ACTIVE | SUSPENDED
+  loginUserId        String?                   @unique
+  loginUser          User?                     @relation("DropshipPartnerLogin", fields: [loginUserId], references: [id], onDelete: SetNull)
   ownerAdminId       String?
   ownerAdmin         User?                     @relation("DropshipPartnerOwnerAdmin", fields: [ownerAdminId], references: [id], onDelete: SetNull)
   ownerAdminTag      String                    @default("")
@@ -493,6 +497,7 @@ model DropshipPartner {
   webhookDeliveries  DropshipWebhookDelivery[]
   apiLogs            DropshipApiLog[]
   skuMappings        DropshipSkuMapping[]
+  dropProducts       DropshipPartnerProduct[]
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
 
@@ -603,4 +608,16 @@ model DropshipSkuMapping {
 
   @@unique([partnerId, platform, externalSku])
   @@index([partnerId, externalSku])
+}
+
+model DropshipPartnerProduct {
+  id        String          @id @default(cuid())
+  partnerId String
+  partner   DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+
+  @@unique([partnerId, productId])
+  @@index([partnerId, createdAt])
 }

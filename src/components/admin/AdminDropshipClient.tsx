@@ -22,6 +22,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  UserCheck,
+  UserPlus,
   Wallet,
   Webhook,
   X,
@@ -71,6 +73,16 @@ interface PartnerRow {
   webhookEnabled: boolean;
   orderCount: number;
   ledgerCount: number;
+  dropProductCount?: number;
+  loginUser?: {
+    id: string;
+    phone: string;
+    email: string | null;
+    fullName: string;
+    status: string;
+    mustChangePassword: boolean;
+    lastLoginAt: string | null;
+  } | null;
   apiKeys: ApiKeyRow[];
   createdAt: string;
 }
@@ -240,6 +252,85 @@ export function AdminDropshipClient() {
   const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
   const [handoverPartnerId, setHandoverPartnerId] = useState("");
   const [webhookLang, setWebhookLang] = useState<"node" | "php" | "python">("node");
+
+  // Dropship Login Account Modal state
+  const [accountPartner, setAccountPartner] = useState<PartnerRow | null>(null);
+  const [accPhone, setAccPhone] = useState("");
+  const [accEmail, setAccEmail] = useState("");
+  const [accPassword, setAccPassword] = useState("");
+  const [savingAccount, setSavingAccount] = useState(false);
+
+  const openAccountModal = (p: PartnerRow) => {
+    setAccountPartner(p);
+    setAccPhone(p.loginUser?.phone || p.zaloPhone || "");
+    setAccEmail(p.loginUser?.email || p.email || "");
+    // Generate a clean strong default password
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    setAccPassword(`Drop@${rand}`);
+  };
+
+  const handleAccountSubmit = async (
+    action: "CREATE" | "RESET_PASSWORD" | "TOGGLE_STATUS",
+    nextStatus?: "ACTIVE" | "SUSPENDED"
+  ) => {
+    if (!accountPartner) return;
+    setSavingAccount(true);
+    try {
+      const payload =
+        action === "CREATE"
+          ? {
+              action: "CREATE",
+              partnerId: accountPartner.id,
+              phone: accPhone,
+              email: accEmail,
+              fullName: accountPartner.contactName || accountPartner.name,
+              password: accPassword,
+            }
+          : action === "RESET_PASSWORD"
+            ? {
+                action: "RESET_PASSWORD",
+                partnerId: accountPartner.id,
+                password: accPassword,
+              }
+            : {
+                action: "TOGGLE_STATUS",
+                partnerId: accountPartner.id,
+                status: nextStatus || "ACTIVE",
+              };
+
+      const res = await fetch("/api/admin/dropship/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể cập nhật tài khoản Dropship");
+        return;
+      }
+      if (action === "CREATE" || action === "RESET_PASSWORD") {
+        const loginText = `[LyePet Dropship] Tài khoản đăng nhập Cổng Dropship (${accountPartner.name}):\n• Link đăng nhập: ${originBase}/login\n• SĐT đăng nhập: ${accPhone}\n• Mật khẩu tạm: ${accPassword}\n(Hệ thống sẽ yêu cầu đổi mật khẩu riêng ở lần đăng nhập đầu tiên)`;
+        copyText(loginText, "copy-drop-login");
+        showToast(
+          "ok",
+          action === "CREATE"
+            ? `Đã cấp tài khoản đăng nhập cho ${accountPartner.name} & copy sẵn tin nhắn gửi Zalo!`
+            : `Đã đặt lại mật khẩu & copy sẵn tin nhắn gửi Zalo!`
+        );
+      } else {
+        showToast(
+          "ok",
+          nextStatus === "ACTIVE"
+            ? "Đã mở khóa tài khoản đăng nhập!"
+            : "Đã tạm khóa tài khoản đăng nhập!"
+        );
+      }
+      setAccountPartner(null);
+      await loadData();
+    } finally {
+      setSavingAccount(false);
+    }
+  };
 
   // Platform Adapter & SKU Mapping state
   const [skuMappings, setSkuMappings] = useState<
@@ -827,9 +918,38 @@ export function AdminDropshipClient() {
                           <span>Zalo: <strong>{p.zaloPhone}</strong></span>
                           {p.channels && <span>Kênh: <strong>{p.channels}</strong></span>}
                           <span>Đơn API: <strong>{p.orderCount}</strong></span>
+                          <span>SP Drop: <strong>{p.dropProductCount ?? 0}</strong></span>
                           <span>API Key: <strong>{activeKeys}</strong></span>
                           <span>Tồn đệm: <strong>{p.safetyStockBuffer}</strong></span>
                           <span>Rate: <strong>{p.rateLimitPerMin}/phút</strong></span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          {p.loginUser ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold ${
+                                p.loginUser.status === "ACTIVE"
+                                  ? "bg-teal-50 text-teal-800"
+                                  : "bg-rose-100 text-rose-700"
+                              }`}
+                            >
+                              <UserCheck className="h-3 w-3" />
+                              TK Portal: {p.loginUser.phone} (
+                              {p.loginUser.status === "ACTIVE" ? "Hoạt động" : "Bị khóa"})
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-500">
+                              Chưa cấp tài khoản đăng nhập Web
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openAccountModal(p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-white px-2 py-0.5 text-[11px] font-bold text-teal-800 hover:bg-teal-50"
+                          >
+                            <UserPlus className="h-3 w-3" />
+                            {p.loginUser ? "Đổi MK / Khóa TK" : "Cấp TK đăng nhập"}
+                          </button>
                         </div>
 
                         {p.webhookUrl && (
@@ -2179,6 +2299,177 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
                 Tôi đã lưu lại khóa
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DROPSHIP PORTAL LOGIN ACCOUNT */}
+      {accountPartner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl text-xs">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {accountPartner.loginUser
+                    ? "Quản lý tài khoản Cổng Dropship"
+                    : "Cấp tài khoản đăng nhập Cổng Dropship"}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Đối tác: <strong>{accountPartner.name}</strong> ({accountPartner.code})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountPartner(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!accountPartner.loginUser ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    SĐT đăng nhập *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={accPhone}
+                    onChange={(e) => setAccPhone(e.target.value)}
+                    placeholder="09xxxxxxxx"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Email đăng nhập (tùy chọn)
+                  </label>
+                  <input
+                    type="email"
+                    value={accEmail}
+                    onChange={(e) => setAccEmail(e.target.value)}
+                    placeholder="partner@shop.com"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Mật khẩu tạm (tối thiểu 8 ký tự) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={accPassword}
+                    onChange={(e) => setAccPassword(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Đối tác sẽ tự động vào trang /dropship (không có giỏ hàng/thanh toán sỉ) và bắt buộc đổi mật khẩu ở lần đầu đăng nhập.
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAccountPartner(null)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingAccount || accPhone.length < 8 || accPassword.length < 8}
+                    onClick={() => handleAccountSubmit("CREATE")}
+                    className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    {savingAccount ? "Đang cấp..." : "Cấp tài khoản & Copy Zalo"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <div>
+                    SĐT đăng nhập:{" "}
+                    <strong className="font-mono text-slate-900">
+                      {accountPartner.loginUser.phone}
+                    </strong>
+                  </div>
+                  <div>
+                    Trạng thái:{" "}
+                    <strong
+                      className={
+                        accountPartner.loginUser.status === "ACTIVE"
+                          ? "text-emerald-700"
+                          : "text-rose-700"
+                      }
+                    >
+                      {accountPartner.loginUser.status === "ACTIVE"
+                        ? "Đang hoạt động"
+                        : "Đang tạm khóa"}
+                    </strong>
+                  </div>
+                  <div>
+                    Đăng nhập gần nhất:{" "}
+                    <strong>{fmtTime(accountPartner.loginUser.lastLoginAt)}</strong>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Đặt lại mật khẩu mới (tối thiểu 8 ký tự)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={accPassword}
+                      onChange={(e) => setAccPassword(e.target.value)}
+                      className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingAccount || accPassword.length < 8}
+                      onClick={() => handleAccountSubmit("RESET_PASSWORD")}
+                      className="rounded-xl bg-slate-900 px-3 py-2 font-bold text-white hover:bg-teal-700 disabled:opacity-50"
+                    >
+                      Đặt lại MK
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    disabled={savingAccount}
+                    onClick={() =>
+                      handleAccountSubmit(
+                        "TOGGLE_STATUS",
+                        accountPartner.loginUser?.status === "ACTIVE"
+                          ? "SUSPENDED"
+                          : "ACTIVE"
+                      )
+                    }
+                    className={`rounded-xl px-3.5 py-2 font-bold ${
+                      accountPartner.loginUser.status === "ACTIVE"
+                        ? "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white"
+                        : "bg-emerald-600 text-white hover:bg-emerald-700"
+                    }`}
+                  >
+                    {accountPartner.loginUser.status === "ACTIVE"
+                      ? "Khóa tài khoản"
+                      : "Mở khóa tài khoản"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAccountPartner(null)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

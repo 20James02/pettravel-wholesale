@@ -53,6 +53,7 @@ export function canAccessWholesale(user: SessionUser | null): boolean {
   if (!user) return false;
   if (user.status !== "ACTIVE") return false;
   if (user.mustChangePassword) return false;
+  if (user.role === "DROPSHIP") return false;
   return true;
 }
 
@@ -395,4 +396,63 @@ export async function requireAdminPagePermission(
     redirect("/admin");
   }
   return user;
+}
+
+/**
+ * Guard for Dropship Partner Portal APIs (/api/dropship/*).
+ * Ensures logged-in ACTIVE DROPSHIP account linked to an ACTIVE DropshipPartner.
+ */
+export async function requireDropshipPartner() {
+  const user = await getSessionUser();
+  if (!user) {
+    return {
+      user: null,
+      partner: null,
+      response: NextResponse.json({ error: "Vui lòng đăng nhập tài khoản Dropship" }, { status: 401 }),
+    };
+  }
+  if (user.mustChangePassword) {
+    return {
+      user: null,
+      partner: null,
+      response: NextResponse.json(
+        { error: "Vui lòng đổi mật khẩu lần đầu trước khi sử dụng" },
+        { status: 403 }
+      ),
+    };
+  }
+  if (user.role !== "DROPSHIP") {
+    return {
+      user: null,
+      partner: null,
+      response: NextResponse.json(
+        { error: "Tài khoản này không phải tài khoản đối tác Dropship" },
+        { status: 403 }
+      ),
+    };
+  }
+  const partner = await prisma.dropshipPartner.findUnique({
+    where: { loginUserId: user.id },
+  });
+  if (!partner) {
+    return {
+      user: null,
+      partner: null,
+      response: NextResponse.json(
+        { error: "Tài khoản chưa được liên kết với hồ sơ đối tác Dropship" },
+        { status: 403 }
+      ),
+    };
+  }
+  if (partner.status !== "ACTIVE") {
+    return {
+      user: null,
+      partner: null,
+      response: NextResponse.json(
+        { error: "Tài khoản đối tác Dropship đang tạm khóa. Vui lòng liên hệ Admin qua Zalo." },
+        { status: 403 }
+      ),
+    };
+  }
+  return { user, partner, response: null };
 }

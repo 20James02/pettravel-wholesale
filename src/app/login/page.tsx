@@ -67,7 +67,9 @@ function LoginFormContent() {
         !nextUrl!.startsWith("//") &&
         !nextUrl!.startsWith("/\\") &&
         !nextUrl!.startsWith("/login");
-      if (isSafeNext && nextUrl) {
+      if (data.user?.role === "DROPSHIP") {
+        router.push("/dropship");
+      } else if (isSafeNext && nextUrl) {
         router.push(nextUrl);
       } else {
         const isStaff = ["ADMIN", "SALES_STAFF", "WAREHOUSE_STAFF", "ACCOUNTANT"].includes(
@@ -255,7 +257,9 @@ function LoginFormContent() {
             !nextUrl!.startsWith("//") &&
             !nextUrl!.startsWith("/\\") &&
             !nextUrl!.startsWith("/login");
-          if (isSafeNext && nextUrl) {
+          if (forceChangeRole === "DROPSHIP") {
+            router.push("/dropship");
+          } else if (isSafeNext && nextUrl) {
             router.push(nextUrl);
           } else {
             const isStaff = [

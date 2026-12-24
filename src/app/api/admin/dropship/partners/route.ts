@@ -49,6 +49,17 @@ export async function GET() {
     const partners = await prisma.dropshipPartner.findMany({
       where: partnerWhere,
       include: {
+        loginUser: {
+          select: {
+            id: true,
+            phone: true,
+            email: true,
+            fullName: true,
+            status: true,
+            mustChangePassword: true,
+            lastLoginAt: true,
+          },
+        },
         apiKeys: {
           orderBy: { createdAt: "desc" },
           select: {
@@ -68,6 +79,7 @@ export async function GET() {
           select: {
             orders: true,
             debtLedger: true,
+            dropProducts: true,
           },
         },
       },
@@ -260,6 +272,8 @@ export async function GET() {
         webhookEnabled: p.webhookEnabled,
         orderCount: p._count.orders,
         ledgerCount: p._count.debtLedger,
+        dropProductCount: p._count.dropProducts,
+        loginUser: p.loginUser,
         apiKeys: p.apiKeys,
         createdAt: p.createdAt,
       })),
