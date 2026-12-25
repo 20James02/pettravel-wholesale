@@ -6,14 +6,17 @@ import {
   AlertTriangle,
   ArchiveRestore,
   BarChart3,
+  Bell,
   Check,
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Clock,
   Download,
   ExternalLink,
   FileText,
   Film,
+  History,
   KeyRound,
   Layers,
   Loader2,
@@ -26,6 +29,7 @@ import {
   PlusCircle,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   Upload,
   Wallet,
@@ -73,6 +77,42 @@ interface PartnerStockItem {
   productCode: string;
   productName: string;
   updatedAt: string;
+  daysInStock?: number;
+}
+
+interface StockLogItem {
+  id: string;
+  variantId: string;
+  sku: string;
+  productName: string;
+  variantName: string;
+  type: string;
+  qtyChange: number;
+  qtyAfter: number;
+  orderCode: string;
+  note: string;
+  createdAt: string;
+}
+
+interface WithdrawalItem {
+  id: string;
+  status: string;
+  itemsJson: string;
+  totalUnits: number;
+  shippingAddress: string;
+  trackingCode: string;
+  note: string;
+  adminNote: string;
+  createdAt: string;
+}
+
+interface PortalNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
 }
 
 interface SellerAnalytics {
@@ -122,6 +162,7 @@ interface PortalOrder {
   hasReturnVideo: boolean;
   returnVideoFileName: string;
   returnVideoExpiresAt: string | null;
+  videoDaysLeft?: number | null;
   returnItemsJson: string;
   returnDisputeStatus: string;
   returnDisputeNote: string;
@@ -203,6 +244,17 @@ export function DropshipPortalClient() {
   const [analytics, setAnalytics] = useState<SellerAnalytics | null>(null);
   const [dropProducts, setDropProducts] = useState<DropProduct[]>([]);
   const [partnerStocks, setPartnerStocks] = useState<PartnerStockItem[]>([]);
+  const [stockLogs, setStockLogs] = useState<StockLogItem[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalItem[]>([]);
+  const [notifications, setNotifications] = useState<PortalNotification[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  // Private Stock Withdrawal Modal state
+  const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
+  const [withdrawQtyMap, setWithdrawQtyMap] = useState<Record<string, number>>({});
+  const [withdrawAddress, setWithdrawAddress] = useState("");
+  const [withdrawNote, setWithdrawNote] = useState("");
+  const [submittingWithdraw, setSubmittingWithdraw] = useState(false);
   const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [debtLedger, setDebtLedger] = useState<DebtEntry[]>([]);
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
@@ -282,6 +334,9 @@ export function DropshipPortalClient() {
       setAnalytics(data.analytics || null);
       setDropProducts(data.dropProducts || []);
       setPartnerStocks(data.partnerStocks || []);
+      setStockLogs(data.stockLogs || []);
+      setWithdrawals(data.withdrawals || []);
+      setNotifications(data.notifications || []);
       setOrders(data.orders || []);
       setDebtLedger(data.debtLedger || []);
       setCategories(data.categories || []);
@@ -319,6 +374,61 @@ export function DropshipPortalClient() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
+  };
+
+  const unreadNotifCount = notifications.filter((n) => !n.isRead).length;
+
+  const handleMarkAllNotifsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    await fetch("/api/account/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markAllRead: true }),
+    }).catch(() => {});
+  };
+
+  const openWithdrawModal = () => {
+    const initial: Record<string, number> = {};
+    for (const ps of partnerStocks) {
+      if (ps.qty > 0) initial[ps.variantId] = ps.qty;
+    }
+    setWithdrawQtyMap(initial);
+    setWithdrawAddress("");
+    setWithdrawNote("");
+    setWithdrawModalOpen(true);
+  };
+
+  const handleSubmitWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const items = Object.entries(withdrawQtyMap)
+      .filter(([, q]) => q > 0)
+      .map(([variantId, qty]) => ({ variantId, qty }));
+    if (items.length === 0) {
+      showToast("err", "Vui lòng chọn ít nhất 1 sản phẩm cần rút");
+      return;
+    }
+    setSubmittingWithdraw(true);
+    try {
+      const res = await fetch("/api/dropship/private-stock/withdraw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items,
+          shippingAddress: withdrawAddress,
+          note: withdrawNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể gửi yêu cầu rút hàng");
+        return;
+      }
+      setWithdrawModalOpen(false);
+      showToast("ok", "Đã gửi phiếu yêu cầu rút hàng tồn kho riêng tới Admin!");
+      await loadPortal(true);
+    } finally {
+      setSubmittingWithdraw(false);
+    }
   };
 
   const handleToggleDropProduct = async (productId: string, currentlyIn: boolean) => {
@@ -800,6 +910,82 @@ export function DropshipPortalClient() {
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             </button>
+
+            {/* Notification Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((o) => !o)}
+                title="Thông báo kho & đơn hoàn"
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-extrabold text-white">
+                    {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:w-96">
+                  <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs">
+                    <span className="font-extrabold text-slate-900">
+                      Thông báo ({unreadNotifCount} chưa đọc)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {unreadNotifCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleMarkAllNotifsRead}
+                          className="text-[11px] font-bold text-teal-700 hover:underline"
+                        >
+                          Đọc tất cả
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setNotifOpen(false)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-200"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto text-xs">
+                    {notifications.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400">
+                        Chưa có thông báo nào.
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`px-3.5 py-2.5 ${
+                            n.isRead ? "bg-white" : "bg-teal-50/50"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="font-bold text-slate-900">{n.title}</div>
+                            {!n.isRead && (
+                              <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600" />
+                            )}
+                          </div>
+                          {n.message && (
+                            <div className="mt-0.5 text-[11px] text-slate-600">
+                              {n.message}
+                            </div>
+                          )}
+                          <div className="mt-1 text-[10px] text-slate-400">
+                            {fmtTime(n.createdAt)}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -1788,6 +1974,15 @@ export function DropshipPortalClient() {
               <button
                 type="button"
                 disabled={totalUnits <= 0}
+                onClick={openWithdrawModal}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 px-3 text-xs font-bold text-violet-800 hover:bg-violet-100 disabled:opacity-45"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Rút hàng về shop
+              </button>
+              <button
+                type="button"
+                disabled={totalUnits <= 0}
                 onClick={() => openQuickOrderModal()}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 text-xs font-bold text-white hover:bg-violet-800 disabled:opacity-45"
               >
@@ -1873,8 +2068,16 @@ export function DropshipPortalClient() {
                             Xuất: 0đ
                           </span>
                         </div>
-                        <div className="mt-1 text-[10px] text-slate-400">
-                          Giá trị sỉ: {fmtVnd(ps.wholesalePrice)}/SP · Cập nhật {fmtTime(ps.updatedAt)}
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                          <span>Giá trị sỉ: {fmtVnd(ps.wholesalePrice)}/SP</span>
+                          {(ps.daysInStock ?? 0) >= 30 ? (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-800">
+                              <Clock className="h-2.5 w-2.5" />
+                              Lưu kho {ps.daysInStock} ngày (nên rút/xả)
+                            </span>
+                          ) : (
+                            <span>· Lưu {ps.daysInStock ?? 0} ngày</span>
+                          )}
                         </div>
                       </div>
 
@@ -1943,6 +2146,11 @@ export function DropshipPortalClient() {
                           >
                             <Film className="h-3.5 w-3.5" />
                             Xem Video
+                            {o.videoDaysLeft !== null && o.videoDaysLeft !== undefined && (
+                              <span className="rounded bg-white/20 px-1 text-[9px]">
+                                {o.videoDaysLeft}d
+                              </span>
+                            )}
                           </button>
                         )}
                         {o.returnStatus === "INSPECTED" &&
@@ -1964,6 +2172,124 @@ export function DropshipPortalClient() {
                 </div>
               </div>
             )}
+
+            {/* Withdrawal Requests Tracker */}
+            {withdrawals.length > 0 && (
+              <div className="space-y-2.5 pt-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                  <Send className="h-3.5 w-3.5 text-teal-700" />
+                  Phiếu yêu cầu rút hàng về shop ({withdrawals.length})
+                </h3>
+                <div className="space-y-2">
+                  {withdrawals.map((w) => {
+                    const stMap: Record<string, { label: string; cls: string }> = {
+                      REQUESTED: { label: "Chờ Admin duyệt", cls: "bg-amber-100 text-amber-800" },
+                      APPROVED: { label: "Đã duyệt — Đang gom", cls: "bg-blue-100 text-blue-800" },
+                      SHIPPED: { label: "Đã gửi về shop", cls: "bg-emerald-100 text-emerald-800" },
+                      REJECTED: { label: "Từ chối (Đã hoàn tồn)", cls: "bg-rose-100 text-rose-700" },
+                    };
+                    const st = stMap[w.status] || { label: w.status, cls: "bg-slate-100 text-slate-700" };
+                    return (
+                      <div
+                        key={w.id}
+                        className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>
+                              {st.label}
+                            </span>
+                            <strong className="text-slate-900">{w.totalUnits} SP</strong>
+                            <span className="text-[10px] text-slate-400">{fmtTime(w.createdAt)}</span>
+                          </div>
+                          {w.trackingCode && (
+                            <span className="font-mono text-[11px] font-bold text-teal-800">
+                              MVĐ: {w.trackingCode}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-600">
+                          Địa chỉ: {w.shippingAddress}
+                          {w.adminNote && <> · <strong>Kho phản hồi:</strong> {w.adminNote}</>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Private Stock Movement Ledger (Sổ Xuất/Nhập Kho riêng) */}
+            <div className="space-y-2.5 pt-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                <History className="h-3.5 w-3.5 text-violet-700" />
+                Sổ lịch sử Xuất / Nhập Kho riêng ({stockLogs.length})
+              </h3>
+              {stockLogs.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">
+                  Chưa có giao dịch xuất/nhập kho riêng nào.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs">
+                  {stockLogs.map((lg) => {
+                    const typeVi: Record<string, string> = {
+                      RETURN_IN: "Nhập từ đơn hoàn",
+                      ORDER_OUT: "Xuất lên đơn (0đ)",
+                      ORDER_CANCEL_RESTORE: "Hoàn do hủy đơn",
+                      DISPUTE_REVERSAL: "Thu hồi (Lỗi kho)",
+                      WITHDRAW_OUT: "Rút hàng về shop",
+                      WITHDRAW_REJECT_RESTORE: "Hoàn từ chối rút",
+                    };
+                    return (
+                      <div
+                        key={lg.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                lg.qtyChange > 0
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-violet-100 text-violet-800"
+                              }`}
+                            >
+                              {typeVi[lg.type] || lg.type}
+                            </span>
+                            <span className="font-mono text-[10px] font-bold text-slate-700">
+                              {lg.sku}
+                            </span>
+                            {lg.orderCode && (
+                              <span className="font-mono text-[10px] text-teal-700">
+                                #{lg.orderCode}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate font-semibold text-slate-800">
+                            {lg.productName} {lg.variantName ? `— ${lg.variantName}` : ""}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {fmtTime(lg.createdAt)} {lg.note ? `· ${lg.note}` : ""}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <div
+                            className={`text-sm font-extrabold ${
+                              lg.qtyChange > 0 ? "text-emerald-700" : "text-violet-700"
+                            }`}
+                          >
+                            {lg.qtyChange > 0 ? `+${lg.qtyChange}` : lg.qtyChange}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Còn: {lg.qtyAfter}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         );
       })()}
@@ -2384,6 +2710,32 @@ export function DropshipPortalClient() {
             </div>
 
             <div className="flex-1 space-y-2 overflow-y-auto p-4 text-xs">
+              {/* Auto-prioritize Private Return Stock Banner */}
+              {pickingProduct.variants.some((v) => (v.partnerStockQty || 0) > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-[11px] text-violet-950">
+                  <div className="font-semibold">
+                    <ArchiveRestore className="mr-1 inline h-3.5 w-3.5 text-violet-700" />
+                    Sản phẩm này đang có sẵn trong <strong>Kho riêng của bạn (0đ)</strong>!
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOwnStockQtyMap((prev) => {
+                        const next = { ...prev };
+                        for (const v of pickingProduct.variants) {
+                          if ((v.partnerStockQty || 0) > 0 && !next[v.id]) {
+                            next[v.id] = 1;
+                          }
+                        }
+                        return next;
+                      });
+                    }}
+                    className="rounded-lg bg-violet-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-800"
+                  >
+                    Ưu tiên chọn Kho riêng (0đ)
+                  </button>
+                </div>
+              )}
               {pickingProduct.variants.map((v) => {
                 const qty = selectedQtyMap[v.id] || 0;
                 const ownQty = ownStockQtyMap[v.id] || 0;
@@ -2677,6 +3029,127 @@ export function DropshipPortalClient() {
                 className="rounded-xl bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
               >
                 {sendingDispute ? "Đang gửi..." : "Gửi khiếu nại tới Admin"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* PRIVATE STOCK WITHDRAWAL REQUEST MODAL */}
+      {withdrawModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submittingWithdraw)
+              setWithdrawModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSubmitWithdraw}
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 bg-violet-50 px-4 py-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Yêu cầu rút hàng tồn kho riêng về shop
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  Chọn số lượng hàng hoàn muốn kho gom đóng kiện gửi trả về địa chỉ của bạn.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWithdrawModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {partnerStocks.map((ps) => {
+                  const q = withdrawQtyMap[ps.variantId] || 0;
+                  return (
+                    <div
+                      key={ps.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-bold text-slate-900">
+                          {ps.productName}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          <span className="font-mono font-bold text-violet-700">
+                            {ps.sku}
+                          </span>{" "}
+                          · {ps.variantName} · Tồn: <strong>{ps.qty}</strong>
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={ps.qty}
+                        value={q}
+                        onChange={(e) => {
+                          const val = Math.max(
+                            0,
+                            Math.min(ps.qty, parseInt(e.target.value || "0", 10) || 0)
+                          );
+                          setWithdrawQtyMap((prev) => ({
+                            ...prev,
+                            [ps.variantId]: val,
+                          }));
+                        }}
+                        className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center font-bold tabular-nums"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Địa chỉ nhận hàng gửi về shop *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={withdrawAddress}
+                  onChange={(e) => setWithdrawAddress(e.target.value)}
+                  placeholder="Số nhà, đường, quận/huyện, tỉnh/thành + SĐT người nhận..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Ghi chú cho kho (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={withdrawNote}
+                  onChange={(e) => setWithdrawNote(e.target.value)}
+                  placeholder="VD: Gửi GHTK người nhận trả cước, hoặc gửi chành xe..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setWithdrawModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={submittingWithdraw}
+                className="rounded-xl bg-violet-700 px-4 py-2 font-bold text-white hover:bg-violet-800 disabled:opacity-50"
+              >
+                {submittingWithdraw ? "Đang gửi..." : "Gửi yêu cầu rút hàng"}
               </button>
             </div>
           </form>

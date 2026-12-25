@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -22,6 +22,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  ScanLine,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -227,6 +228,26 @@ export function AdminDropshipClient() {
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [partners, setPartners] = useState<PartnerRow[]>([]);
   const [orders, setOrders] = useState<DropshipOrderRow[]>([]);
+  const [withdrawals, setWithdrawals] = useState<
+    Array<{
+      id: string;
+      status: string;
+      itemsJson: string;
+      totalUnits: number;
+      shippingAddress: string;
+      trackingCode: string;
+      note: string;
+      adminNote: string;
+      createdAt: string;
+      partner: { id: string; code: string; name: string; zaloPhone: string };
+    }>
+  >([]);
+  const [updatingWithdrawalId, setUpdatingWithdrawalId] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanCode, setScanCode] = useState("");
+  const [scannerError, setScannerError] = useState("");
+  const scannerVideoRef = useRef<HTMLVideoElement | null>(null);
+  const scannerStreamRef = useRef<MediaStream | null>(null);
   const [logs, setLogs] = useState<ApiLogRow[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
   const [endpointStats, setEndpointStats] = useState<
@@ -831,6 +852,7 @@ export function AdminDropshipClient() {
       setSummary(data.summary);
       setPartners(data.partners || []);
       setOrders(data.recentOrders || []);
+      setWithdrawals(data.withdrawals || []);
       setLogs(data.recentLogs || []);
       setWebhooks(data.recentWebhooks || []);
       setEndpointStats(data.endpointStats || []);
@@ -842,6 +864,149 @@ export function AdminDropshipClient() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const stopScannerCamera = useCallback(() => {
+    if (scannerStreamRef.current) {
+      scannerStreamRef.current.getTracks().forEach((t) => t.stop());
+      scannerStreamRef.current = null;
+    }
+  }, []);
+
+  const handleMatchScannedCode = useCallback(
+    (rawCode: string) => {
+      const q = rawCode.trim().toUpperCase();
+      if (!q) return false;
+      const found = orders.find(
+        (o) =>
+          o.trackingCode.toUpperCase() === q ||
+          o.orderCode.toUpperCase() === q ||
+          (o.externalOrderCode && o.externalOrderCode.toUpperCase() === q) ||
+          (o.trackingCode && o.trackingCode.toUpperCase().includes(q))
+      );
+      if (found) {
+        stopScannerCamera();
+        setScannerOpen(false);
+        setScanCode("");
+        openInspectModal(found);
+        showToast("ok", `Đã tìm thấy đơn ${found.orderCode} — Mở kiểm hàng hoàn!`);
+        return true;
+      }
+      setScannerError(`Không tìm thấy đơn Dropship nào khớp mã "${rawCode}".`);
+      return false;
+    },
+    [orders, stopScannerCamera]
+  );
+
+  useEffect(() => {
+    if (!scannerOpen) {
+      stopScannerCamera();
+      return;
+    }
+    setScannerError("");
+    let cancelled = false;
+    let rafId = 0;
+
+    async function startCamera() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setScannerError(
+            "Trình duyệt không hỗ trợ camera trực tiếp. Bạn có thể dùng máy quét USB hoặc gõ mã vận đơn bên dưới."
+          );
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        scannerStreamRef.current = stream;
+        if (scannerVideoRef.current) {
+          scannerVideoRef.current.srcObject = stream;
+          await scannerVideoRef.current.play().catch(() => {});
+        }
+
+        const BD = (
+          window as unknown as {
+            BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+              detect: (src: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
+            };
+          }
+        ).BarcodeDetector;
+
+        if (!BD) {
+          setScannerError(
+            "Camera đang bật nhưng trình duyệt này chưa hỗ trợ BarcodeDetector tự động — vui lòng gõ hoặc dùng súng quét mã vạch USB vào ô bên dưới."
+          );
+          return;
+        }
+
+        const detector = new BD({
+          formats: ["code_128", "code_39", "qr_code", "ean_13"],
+        });
+
+        const tick = async () => {
+          if (cancelled || !scannerVideoRef.current) return;
+          try {
+            const codes = await detector.detect(scannerVideoRef.current);
+            if (codes.length > 0 && codes[0].rawValue) {
+              if (handleMatchScannedCode(codes[0].rawValue)) return;
+            }
+          } catch {
+            // ignore transient frame errors
+          }
+          rafId = window.setTimeout(tick, 350);
+        };
+        rafId = window.setTimeout(tick, 400);
+      } catch {
+        setScannerError(
+          "Không thể mở camera (chưa cấp quyền). Bạn vẫn có thể quét bằng súng mã vạch USB hoặc nhập tay bên dưới."
+        );
+      }
+    }
+
+    startCamera();
+    return () => {
+      cancelled = true;
+      if (rafId) window.clearTimeout(rafId);
+      stopScannerCamera();
+    };
+  }, [scannerOpen, handleMatchScannedCode, stopScannerCamera]);
+
+  const handleUpdateWithdrawal = async (
+    id: string,
+    status: "APPROVED" | "SHIPPED" | "REJECTED"
+  ) => {
+    let trackingCode = "";
+    let adminNote = "";
+    if (status === "SHIPPED") {
+      const input = window.prompt("Nhập mã vận đơn gửi hàng về shop (tùy chọn):", "");
+      if (input === null) return;
+      trackingCode = input.trim();
+    } else if (status === "REJECTED") {
+      const reason = window.prompt("Nhập lý do từ chối phiếu rút hàng:", "");
+      if (reason === null) return;
+      adminNote = reason.trim();
+    }
+    setUpdatingWithdrawalId(id);
+    try {
+      const res = await fetch("/api/admin/dropship/withdrawals", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status, trackingCode, adminNote }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể cập nhật phiếu rút hàng");
+        return;
+      }
+      showToast("ok", `Đã cập nhật phiếu rút hàng → ${status}`);
+      await loadData();
+    } finally {
+      setUpdatingWithdrawalId(null);
+    }
+  };
 
   const copyText = (text: string, id: string) => {
     navigator.clipboard.writeText(text).then(() => {
@@ -1649,6 +1814,14 @@ export function AdminDropshipClient() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => setScannerOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-xs font-bold text-white shadow-xs hover:bg-rose-700"
+              >
+                <ScanLine className="h-3.5 w-3.5" />
+                Quét mã vận đơn kiểm hoàn
+              </button>
+              <button
+                type="button"
                 onClick={() => setPickingListOpen(true)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
               >
@@ -1676,6 +1849,78 @@ export function AdminDropshipClient() {
               </button>
             </div>
           </div>
+
+          {/* Pending Private Stock Withdrawals Panel */}
+          {withdrawals.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-3.5 text-xs">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-extrabold text-amber-950">
+                  Phiếu yêu cầu rút hàng tồn kho riêng ({withdrawals.filter((w) => w.status === "REQUESTED").length} chờ duyệt / {withdrawals.length})
+                </span>
+              </div>
+              <div className="space-y-2">
+                {withdrawals.slice(0, 8).map((w) => (
+                  <div
+                    key={w.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-slate-900">{w.partner.name}</span>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          ({w.partner.code})
+                        </span>
+                        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                          {w.totalUnits} SP
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                          {w.status}
+                        </span>
+                        {w.trackingCode && (
+                          <span className="font-mono text-[10px] font-bold text-teal-800">
+                            MVĐ: {w.trackingCode}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-600">
+                        Gửi về: {w.shippingAddress} {w.note ? `· ${w.note}` : ""}
+                      </div>
+                    </div>
+                    {(w.status === "REQUESTED" || w.status === "APPROVED") && (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {w.status === "REQUESTED" && (
+                          <button
+                            type="button"
+                            disabled={updatingWithdrawalId === w.id}
+                            onClick={() => handleUpdateWithdrawal(w.id, "APPROVED")}
+                            className="rounded-lg bg-blue-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-blue-700"
+                          >
+                            Duyệt
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={updatingWithdrawalId === w.id}
+                          onClick={() => handleUpdateWithdrawal(w.id, "SHIPPED")}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
+                        >
+                          Đã gửi về shop
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updatingWithdrawalId === w.id}
+                          onClick={() => handleUpdateWithdrawal(w.id, "REJECTED")}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          Từ chối
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <div className="overflow-x-auto">
@@ -3790,6 +4035,83 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
         </div>
       )}
 
+      {/* MODAL: BARCODE / TRACKING SCANNER FOR FAST RETURN INSPECTION */}
+      {scannerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setScannerOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-rose-50 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <ScanLine className="h-4 w-4 text-rose-600" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    Quét mã vận đơn kiểm hàng hoàn
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Đưa mã vạch tem hoàn vào camera hoặc quét súng USB
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScannerOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-4">
+              <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950">
+                <video
+                  ref={scannerVideoRef}
+                  playsInline
+                  muted
+                  className="h-full w-full object-cover"
+                />
+                <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-rose-500/80 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
+              </div>
+
+              {scannerError && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                  {scannerError}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleMatchScannedCode(scanCode);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={scanCode}
+                  onChange={(e) => {
+                    setScanCode(e.target.value);
+                    setScannerError("");
+                  }}
+                  placeholder="Quét súng USB hoặc nhập mã vận đơn / mã đơn..."
+                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-rose-600 px-3.5 py-2 font-bold text-white hover:bg-rose-700"
+                >
+                  Tìm & Kiểm
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: DEBT LEDGER & ZALO SETTLEMENT */}
       {debtPartner && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
@@ -3879,18 +4201,39 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 sm:col-span-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(buildZaloDebtReportText(debtPartner), "copy-debt-msg")
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-700 hover:bg-blue-100"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    {copiedId === "copy-debt-msg"
-                      ? "Đã copy tin nhắn báo Zalo!"
-                      : "Copy báo cáo công nợ gửi Zalo"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(buildZaloDebtReportText(debtPartner), "copy-debt-msg")
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 font-bold text-blue-700 hover:bg-blue-100"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {copiedId === "copy-debt-msg" ? "Đã copy!" : "Copy Zalo"}
+                    </button>
+                    <a
+                      href={`/api/admin/dropship/debt/export?partnerId=${debtPartner.id}&range=7d`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Excel 7d
+                    </a>
+                    <a
+                      href={`/api/admin/dropship/debt/export?partnerId=${debtPartner.id}&range=month`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Excel Tháng
+                    </a>
+                    <a
+                      href={`/api/admin/dropship/debt/export?partnerId=${debtPartner.id}&range=all`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Tất cả
+                    </a>
+                  </div>
                   <button
                     type="submit"
                     disabled={savingDebt}

@@ -78,7 +78,7 @@ export async function POST(
     for (const item of order.items) {
       if (!item.variantId) continue;
       if (item.stockSource === "PARTNER_RETURN_STOCK") {
-        await tx.dropshipPartnerStock.upsert({
+        const stockRow = await tx.dropshipPartnerStock.upsert({
           where: {
             partnerId_variantId: {
               partnerId: partner.id,
@@ -90,6 +90,22 @@ export async function POST(
             partnerId: partner.id,
             variantId: item.variantId,
             qty: item.quantity,
+          },
+        });
+        await tx.dropshipPartnerStockLog.create({
+          data: {
+            partnerId: partner.id,
+            variantId: item.variantId,
+            sku: item.sku,
+            productName: item.productName,
+            variantName: item.variantName,
+            type: "ORDER_CANCEL_RESTORE",
+            qtyChange: item.quantity,
+            qtyAfter: stockRow.qty,
+            orderId: order.id,
+            orderCode: order.orderCode,
+            note: `Hoàn lại kho riêng do hủy đơn ${order.orderCode}`,
+            actorUserId: user.id,
           },
         });
         continue;

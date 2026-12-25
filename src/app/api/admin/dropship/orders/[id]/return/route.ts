@@ -185,15 +185,28 @@ export async function POST(
     }
 
     if (d.action === "RESOLVE_DISPUTE") {
-      await prisma.order.update({
-        where: { id: order.id },
-        data: {
-          returnDisputeStatus: "RESOLVED",
-          returnNote: [order.returnNote, `Phản hồi kho: ${d.resolutionNote}`]
-            .filter(Boolean)
-            .join(" | ")
-            .slice(0, 500),
-        },
+      await prisma.$transaction(async (tx) => {
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            returnDisputeStatus: "RESOLVED",
+            returnNote: [order.returnNote, `Phản hồi kho: ${d.resolutionNote}`]
+              .filter(Boolean)
+              .join(" | ")
+              .slice(0, 500),
+          },
+        });
+        if (order.dropshipPartner?.loginUserId) {
+          await tx.notification.create({
+            data: {
+              userId: order.dropshipPartner.loginUserId,
+              type: "ORDER",
+              title: `Admin đã phản hồi khiếu nại đơn hoàn ${order.orderCode}`,
+              message: d.resolutionNote || "Khiếu nại của bạn đã được kho xử lý.",
+              linkUrl: "/dropship",
+            },
+          });
+        }
       });
       return NextResponse.json({ ok: true });
     }
@@ -281,7 +294,7 @@ export async function POST(
           // Credit goodQty to Seller's Private Return Stock (DropshipPartnerStock); keep packingFee & product charge
           for (const ri of normalizedReturnItems) {
             if (!ri.variantId || ri.goodQty <= 0) continue;
-            await tx.dropshipPartnerStock.upsert({
+            const stockRow = await tx.dropshipPartnerStock.upsert({
               where: {
                 partnerId_variantId: {
                   partnerId: order.dropshipPartnerId!,
@@ -293,6 +306,22 @@ export async function POST(
                 partnerId: order.dropshipPartnerId!,
                 variantId: ri.variantId,
                 qty: ri.goodQty,
+              },
+            });
+            await tx.dropshipPartnerStockLog.create({
+              data: {
+                partnerId: order.dropshipPartnerId!,
+                variantId: ri.variantId,
+                sku: ri.sku,
+                productName: ri.productName,
+                variantName: ri.variantName,
+                type: "RETURN_IN",
+                qtyChange: ri.goodQty,
+                qtyAfter: stockRow.qty,
+                orderId: order.id,
+                orderCode: order.orderCode,
+                note: d.returnNote || `Nhập kho riêng từ đơn hoàn ${order.orderCode}`,
+                actorUserId: auth.user.id,
               },
             });
           }
@@ -350,6 +379,32 @@ export async function POST(
             WHERE "partnerId" = ${order.dropshipPartnerId!}
               AND "variantId" = ${oldItem.variantId}
           `;
+          const afterOwn = await tx.dropshipPartnerStock.findUnique({
+            where: {
+              partnerId_variantId: {
+                partnerId: order.dropshipPartnerId!,
+                variantId: oldItem.variantId,
+              },
+            },
+            select: { qty: true },
+          });
+          const matchOi = order.items.find((x) => x.variantId === oldItem.variantId);
+          await tx.dropshipPartnerStockLog.create({
+            data: {
+              partnerId: order.dropshipPartnerId!,
+              variantId: oldItem.variantId,
+              sku: matchOi?.sku || "",
+              productName: matchOi?.productName || "Sản phẩm",
+              variantName: matchOi?.variantName || "",
+              type: "DISPUTE_REVERSAL",
+              qtyChange: -oldItem.goodQty,
+              qtyAfter: afterOwn?.qty ?? 0,
+              orderId: order.id,
+              orderCode: order.orderCode,
+              note: `Chấp nhận khiếu nại lỗi kho đơn ${order.orderCode} — thu hồi tồn kho riêng & hoàn 100% công nợ`,
+              actorUserId: auth.user.id,
+            },
+          });
         }
         const p = await tx.dropshipPartner.update({
           where: { id: order.dropshipPartnerId! },
@@ -393,6 +448,26 @@ export async function POST(
           timelineJson: JSON.stringify(timeline),
         },
       });
+
+      if (order.dropshipPartner?.loginUserId) {
+        const videoNotice = nextVideoKey ? " (có kèm Video mở hàng 15 ngày)" : "";
+        await tx.notification.create({
+          data: {
+            userId: order.dropshipPartner.loginUserId,
+            type: "ORDER",
+            title:
+              d.faultParty === "WAREHOUSE_FAULT"
+                ? `Đơn hoàn ${order.orderCode}: Xác nhận Lỗi Kho — Hoàn 100% công nợ`
+                : `Đơn hoàn ${order.orderCode}: Đã kiểm hàng & nhập Kho riêng${videoNotice}`,
+            message:
+              d.returnNote ||
+              (d.faultParty === "WAREHOUSE_FAULT"
+                ? `Đã hoàn ${order.totalAmount.toLocaleString("vi-VN")}đ vào sổ công nợ.`
+                : "Sản phẩm nguyên vẹn đã vào Kho riêng (xuất lại 0đ tiền hàng)."),
+            linkUrl: "/dropship",
+          },
+        });
+      }
     });
 
     if (oldVideoKey && d.videoStorageKey && oldVideoKey !== d.videoStorageKey) {

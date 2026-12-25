@@ -517,6 +517,8 @@ model DropshipPartner {
   skuMappings        DropshipSkuMapping[]
   dropProducts       DropshipPartnerProduct[]
   partnerStocks      DropshipPartnerStock[]
+  partnerStockLogs   DropshipPartnerStockLog[]
+  stockWithdrawals   DropshipStockWithdrawal[]
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
 
@@ -653,4 +655,43 @@ model DropshipPartnerStock {
 
   @@unique([partnerId, variantId])
   @@index([partnerId, qty])
+}
+
+model DropshipPartnerStockLog {
+  id          String          @id @default(cuid())
+  partnerId   String
+  partner     DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  variantId   String
+  sku         String
+  productName String
+  variantName String          @default("")
+  type        String          // RETURN_IN | ORDER_OUT | ORDER_CANCEL_RESTORE | DISPUTE_REVERSAL | WITHDRAW_OUT | WITHDRAW_REJECT_RESTORE | MANUAL_ADJUST
+  qtyChange   Int             // + increases private stock, - reduces private stock
+  qtyAfter    Int
+  orderId     String?
+  orderCode   String          @default("")
+  note        String          @default("")
+  actorUserId String?
+  createdAt   DateTime        @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([partnerId, variantId])
+}
+
+model DropshipStockWithdrawal {
+  id              String          @id @default(cuid())
+  partnerId       String
+  partner         DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  status          String          @default("REQUESTED") // REQUESTED | APPROVED | SHIPPED | REJECTED
+  itemsJson       String          // JSON array of { variantId, sku, productName, variantName, qty }
+  totalUnits      Int             @default(0)
+  shippingAddress String          @default("")
+  trackingCode    String          @default("")
+  note            String          @default("")
+  adminNote       String          @default("")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([partnerId, createdAt])
+  @@index([status, createdAt])
 }

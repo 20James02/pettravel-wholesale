@@ -371,6 +371,30 @@ export async function POST(request: Request) {
               `Kho riêng cho SKU ${item.sku} vừa thay đổi, không đủ số lượng yêu cầu`
             );
           }
+          const afterOwn = await tx.dropshipPartnerStock.findUnique({
+            where: {
+              partnerId_variantId: {
+                partnerId: partner.id,
+                variantId: item.variantId,
+              },
+            },
+            select: { qty: true },
+          });
+          await tx.dropshipPartnerStockLog.create({
+            data: {
+              partnerId: partner.id,
+              variantId: item.variantId,
+              sku: item.sku,
+              productName: item.productName,
+              variantName: item.variantName,
+              type: "ORDER_OUT",
+              qtyChange: -item.quantity,
+              qtyAfter: afterOwn?.qty ?? 0,
+              orderCode,
+              note: `Xuất kho riêng (0đ) cho đơn ${orderCode}`,
+              actorUserId: user.id,
+            },
+          });
           continue;
         }
 

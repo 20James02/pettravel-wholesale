@@ -23,6 +23,9 @@ export async function GET() {
       categories,
       ownerAdminProfile,
       globalSettings,
+      stockLogs,
+      withdrawals,
+      notifications,
     ] = await Promise.all([
       prisma.dropshipPartnerProduct.findMany({
         where: {
@@ -140,6 +143,21 @@ export async function GET() {
           })
         : Promise.resolve(null),
       getWholesaleSettings(),
+      prisma.dropshipPartnerStockLog.findMany({
+        where: { partnerId: partner.id },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      prisma.dropshipStockWithdrawal.findMany({
+        where: { partnerId: partner.id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.notification.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
     ]);
 
     const adminZaloPhone =
@@ -230,19 +248,27 @@ export async function GET() {
       .filter((e) => e.type === "ORDER_CHARGE")
       .reduce((s, e) => s + e.amount, 0);
 
-    const partnerStocks = partnerStockRows.map((ps) => ({
-      id: ps.id,
-      variantId: ps.variantId,
-      qty: ps.qty,
-      sku: ps.variant.sku,
-      variantName: ps.variant.variantName,
-      imageUrl: ps.variant.imageUrl || ps.variant.product.imageUrl,
-      wholesalePrice: ps.variant.wholesalePrice,
-      productId: ps.variant.product.id,
-      productCode: ps.variant.product.code,
-      productName: ps.variant.product.name,
-      updatedAt: ps.updatedAt,
-    }));
+    const nowMs = Date.now();
+    const partnerStocks = partnerStockRows.map((ps) => {
+      const daysInStock = Math.max(
+        0,
+        Math.floor((nowMs - new Date(ps.updatedAt).getTime()) / 86400_000)
+      );
+      return {
+        id: ps.id,
+        variantId: ps.variantId,
+        qty: ps.qty,
+        sku: ps.variant.sku,
+        variantName: ps.variant.variantName,
+        imageUrl: ps.variant.imageUrl || ps.variant.product.imageUrl,
+        wholesalePrice: ps.variant.wholesalePrice,
+        productId: ps.variant.product.id,
+        productCode: ps.variant.product.code,
+        productName: ps.variant.product.name,
+        updatedAt: ps.updatedAt,
+        daysInStock,
+      };
+    });
 
     return NextResponse.json(
       {
@@ -297,12 +323,23 @@ export async function GET() {
         },
         dropProducts,
         partnerStocks,
+        stockLogs,
+        withdrawals,
+        notifications,
         orders: orders.map((o) => ({
           ...o,
           hasShippingLabel: Boolean(
             o.shippingLabelStorageKey || o.shippingLabelUrl
           ),
           hasReturnVideo: Boolean(o.returnVideoStorageKey),
+          videoDaysLeft: o.returnVideoExpiresAt
+            ? Math.max(
+                0,
+                Math.ceil(
+                  (new Date(o.returnVideoExpiresAt).getTime() - nowMs) / 86400_000
+                )
+              )
+            : null,
         })),
         debtLedger,
         categories,

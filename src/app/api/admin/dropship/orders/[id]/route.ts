@@ -103,7 +103,7 @@ export async function PATCH(
       for (const item of order.items) {
         if (!item.variantId) continue;
         if (item.stockSource === "PARTNER_RETURN_STOCK") {
-          await tx.dropshipPartnerStock.upsert({
+          const stockRow = await tx.dropshipPartnerStock.upsert({
             where: {
               partnerId_variantId: {
                 partnerId: order.dropshipPartnerId!,
@@ -115,6 +115,22 @@ export async function PATCH(
               partnerId: order.dropshipPartnerId!,
               variantId: item.variantId,
               qty: item.quantity,
+            },
+          });
+          await tx.dropshipPartnerStockLog.create({
+            data: {
+              partnerId: order.dropshipPartnerId!,
+              variantId: item.variantId,
+              sku: item.sku,
+              productName: item.productName,
+              variantName: item.variantName,
+              type: "ORDER_CANCEL_RESTORE",
+              qtyChange: item.quantity,
+              qtyAfter: stockRow.qty,
+              orderId: order.id,
+              orderCode: order.orderCode,
+              note: `Hoàn lại kho riêng do Admin hủy đơn ${order.orderCode}`,
+              actorUserId: auth.user.id,
             },
           });
         } else {

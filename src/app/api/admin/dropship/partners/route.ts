@@ -346,8 +346,21 @@ export async function GET() {
       oosRejects24h,
     };
 
+    const withdrawals = await prisma.dropshipStockWithdrawal.findMany({
+      where: ownerAdminId ? { partner: { ownerAdminId } } : undefined,
+      include: {
+        partner: { select: { id: true, code: true, name: true, zaloPhone: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    });
+
     return NextResponse.json({
-      summary,
+      summary: {
+        ...summary,
+        pendingWithdrawalsCount: withdrawals.filter((w) => w.status === "REQUESTED").length,
+      },
+      withdrawals,
       endpointStats,
       partners: partners.map((p) => ({
         id: p.id,
