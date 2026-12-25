@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
+  AlertTriangle,
   BookOpen,
   Check,
   Copy,
@@ -11,6 +12,7 @@ import {
   Edit3,
   ExternalLink,
   FileText,
+  Film,
   KeyRound,
   Loader2,
   MessageCircle,
@@ -19,11 +21,13 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   TrendingUp,
+  Upload,
   UserCheck,
   UserPlus,
   Wallet,
@@ -66,6 +70,8 @@ interface PartnerRow {
   ownerAdminTag: string;
   safetyStockBuffer: number;
   creditLimit: number;
+  packingFeePerItem?: number;
+  partnerStockUnits?: number;
   debtBalance: number;
   totalOrderedAmount: number;
   totalPaidAmount: number;
@@ -105,13 +111,26 @@ interface DropshipOrderRow {
   shippingLabelUrl: string;
   shippingLabelFileName: string;
   shippingLabelStorageKey: string;
+  subtotal?: number;
+  packingFee?: number;
   totalAmount: number;
+  returnStatus?: string;
+  returnFaultParty?: string;
+  returnNote?: string;
+  returnVideoStorageKey?: string;
+  returnVideoFileName?: string;
+  returnVideoExpiresAt?: string | null;
+  returnDisputeStatus?: string;
+  returnDisputeNote?: string;
   createdAt: string;
   items?: Array<{
+    id?: string;
+    variantId?: string;
     sku: string;
     productName: string;
     variantName: string;
     quantity: number;
+    stockSource?: string;
     imageUrl: string;
   }>;
   _count: { items: number };
@@ -162,11 +181,18 @@ interface SummaryData {
   totalPaidAmount: number;
   totalOrderedAmount: number;
   revenue30d: number;
+  packingFees30d?: number;
   grossProfit30d?: number;
   grossMargin30d?: number;
   validOrders30d: number;
   cancelledOrders30d: number;
   cancelRate30d: number;
+  returnedOrders30d?: number;
+  returnRate30d?: number;
+  warehouseFault30d?: number;
+  sellerFault30d?: number;
+  disputedReturnsCount?: number;
+  totalPartnerStockUnits?: number;
   apiCalls24h: number;
   apiErrors24h: number;
   apiErrorRate24h: number;
@@ -226,6 +252,7 @@ export function AdminDropshipClient() {
     internalNote: "",
     safetyStockBuffer: "0",
     creditLimit: "0",
+    packingFeePerItem: "0",
     rateLimitPerMin: "120",
     webhookUrl: "",
     webhookEnabled: false,
@@ -270,6 +297,228 @@ export function AdminDropshipClient() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(() => new Set());
   const [mergingLabels, setMergingLabels] = useState(false);
   const [pickingListOpen, setPickingListOpen] = useState(false);
+
+  // Fast Retail Order Status & Return Inspection Modal state
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>("ALL");
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [inspectOrder, setInspectOrder] = useState<DropshipOrderRow | null>(null);
+  const [inspectFault, setInspectFault] = useState<
+    "SELLER_OR_CARRIER" | "WAREHOUSE_FAULT"
+  >("SELLER_OR_CARRIER");
+  const [inspectRestockMain, setInspectRestockMain] = useState(true);
+  const [inspectNote, setInspectNote] = useState("");
+  const [inspectItems, setInspectItems] = useState<
+    Array<{
+      orderItemId: string;
+      variantId: string;
+      sku: string;
+      productName: string;
+      variantName: string;
+      orderedQty: number;
+      goodQty: number;
+      damagedQty: number;
+      conditionNote: string;
+    }>
+  >([]);
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [uploadedVideoKey, setUploadedVideoKey] = useState("");
+  const [uploadedVideoName, setUploadedVideoName] = useState("");
+  const [uploadedVideoMime, setUploadedVideoMime] = useState("");
+  const [savingInspect, setSavingInspect] = useState(false);
+
+  const handleQuickOrderStatus = async (orderId: string, nextStatus: string) => {
+    setUpdatingOrderId(orderId);
+    try {
+      const res = await fetch(`/api/admin/dropship/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể cập nhật trạng thái đơn");
+        return;
+      }
+      showToast("ok", `Đã chuyển trạng thái đơn sang ${nextStatus}`);
+      await loadData();
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const openInspectModal = (o: DropshipOrderRow) => {
+    setInspectOrder(o);
+    setInspectFault(
+      o.returnFaultParty === "WAREHOUSE_FAULT"
+        ? "WAREHOUSE_FAULT"
+        : "SELLER_OR_CARRIER"
+    );
+    setInspectRestockMain(true);
+    setInspectNote(o.returnNote || "");
+    setUploadedVideoKey(o.returnVideoStorageKey || "");
+    setUploadedVideoName(o.returnVideoFileName || "");
+    setUploadedVideoMime("");
+    setInspectItems(
+      (o.items || []).map((it) => ({
+        orderItemId: it.id || "",
+        variantId: it.variantId || "",
+        sku: it.sku,
+        productName: it.productName,
+        variantName: it.variantName,
+        orderedQty: it.quantity,
+        goodQty: it.quantity,
+        damagedQty: 0,
+        conditionNote: "",
+      }))
+    );
+  };
+
+  const handleUploadReturnVideo = async (file: File) => {
+    if (!inspectOrder) return;
+    if (file.size > 50 * 1024 * 1024) {
+      showToast("err", "Video vượt quá 50MB. Vui lòng nén video trước khi tải lên.");
+      return;
+    }
+    setVideoUploading(true);
+    try {
+      const mimeType = file.type || "video/mp4";
+      const presignRes = await fetch(
+        `/api/admin/dropship/orders/${inspectOrder.id}/return`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "GET_VIDEO_UPLOAD_URL",
+            fileName: file.name,
+            mimeType,
+            fileSize: file.size,
+          }),
+        }
+      );
+      const presignData = await presignRes.json();
+      if (!presignRes.ok) {
+        showToast("err", presignData.error || "Không thể khởi tạo link tải video");
+        return;
+      }
+
+      // Direct browser PUT to R2 presigned URL (bypasses Vercel 4.5MB limit)
+      let uploadOk = false;
+      try {
+        const putRes = await fetch(presignData.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": mimeType },
+          body: file,
+        });
+        uploadOk = putRes.ok;
+      } catch {
+        uploadOk = false;
+      }
+
+      // Fallback for small files (<= 4MB) if R2 bucket CORS is not yet configured
+      if (!uploadOk && file.size <= 4 * 1024 * 1024) {
+        const fbRes = await fetch(
+          `/api/admin/dropship/orders/${inspectOrder.id}/return?key=${encodeURIComponent(
+            presignData.storageKey
+          )}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": mimeType },
+            body: file,
+          }
+        );
+        uploadOk = fbRes.ok;
+      }
+
+      if (!uploadOk) {
+        showToast(
+          "err",
+          "Tải video lên R2 thất bại. Kiểm tra cấu hình CORS (cho phép PUT từ domain) trên bucket R2 private."
+        );
+        return;
+      }
+
+      setUploadedVideoKey(presignData.storageKey);
+      setUploadedVideoName(file.name);
+      setUploadedVideoMime(mimeType);
+      showToast("ok", `Đã tải video "${file.name}" lên R2 (tự xóa sau 15 ngày)!`);
+    } finally {
+      setVideoUploading(false);
+    }
+  };
+
+  const handleSubmitInspection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectOrder) return;
+    setSavingInspect(true);
+    try {
+      const res = await fetch(
+        `/api/admin/dropship/orders/${inspectOrder.id}/return`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "INSPECT_RETURN",
+            faultParty: inspectFault,
+            restockMainOnWarehouseFault: inspectRestockMain,
+            returnNote: inspectNote,
+            videoStorageKey: uploadedVideoKey || undefined,
+            videoFileName: uploadedVideoName || undefined,
+            videoMimeType: uploadedVideoMime || undefined,
+            items: inspectItems.map((it) => ({
+              orderItemId: it.orderItemId,
+              variantId: it.variantId,
+              sku: it.sku,
+              productName: it.productName,
+              variantName: it.variantName,
+              goodQty: it.goodQty,
+              damagedQty: it.damagedQty,
+              conditionNote: it.conditionNote,
+            })),
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể xác nhận kiểm hàng hoàn");
+        return;
+      }
+      showToast(
+        "ok",
+        inspectFault === "WAREHOUSE_FAULT"
+          ? "Đã xác nhận LỖI KHO — Hoàn 100% tiền hàng & phí đóng gói vào công nợ!"
+          : "Đã xác nhận hàng hoàn — Nhập sản phẩm nguyên vẹn vào Kho riêng đối tác (giữ phí đóng gói)!"
+      );
+      setInspectOrder(null);
+      await loadData();
+    } finally {
+      setSavingInspect(false);
+    }
+  };
+
+  const handleResolveDispute = async () => {
+    if (!inspectOrder) return;
+    setSavingInspect(true);
+    try {
+      const res = await fetch(
+        `/api/admin/dropship/orders/${inspectOrder.id}/return`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "RESOLVE_DISPUTE",
+            returnNote: inspectNote,
+          }),
+        }
+      );
+      if (res.ok) {
+        showToast("ok", "Đã đánh dấu giải quyết khiếu nại đơn hoàn!");
+        setInspectOrder(null);
+        await loadData();
+      }
+    } finally {
+      setSavingInspect(false);
+    }
+  };
 
   const toggleSelectOrder = (id: string) => {
     setSelectedOrderIds((prev) => {
@@ -615,6 +864,7 @@ export function AdminDropshipClient() {
       internalNote: "",
       safetyStockBuffer: "0",
       creditLimit: "0",
+      packingFeePerItem: "0",
       rateLimitPerMin: "120",
       webhookUrl: "",
       webhookEnabled: false,
@@ -637,6 +887,7 @@ export function AdminDropshipClient() {
       internalNote: p.internalNote,
       safetyStockBuffer: String(p.safetyStockBuffer),
       creditLimit: String(p.creditLimit),
+      packingFeePerItem: String(p.packingFeePerItem ?? 0),
       rateLimitPerMin: String(p.rateLimitPerMin),
       webhookUrl: p.webhookUrl,
       webhookEnabled: p.webhookEnabled,
@@ -661,6 +912,7 @@ export function AdminDropshipClient() {
         internalNote: pForm.internalNote,
         safetyStockBuffer: Math.max(0, parseInt(pForm.safetyStockBuffer || "0", 10) || 0),
         creditLimit: Math.max(0, parseInt(pForm.creditLimit || "0", 10) || 0),
+        packingFeePerItem: Math.max(0, parseInt(pForm.packingFeePerItem || "0", 10) || 0),
         rateLimitPerMin: Math.max(10, parseInt(pForm.rateLimitPerMin || "120", 10) || 120),
         webhookUrl: pForm.webhookUrl,
         webhookEnabled: pForm.webhookEnabled,
@@ -984,6 +1236,84 @@ export function AdminDropshipClient() {
               · Hết kho: {summary.oosRejects24h}
             </div>
           </div>
+
+          {/* Row 2: Packing Fees, Returns & Private Stock KPIs */}
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-amber-800">
+              <span>Phí đóng gói (30d)</span>
+              <Package className="h-4 w-4 text-amber-600" />
+            </div>
+            <div className="mt-1.5 text-lg font-extrabold tabular-nums text-amber-900">
+              {fmtVnd(summary.packingFees30d ?? 0)}
+            </div>
+            <div className="mt-1 text-[11px] text-amber-700">
+              Tính riêng theo từng sản phẩm
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>Đơn hoàn & Phân lỗi (30d)</span>
+              <RotateCcw className="h-4 w-4 text-rose-500" />
+            </div>
+            <div className="mt-1.5 text-lg font-extrabold tabular-nums text-slate-900">
+              {summary.returnedOrders30d ?? 0} đơn{" "}
+              <span className="text-xs font-semibold text-slate-400">
+                ({summary.returnRate30d ?? 0}%)
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              Lỗi kho: <strong className="text-rose-600">{summary.warehouseFault30d ?? 0}</strong> · Khách/ĐVVC:{" "}
+              <strong>{summary.sellerFault30d ?? 0}</strong>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-violet-200 bg-violet-50/40 p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-violet-800">
+              <span>Kho riêng hàng hoàn</span>
+              <Package className="h-4 w-4 text-violet-600" />
+            </div>
+            <div className="mt-1.5 text-lg font-extrabold tabular-nums text-violet-900">
+              {summary.totalPartnerStockUnits ?? 0}{" "}
+              <span className="text-xs font-semibold text-violet-600">SP</span>
+            </div>
+            <div className="mt-1 text-[11px] text-violet-700">
+              Đang ký gửi tại kho cho đối tác
+            </div>
+          </div>
+
+          <div
+            className={`rounded-2xl border p-3.5 shadow-2xs ${
+              (summary.disputedReturnsCount ?? 0) > 0
+                ? "border-orange-300 bg-orange-50"
+                : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+              <span>Khiếu nại hàng hoàn</span>
+              <AlertTriangle
+                className={`h-4 w-4 ${
+                  (summary.disputedReturnsCount ?? 0) > 0
+                    ? "text-orange-600"
+                    : "text-slate-400"
+                }`}
+              />
+            </div>
+            <div
+              className={`mt-1.5 text-lg font-extrabold tabular-nums ${
+                (summary.disputedReturnsCount ?? 0) > 0
+                  ? "text-orange-700"
+                  : "text-slate-900"
+              }`}
+            >
+              {summary.disputedReturnsCount ?? 0} đơn
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {(summary.disputedReturnsCount ?? 0) > 0
+                ? "Cần đối chiếu video mở hàng"
+                : "Không có khiếu nại tồn đọng"}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1088,6 +1418,14 @@ export function AdminDropshipClient() {
                           {p.channels && <span>Kênh: <strong>{p.channels}</strong></span>}
                           <span>Đơn API: <strong>{p.orderCount}</strong></span>
                           <span>SP Drop: <strong>{p.dropProductCount ?? 0}</strong></span>
+                          <span className="text-amber-700">
+                            Phí đóng gói: <strong>{fmtVnd(p.packingFeePerItem ?? 0)}/SP</strong>
+                          </span>
+                          {(p.partnerStockUnits ?? 0) > 0 && (
+                            <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
+                              Kho riêng hoàn: {p.partnerStockUnits} SP
+                            </span>
+                          )}
                           {p.grossProfit30d !== undefined && (
                             <span className="text-emerald-700">
                               Lãi gộp 30d: <strong>{fmtVnd(p.grossProfit30d)}</strong>
@@ -1242,6 +1580,52 @@ export function AdminDropshipClient() {
       {/* TAB 2: DROPSHIP ORDERS & SHIPPING LABELS */}
       {tab === "orders" && (
         <div className="space-y-3">
+          {/* Status filter pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "ALL", label: `Tất cả (${orders.length})` },
+              {
+                id: "PENDING",
+                label: `Chờ xử lý (${orders.filter((o) => o.status === "PENDING").length})`,
+              },
+              {
+                id: "PACKING",
+                label: `Đang đóng gói (${orders.filter((o) => o.status === "PACKING" || o.status === "CONFIRMED").length})`,
+              },
+              {
+                id: "SHIPPED",
+                label: `Đã giao ĐVVC (${orders.filter((o) => o.status === "SHIPPED").length})`,
+              },
+              {
+                id: "COMPLETED",
+                label: `Hoàn tất (${orders.filter((o) => o.status === "COMPLETED").length})`,
+              },
+              {
+                id: "RETURNED",
+                label: `Hoàn trả (${orders.filter((o) => o.status === "RETURNED" || o.returnStatus !== "NONE").length})`,
+              },
+              {
+                id: "DISPUTED",
+                label: `Khiếu nại (${orders.filter((o) => o.returnDisputeStatus === "DISPUTED").length})`,
+              },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setOrderStatusFilter(f.id)}
+                className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
+                  orderStatusFilter === f.id
+                    ? f.id === "DISPUTED"
+                      ? "bg-orange-600 text-white"
+                      : "bg-slate-900 text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
           {/* Bulk Warehouse Action Bar: Merge PDF Labels + Picking List */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-xs">
             <div className="font-semibold text-violet-950">
@@ -1323,24 +1707,51 @@ export function AdminDropshipClient() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {orders.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-500">
-                        Chưa có đơn hàng nào gửi từ Dropship API.
-                      </td>
-                    </tr>
-                  ) : (
-                    orders.map((o) => {
+                  {(() => {
+                    const visibleOrders = orders.filter((o) => {
+                      if (orderStatusFilter === "ALL") return true;
+                      if (orderStatusFilter === "PACKING")
+                        return o.status === "PACKING" || o.status === "CONFIRMED";
+                      if (orderStatusFilter === "RETURNED")
+                        return (
+                          o.status === "RETURNED" ||
+                          (o.returnStatus && o.returnStatus !== "NONE")
+                        );
+                      if (orderStatusFilter === "DISPUTED")
+                        return o.returnDisputeStatus === "DISPUTED";
+                      return o.status === orderStatusFilter;
+                    });
+                    if (visibleOrders.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={8} className="p-8 text-center text-slate-500">
+                            Không có đơn Dropship nào trong bộ lọc này.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return visibleOrders.map((o) => {
                       const hasLabel = Boolean(
                         o.shippingLabelStorageKey || o.shippingLabelUrl
                       );
+                      const hasPrivateStock = (o.items || []).some(
+                        (it) => it.stockSource === "PARTNER_RETURN_STOCK"
+                      );
+                      const isDisputed = o.returnDisputeStatus === "DISPUTED";
+                      const canInspectReturn = [
+                        "SHIPPED",
+                        "COMPLETED",
+                        "RETURNED",
+                      ].includes(o.status);
                       return (
                         <tr
                           key={o.id}
                           className={
-                            selectedOrderIds.has(o.id)
-                              ? "bg-violet-50/40"
-                              : "hover:bg-slate-50/70"
+                            isDisputed
+                              ? "bg-orange-50/70"
+                              : selectedOrderIds.has(o.id)
+                                ? "bg-violet-50/40"
+                                : "hover:bg-slate-50/70"
                           }
                         >
                           <td className="px-3 py-3 text-center">
@@ -1351,88 +1762,166 @@ export function AdminDropshipClient() {
                             />
                           </td>
                           <td className="px-3 py-3">
-                          <div className="font-mono font-bold text-teal-800">
-                            {o.orderCode}
-                          </div>
-                          {o.externalOrderCode && (
-                            <div className="font-mono text-[11px] text-slate-500">
-                              Ext: {o.externalOrderCode}
+                            <div className="font-mono font-bold text-teal-800">
+                              {o.orderCode}
                             </div>
-                          )}
-                          <div className="text-[10px] text-slate-400">
-                            {fmtTime(o.createdAt)} · {o._count.items} dòng SP
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="font-bold text-slate-900">
-                            {o.dropshipPartner?.name || "—"}
-                          </div>
-                          <div className="font-mono text-[10px] text-slate-500">
-                            {o.dropshipPartner?.code}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="font-semibold text-slate-900">
-                            {o.shippingName}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {o.shippingPhone}
-                          </div>
-                          {o.blindShipping && (
-                            <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
-                              Blind Shipping
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          {o.trackingCode ? (
-                            <div className="font-mono text-[11px] font-bold text-slate-800">
-                              {o.trackingCode}
+                            {o.externalOrderCode && (
+                              <div className="font-mono text-[11px] text-slate-500">
+                                Ext: {o.externalOrderCode}
+                              </div>
+                            )}
+                            <div className="text-[10px] text-slate-400">
+                              {fmtTime(o.createdAt)} · {o._count.items} dòng SP
                             </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">
-                              Chưa có mã vận đơn
-                            </span>
-                          )}
-                          {o.carrierName && (
-                            <div className="text-[10px] text-slate-500">
-                              {o.carrierName}
+                            {hasPrivateStock && (
+                              <span className="mt-0.5 inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-800">
+                                Dùng Kho riêng (0đ)
+                              </span>
+                            )}
+                            {isDisputed && (
+                              <span className="mt-0.5 ml-1 inline-flex items-center gap-0.5 rounded bg-orange-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                <AlertTriangle className="h-2.5 w-2.5" />
+                                Seller khiếu nại!
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="font-bold text-slate-900">
+                              {o.dropshipPartner?.name || "—"}
                             </div>
-                          )}
-                          {hasLabel && (
-                            <a
-                              href={`/api/admin/orders/${o.id}/shipping-label`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-1 inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-100"
+                            <div className="font-mono text-[10px] text-slate-500">
+                              {o.dropshipPartner?.code}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="font-semibold text-slate-900">
+                              {o.shippingName}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {o.shippingPhone}
+                            </div>
+                            {o.blindShipping && (
+                              <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                                Blind Shipping
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            {o.trackingCode ? (
+                              <div className="font-mono text-[11px] font-bold text-slate-800">
+                                {o.trackingCode}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">
+                                Chưa có mã vận đơn
+                              </span>
+                            )}
+                            {o.carrierName && (
+                              <div className="text-[10px] text-slate-500">
+                                {o.carrierName}
+                              </div>
+                            )}
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {hasLabel && (
+                                <a
+                                  href={`/api/admin/orders/${o.id}/shipping-label`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-100"
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  In tem sàn
+                                </a>
+                              )}
+                              {o.returnVideoStorageKey && (
+                                <a
+                                  href={`/api/admin/dropship/orders/${o.id}/return`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                                >
+                                  <Film className="h-3 w-3" />
+                                  Video hoàn
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            <div className="font-bold text-slate-900">
+                              {fmtVnd(o.totalAmount)}
+                            </div>
+                            {(o.packingFee ?? 0) > 0 && (
+                              <div className="text-[10px] font-semibold text-amber-700">
+                                Gồm phí ĐG: {fmtVnd(o.packingFee ?? 0)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <select
+                              disabled={updatingOrderId === o.id}
+                              value={o.status}
+                              onChange={(e) =>
+                                handleQuickOrderStatus(o.id, e.target.value)
+                              }
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
                             >
-                              <FileText className="h-3 w-3" />
-                              Xem / In tem sàn
-                            </a>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-900">
-                          {fmtVnd(o.totalAmount)}
-                        </td>
-                        <td className="px-3 py-3">
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                            {o.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Link
-                            href={`/admin/orders/${o.id}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
-                          >
-                            Chi tiết
-                            <ExternalLink className="h-3 w-3" />
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
+                              <option value="PENDING">Chờ xử lý</option>
+                              <option value="CONFIRMED">Đã xác nhận</option>
+                              <option value="PACKING">Đang đóng gói</option>
+                              <option value="SHIPPED">Đã giao ĐVVC</option>
+                              <option value="COMPLETED">Hoàn tất</option>
+                              <option value="RETURNED">Hoàn trả</option>
+                              <option value="CANCELLED">Hủy đơn</option>
+                            </select>
+                            {o.returnFaultParty &&
+                              o.returnFaultParty !== "NONE" && (
+                                <div
+                                  className={`mt-1 text-[10px] font-bold ${
+                                    o.returnFaultParty === "WAREHOUSE_FAULT"
+                                      ? "text-rose-600"
+                                      : "text-violet-700"
+                                  }`}
+                                >
+                                  {o.returnFaultParty === "WAREHOUSE_FAULT"
+                                    ? "Lỗi kho (Đã hoàn 100%)"
+                                    : "Kho riêng seller"}
+                                </div>
+                              )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {canInspectReturn && (
+                                <button
+                                  type="button"
+                                  onClick={() => openInspectModal(o)}
+                                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                                    isDisputed
+                                      ? "bg-orange-600 text-white hover:bg-orange-700"
+                                      : o.status === "RETURNED"
+                                        ? "bg-rose-600 text-white hover:bg-rose-700"
+                                        : "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                  }`}
+                                >
+                                  <Film className="h-3 w-3" />
+                                  {o.returnStatus === "INSPECTED"
+                                    ? "Sửa hoàn / Video"
+                                    : "Kiểm hoàn"}
+                                </button>
+                              )}
+                              <Link
+                                href={`/admin/orders/${o.id}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                              >
+                                Chi tiết
+                                <ExternalLink className="h-3 w-3" />
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
             </table>
           </div>
         </div>
@@ -2299,6 +2788,22 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
                 />
               </div>
+              <div>
+                <label className="mb-1 block font-bold text-amber-800">
+                  Phí đóng gói / mỗi sản phẩm (VND)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={pForm.packingFeePerItem}
+                  onChange={(e) =>
+                    setPForm({ ...pForm, packingFeePerItem: e.target.value })
+                  }
+                  placeholder="VD: 3000 (in tem + đóng hàng)"
+                  className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 font-bold tabular-nums"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">
@@ -2990,6 +3495,298 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* MODAL: RETURN INSPECTION & UNBOXING VIDEO UPLOAD */}
+      {inspectOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspectOrder(null);
+          }}
+        >
+          <form
+            onSubmit={handleSubmitInspection}
+            className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 bg-rose-50/70 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Kiểm hàng hoàn & Video mở hàng — {inspectOrder.orderCode}
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  Đối tác: <strong>{inspectOrder.dropshipPartner?.name}</strong> · Tiền hàng:{" "}
+                  <strong>{fmtVnd(inspectOrder.subtotal ?? inspectOrder.totalAmount)}</strong> · Phí ĐG:{" "}
+                  <strong>{fmtVnd(inspectOrder.packingFee ?? 0)}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectOrder(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              {/* Seller Dispute Alert */}
+              {inspectOrder.returnDisputeStatus === "DISPUTED" && (
+                <div className="rounded-xl border border-orange-300 bg-orange-50 p-3 text-orange-950">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-orange-800">
+                      <AlertTriangle className="h-4 w-4" />
+                      Nhà bán hàng đang KHIẾU NẠI đơn hoàn này
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingInspect}
+                      onClick={handleResolveDispute}
+                      className="rounded-lg bg-orange-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-orange-700"
+                    >
+                      Đánh dấu đã giải quyết
+                    </button>
+                  </div>
+                  <p className="mt-1.5 whitespace-pre-wrap text-[11px] text-orange-900">
+                    {inspectOrder.returnDisputeNote}
+                  </p>
+                </div>
+              )}
+
+              {/* 1. Unboxing Video Upload (R2 Direct Presigned PUT, 15d TTL) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      1. Video quay mở hàng hoàn (MP4 / MOV / WebM ≤ 50MB)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Lưu trực tiếp trên R2 & tự động xóa sau 15 ngày để chống tràn bộ nhớ. Nhà bán hàng có thể xem & tải về khiếu nại sàn.
+                    </div>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-bold text-white hover:bg-teal-700">
+                    {videoUploading ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Đang tải video...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3.5 w-3.5" />
+                        {uploadedVideoKey ? "Thay video khác" : "Chọn video tải lên"}
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="video/mp4,video/quicktime,video/webm"
+                      className="hidden"
+                      disabled={videoUploading}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadReturnVideo(f);
+                      }}
+                    />
+                  </label>
+                </div>
+                {uploadedVideoKey && (
+                  <div className="mt-2.5 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900">
+                    <span className="truncate font-semibold">
+                      <Film className="mr-1 inline h-3.5 w-3.5" />
+                      {uploadedVideoName || "Video đã tải lên"}
+                    </span>
+                    {inspectOrder.returnVideoStorageKey && (
+                      <a
+                        href={`/api/admin/dropship/orders/${inspectOrder.id}/return`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 font-bold text-emerald-700 underline"
+                      >
+                        Xem video
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Per-item Inspection */}
+              <div>
+                <div className="mb-1.5 font-bold text-slate-900">
+                  2. Kiểm đếm từng sản phẩm trong đơn hoàn
+                </div>
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {inspectItems.map((it, idx) => (
+                    <div
+                      key={`${it.sku}-${idx}`}
+                      className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-12 sm:items-center"
+                    >
+                      <div className="sm:col-span-6">
+                        <div className="font-mono text-[10px] font-bold text-teal-800">
+                          {it.sku} · Đặt: {it.orderedQty}
+                        </div>
+                        <div className="font-bold text-slate-900">
+                          {it.productName}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {it.variantName}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:col-span-6">
+                        <div>
+                          <label className="block text-[10px] font-bold text-emerald-700">
+                            Nguyên vẹn (nhập kho)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={it.orderedQty}
+                            value={it.goodQty}
+                            onChange={(e) => {
+                              const val = Math.max(
+                                0,
+                                Math.min(it.orderedQty, parseInt(e.target.value || "0", 10) || 0)
+                              );
+                              setInspectItems((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx
+                                    ? { ...row, goodQty: val, damagedQty: it.orderedQty - val }
+                                    : row
+                                )
+                              );
+                            }}
+                            className="mt-0.5 w-full rounded-lg border border-emerald-200 px-2 py-1.5 font-bold tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-rose-700">
+                            Hư hỏng / Mất
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={it.orderedQty}
+                            value={it.damagedQty}
+                            onChange={(e) => {
+                              const val = Math.max(
+                                0,
+                                Math.min(it.orderedQty, parseInt(e.target.value || "0", 10) || 0)
+                              );
+                              setInspectItems((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, damagedQty: val } : row
+                                )
+                              );
+                            }}
+                            className="mt-0.5 w-full rounded-lg border border-rose-200 px-2 py-1.5 font-bold tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. Fault Attribution */}
+              <div className="space-y-2">
+                <div className="font-bold text-slate-900">
+                  3. Xác định nguyên nhân / Lỗi đơn hoàn *
+                </div>
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 ${
+                    inspectFault === "SELLER_OR_CARRIER"
+                      ? "border-violet-600 bg-violet-50/70"
+                      : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="inspectFault"
+                    checked={inspectFault === "SELLER_OR_CARRIER"}
+                    onChange={() => setInspectFault("SELLER_OR_CARRIER")}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      Không phải lỗi kho (Khách bom / Hoàn sàn / Lỗi ĐVVC)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      • Giữ nguyên phí đóng gói & tiền hàng đã ghi nợ.<br />
+                      • Cộng số lượng <strong>Nguyên vẹn</strong> vào <strong>Kho riêng của nhà bán hàng</strong> (lần sau lên đơn lấy từ kho riêng sẽ tính tiền hàng = 0đ).
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 ${
+                    inspectFault === "WAREHOUSE_FAULT"
+                      ? "border-rose-600 bg-rose-50/70"
+                      : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="inspectFault"
+                    checked={inspectFault === "WAREHOUSE_FAULT"}
+                    onChange={() => setInspectFault("WAREHOUSE_FAULT")}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <div className="font-bold text-rose-800">
+                      Lỗi do Kho (Gửi nhầm mẫu / Thiếu hàng / Sản phẩm lỗi)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      • Hoàn <strong>100% tiền hàng + 100% phí đóng gói</strong> vào sổ công nợ đối tác.<br />
+                      • Không cộng vào Kho riêng seller.
+                    </div>
+                  </div>
+                </label>
+
+                {inspectFault === "WAREHOUSE_FAULT" && (
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={inspectRestockMain}
+                      onChange={(e) => setInspectRestockMain(e.target.checked)}
+                    />
+                    Nhập lại số lượng nguyên vẹn về Kho tổng bán sỉ
+                  </label>
+                )}
+              </div>
+
+              {/* 4. Return Note */}
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Ghi chú tình trạng hàng hoàn (hiển thị cho nhà bán hàng)
+                </label>
+                <textarea
+                  rows={2}
+                  value={inspectNote}
+                  onChange={(e) => setInspectNote(e.target.value)}
+                  placeholder="VD: Đã quay video mở kiện, hàng còn nguyên tem mác, đã nhập kho riêng cho shop..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setInspectOrder(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={savingInspect || videoUploading}
+                className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {savingInspect
+                  ? "Đang xác nhận..."
+                  : "Xác nhận kiểm hàng hoàn"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

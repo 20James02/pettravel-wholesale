@@ -13,9 +13,11 @@ export async function GET() {
 
   try {
     const buffer = Math.max(0, partner.safetyStockBuffer || 0);
+    const last30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     const [
       dropRows,
+      partnerStockRows,
       orders,
       debtLedger,
       categories,
@@ -57,6 +59,24 @@ export async function GET() {
         },
         orderBy: { createdAt: "desc" },
       }),
+      prisma.dropshipPartnerStock.findMany({
+        where: { partnerId: partner.id, qty: { gt: 0 } },
+        include: {
+          variant: {
+            select: {
+              id: true,
+              sku: true,
+              variantName: true,
+              imageUrl: true,
+              wholesalePrice: true,
+              product: {
+                select: { id: true, code: true, name: true, imageUrl: true },
+              },
+            },
+          },
+        },
+        orderBy: { updatedAt: "desc" },
+      }),
       prisma.order.findMany({
         where: {
           dropshipPartnerId: partner.id,
@@ -73,11 +93,23 @@ export async function GET() {
           shippingLabelFileName: true,
           shippingLabelStorageKey: true,
           note: true,
+          subtotal: true,
+          packingFee: true,
           totalAmount: true,
+          returnStatus: true,
+          returnFaultParty: true,
+          returnNote: true,
+          returnVideoStorageKey: true,
+          returnVideoFileName: true,
+          returnVideoExpiresAt: true,
+          returnItemsJson: true,
+          returnDisputeStatus: true,
+          returnDisputeNote: true,
           createdAt: true,
           items: {
             select: {
               id: true,
+              variantId: true,
               sku: true,
               productName: true,
               variantName: true,
@@ -85,6 +117,7 @@ export async function GET() {
               quantity: true,
               unitPrice: true,
               lineTotal: true,
+              stockSource: true,
             },
           },
         },
@@ -94,7 +127,7 @@ export async function GET() {
       prisma.dropshipDebtLedger.findMany({
         where: { partnerId: partner.id },
         orderBy: { createdAt: "desc" },
-        take: 80,
+        take: 100,
       }),
       prisma.category.findMany({
         select: { id: true, name: true, sortOrder: true },
@@ -116,11 +149,17 @@ export async function GET() {
       partner.ownerAdminTag ||
       "Admin LyePet";
 
+    const partnerStockByVariant = new Map<string, number>();
+    for (const ps of partnerStockRows) {
+      partnerStockByVariant.set(ps.variantId, ps.qty);
+    }
+
     const dropProducts = dropRows
       .map((row) => {
         const p = row.product;
         const variants = p.variants.map((v) => {
           const availableQty = Math.max(0, v.stockQty - buffer);
+          const partnerStockQty = partnerStockByVariant.get(v.id) || 0;
           const stockStatus =
             availableQty <= 0
               ? "OUT_OF_STOCK"
@@ -138,10 +177,15 @@ export async function GET() {
             wholesalePrice: v.wholesalePrice,
             tierPrices: parseTierPrices(v.tierPricesJson),
             availableQty,
+            partnerStockQty,
             stockStatus,
           };
         });
         const totalStock = variants.reduce((s, v) => s + v.availableQty, 0);
+        const totalPartnerStock = variants.reduce(
+          (s, v) => s + v.partnerStockQty,
+          0
+        );
         const minPrice =
           variants.length > 0
             ? Math.min(...variants.map((v) => v.wholesalePrice))
@@ -156,6 +200,7 @@ export async function GET() {
           categorySortOrder: p.category.sortOrder,
           minPrice,
           totalStock,
+          totalPartnerStock,
           variants,
           addedAt: row.createdAt,
         };
@@ -165,6 +210,39 @@ export async function GET() {
           a.categorySortOrder - b.categorySortOrder ||
           a.code.localeCompare(b.code, "vi", { numeric: true })
       );
+
+    // Rich 30-day & cumulative analytics for Seller Dashboard
+    const orders30d = orders.filter((o) => new Date(o.createdAt) >= last30d);
+    const validOrders30d = orders30d.filter((o) => o.status !== "CANCELLED");
+    const returnedOrders30d = validOrders30d.filter(
+      (o) => o.status === "RETURNED" || o.returnStatus !== "NONE"
+    );
+    const productSpend30d = validOrders30d.reduce((s, o) => s + o.subtotal, 0);
+    const packingFees30d = validOrders30d.reduce((s, o) => s + o.packingFee, 0);
+    const totalUnits30d = validOrders30d.reduce(
+      (s, o) => s + o.items.reduce((x, i) => x + i.quantity, 0),
+      0
+    );
+    const totalPackingFeesLedger = debtLedger
+      .filter((e) => e.type === "PACKING_FEE")
+      .reduce((s, e) => s + e.amount, 0);
+    const totalProductChargesLedger = debtLedger
+      .filter((e) => e.type === "ORDER_CHARGE")
+      .reduce((s, e) => s + e.amount, 0);
+
+    const partnerStocks = partnerStockRows.map((ps) => ({
+      id: ps.id,
+      variantId: ps.variantId,
+      qty: ps.qty,
+      sku: ps.variant.sku,
+      variantName: ps.variant.variantName,
+      imageUrl: ps.variant.imageUrl || ps.variant.product.imageUrl,
+      wholesalePrice: ps.variant.wholesalePrice,
+      productId: ps.variant.product.id,
+      productCode: ps.variant.product.code,
+      productName: ps.variant.product.name,
+      updatedAt: ps.updatedAt,
+    }));
 
     return NextResponse.json(
       {
@@ -183,6 +261,7 @@ export async function GET() {
           channels: partner.channels,
           billingNote: partner.billingNote,
           safetyStockBuffer: buffer,
+          packingFeePerItem: partner.packingFeePerItem,
           creditLimit: partner.creditLimit,
           debtBalance: partner.debtBalance,
           totalOrderedAmount: partner.totalOrderedAmount,
@@ -190,12 +269,40 @@ export async function GET() {
           adminZaloPhone,
           adminZaloName,
         },
+        analytics: {
+          orders30d: validOrders30d.length,
+          totalUnits30d,
+          productSpend30d,
+          packingFees30d,
+          returnedOrders30d: returnedOrders30d.length,
+          returnRate30d:
+            validOrders30d.length > 0
+              ? Math.round(
+                  (returnedOrders30d.length / validOrders30d.length) * 1000
+                ) / 10
+              : 0,
+          warehouseFaultCount: orders.filter(
+            (o) => o.returnFaultParty === "WAREHOUSE_FAULT"
+          ).length,
+          sellerFaultCount: orders.filter(
+            (o) => o.returnFaultParty === "SELLER_OR_CARRIER"
+          ).length,
+          partnerStockTotalUnits: partnerStocks.reduce((s, x) => s + x.qty, 0),
+          partnerStockValue: partnerStocks.reduce(
+            (s, x) => s + x.qty * x.wholesalePrice,
+            0
+          ),
+          totalPackingFeesLedger,
+          totalProductChargesLedger,
+        },
         dropProducts,
+        partnerStocks,
         orders: orders.map((o) => ({
           ...o,
           hasShippingLabel: Boolean(
             o.shippingLabelStorageKey || o.shippingLabelUrl
           ),
+          hasReturnVideo: Boolean(o.returnVideoStorageKey),
         })),
         debtLedger,
         categories,

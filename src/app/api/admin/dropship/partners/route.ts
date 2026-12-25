@@ -26,6 +26,7 @@ const createPartnerSchema = z.object({
   billingNote: z.string().trim().max(400).optional().default(""),
   internalNote: z.string().trim().max(500).optional().default(""),
   safetyStockBuffer: z.number().int().min(0).max(500).optional().default(0),
+  packingFeePerItem: z.number().int().min(0).max(500_000).optional().default(0),
   creditLimit: z.number().int().min(0).max(2_000_000_000).optional().default(0),
   rateLimitPerMin: z.number().int().min(10).max(2000).optional().default(120),
   webhookUrl: z.string().trim().max(1000).optional().default(""),
@@ -76,6 +77,10 @@ export async function GET() {
             createdAt: true,
           },
         },
+        partnerStocks: {
+          where: { qty: { gt: 0 } },
+          select: { qty: true },
+        },
         _count: {
           select: {
             orders: true,
@@ -121,14 +126,30 @@ export async function GET() {
           shippingLabelUrl: true,
           shippingLabelFileName: true,
           shippingLabelStorageKey: true,
+          subtotal: true,
+          packingFee: true,
           totalAmount: true,
+          returnStatus: true,
+          returnFaultParty: true,
+          returnNote: true,
+          returnVideoStorageKey: true,
+          returnVideoFileName: true,
+          returnVideoExpiresAt: true,
+          returnItemsJson: true,
+          returnDisputeStatus: true,
+          returnDisputeNote: true,
           createdAt: true,
           items: {
             select: {
+              id: true,
+              variantId: true,
               sku: true,
               productName: true,
               variantName: true,
               quantity: true,
+              unitPrice: true,
+              lineTotal: true,
+              stockSource: true,
               imageUrl: true,
             },
           },
@@ -160,7 +181,7 @@ export async function GET() {
           createdAt: { gte: last30d },
           status: { not: "CANCELLED" },
         },
-        _sum: { totalAmount: true },
+        _sum: { totalAmount: true, packingFee: true },
         _count: { _all: true },
       }),
       prisma.order.count({
@@ -256,8 +277,28 @@ export async function GET() {
       }
     }
 
+    const returned30dList = recentOrders.filter(
+      (o) =>
+        (o.status === "RETURNED" || o.returnStatus !== "NONE") &&
+        new Date(o.createdAt) >= last30d
+    );
+    const warehouseFault30d = returned30dList.filter(
+      (o) => o.returnFaultParty === "WAREHOUSE_FAULT"
+    ).length;
+    const sellerFault30d = returned30dList.filter(
+      (o) => o.returnFaultParty === "SELLER_OR_CARRIER"
+    ).length;
+    const disputedReturnsCount = recentOrders.filter(
+      (o) => o.returnDisputeStatus === "DISPUTED"
+    ).length;
+    const totalPartnerStockUnits = partners.reduce(
+      (s, p) => s + p.partnerStocks.reduce((x, st) => x + st.qty, 0),
+      0
+    );
+
     const totalOrders30d = orders30dStats._count._all + cancelled30dCount;
     const revenue30dVal = orders30dStats._sum.totalAmount || 0;
+    const packingFees30d = orders30dStats._sum.packingFee || 0;
     const summary = {
       totalPartners: partners.length,
       activePartners: partners.filter((p) => p.status === "ACTIVE").length,
@@ -269,6 +310,16 @@ export async function GET() {
       totalPaidAmount: partners.reduce((s, p) => s + p.totalPaidAmount, 0),
       totalOrderedAmount: partners.reduce((s, p) => s + p.totalOrderedAmount, 0),
       revenue30d: revenue30dVal,
+      packingFees30d,
+      returnedOrders30d: returned30dList.length,
+      returnRate30d:
+        orders30dStats._count._all > 0
+          ? Math.round((returned30dList.length / orders30dStats._count._all) * 1000) / 10
+          : 0,
+      warehouseFault30d,
+      sellerFault30d,
+      disputedReturnsCount,
+      totalPartnerStockUnits,
       ...(isFullAdmin
         ? {
             grossProfit30d: totalGrossProfit30d,
@@ -315,6 +366,8 @@ export async function GET() {
         ownerAdminTag: p.ownerAdminTag,
         ownerAdminColor: p.ownerAdminColor,
         safetyStockBuffer: p.safetyStockBuffer,
+        packingFeePerItem: p.packingFeePerItem,
+        partnerStockUnits: p.partnerStocks.reduce((x, st) => x + st.qty, 0),
         creditLimit: p.creditLimit,
         debtBalance: p.debtBalance,
         totalOrderedAmount: p.totalOrderedAmount,
@@ -406,6 +459,7 @@ export async function POST(request: Request) {
         ownerAdminTag: tagSnap.ownerAdminTag,
         ownerAdminColor: tagSnap.ownerAdminColor,
         safetyStockBuffer: d.safetyStockBuffer,
+        packingFeePerItem: d.packingFeePerItem,
         creditLimit: d.creditLimit,
         rateLimitPerMin: d.rateLimitPerMin,
         webhookUrl: d.webhookUrl,

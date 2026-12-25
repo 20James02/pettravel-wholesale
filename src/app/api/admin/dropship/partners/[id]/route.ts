@@ -24,6 +24,7 @@ const updatePartnerSchema = z.object({
   internalNote: z.string().trim().max(500).optional(),
   status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
   safetyStockBuffer: z.number().int().min(0).max(500).optional(),
+  packingFeePerItem: z.number().int().min(0).max(500_000).optional(),
   creditLimit: z.number().int().min(0).max(2_000_000_000).optional(),
   rateLimitPerMin: z.number().int().min(10).max(2000).optional(),
   webhookUrl: z.string().trim().max(1000).optional(),
@@ -148,6 +149,9 @@ export async function PATCH(
         ...(d.status !== undefined ? { status: d.status } : {}),
         ...(d.safetyStockBuffer !== undefined
           ? { safetyStockBuffer: d.safetyStockBuffer }
+          : {}),
+        ...(d.packingFeePerItem !== undefined
+          ? { packingFeePerItem: d.packingFeePerItem }
           : {}),
         ...(d.creditLimit !== undefined ? { creditLimit: d.creditLimit } : {}),
         ...(d.rateLimitPerMin !== undefined

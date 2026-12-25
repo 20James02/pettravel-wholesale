@@ -4,10 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArchiveRestore,
+  BarChart3,
   Check,
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Download,
   ExternalLink,
   FileText,
   KeyRound,
@@ -17,6 +20,7 @@ import {
   MessageCircle,
   Minus,
   Package,
+  PlayCircle,
   Plus,
   PlusCircle,
   RefreshCw,
@@ -39,6 +43,7 @@ interface DropVariant {
   wholesalePrice: number;
   tierPrices?: Array<{ minQty: number; price: number }>;
   availableQty: number;
+  partnerStockQty?: number;
   stockStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
 }
 
@@ -51,7 +56,37 @@ interface DropProduct {
   categoryName: string;
   minPrice: number;
   totalStock: number;
+  totalPartnerStock?: number;
   variants: DropVariant[];
+}
+
+interface PartnerStockItem {
+  id: string;
+  variantId: string;
+  qty: number;
+  sku: string;
+  variantName: string;
+  imageUrl: string;
+  wholesalePrice: number;
+  productId: string;
+  productCode: string;
+  productName: string;
+  updatedAt: string;
+}
+
+interface SellerAnalytics {
+  orders30d: number;
+  totalUnits30d: number;
+  productSpend30d: number;
+  packingFees30d: number;
+  returnedOrders30d: number;
+  returnRate30d: number;
+  warehouseFaultCount: number;
+  sellerFaultCount: number;
+  partnerStockTotalUnits: number;
+  partnerStockValue: number;
+  totalPackingFeesLedger: number;
+  totalProductChargesLedger: number;
 }
 
 interface CatalogPickProduct {
@@ -77,10 +112,22 @@ interface PortalOrder {
   shippingLabelFileName: string;
   hasShippingLabel: boolean;
   note: string;
+  subtotal: number;
+  packingFee: number;
   totalAmount: number;
+  returnStatus: string;
+  returnFaultParty: string;
+  returnNote: string;
+  hasReturnVideo: boolean;
+  returnVideoFileName: string;
+  returnVideoExpiresAt: string | null;
+  returnItemsJson: string;
+  returnDisputeStatus: string;
+  returnDisputeNote: string;
   createdAt: string;
   items: Array<{
     id: string;
+    variantId?: string | null;
     sku: string;
     productName: string;
     variantName: string;
@@ -88,6 +135,7 @@ interface PortalOrder {
     quantity: number;
     unitPrice: number;
     lineTotal: number;
+    stockSource?: string;
   }>;
 }
 
@@ -110,6 +158,7 @@ interface PartnerProfile {
   channels: string;
   billingNote: string;
   safetyStockBuffer: number;
+  packingFeePerItem: number;
   creditLimit: number;
   debtBalance: number;
   totalOrderedAmount: number;
@@ -124,6 +173,7 @@ const ORDER_STATUS_VI: Record<string, { label: string; cls: string }> = {
   PACKING: { label: "Đang đóng gói", cls: "bg-violet-100 text-violet-800" },
   SHIPPED: { label: "Đang giao hàng", cls: "bg-teal-100 text-teal-800" },
   COMPLETED: { label: "Hoàn tất", cls: "bg-emerald-100 text-emerald-800" },
+  RETURNED: { label: "Hoàn trả", cls: "bg-orange-100 text-orange-800" },
   CANCELLED: { label: "Đã hủy", cls: "bg-rose-100 text-rose-700" },
 };
 
@@ -146,12 +196,23 @@ export function DropshipPortalClient() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [partner, setPartner] = useState<PartnerProfile | null>(null);
+  const [analytics, setAnalytics] = useState<SellerAnalytics | null>(null);
   const [dropProducts, setDropProducts] = useState<DropProduct[]>([]);
+  const [partnerStocks, setPartnerStocks] = useState<PartnerStockItem[]>([]);
   const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [debtLedger, setDebtLedger] = useState<DebtEntry[]>([]);
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [fetchedAt, setFetchedAt] = useState<string>("");
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Return Video Modal & Dispute Modal state
+  const [videoOrder, setVideoOrder] = useState<PortalOrder | null>(null);
+  const [disputeOrder, setDisputeOrder] = useState<PortalOrder | null>(null);
+  const [disputeNote, setDisputeNote] = useState("");
+  const [sendingDispute, setSendingDispute] = useState(false);
+
+  // Selected quantities from Seller's Private Return Stock (0đ product cost!)
+  const [ownStockQtyMap, setOwnStockQtyMap] = useState<Record<string, number>>({});
 
   // Stock monitor filters
   const [stockSearch, setStockSearch] = useState("");
@@ -214,7 +275,9 @@ export function DropshipPortalClient() {
         return;
       }
       setPartner(data.partner);
+      setAnalytics(data.analytics || null);
       setDropProducts(data.dropProducts || []);
+      setPartnerStocks(data.partnerStocks || []);
       setOrders(data.orders || []);
       setDebtLedger(data.debtLedger || []);
       setCategories(data.categories || []);
@@ -285,8 +348,12 @@ export function DropshipPortalClient() {
     }
   };
 
-  const openQuickOrderModal = (prefillProduct?: DropProduct) => {
+  const openQuickOrderModal = (
+    prefillProduct?: DropProduct,
+    prefillOwnVariantId?: string
+  ) => {
     setSelectedQtyMap({});
+    setOwnStockQtyMap(prefillOwnVariantId ? { [prefillOwnVariantId]: 1 } : {});
     setLabelFile(null);
     setAutoDetectedHint("");
     setExternalOrderCode("");
@@ -301,6 +368,30 @@ export function DropshipPortalClient() {
         : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
     );
     setOrderModalOpen(true);
+  };
+
+  const handleSubmitDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disputeOrder || disputeNote.trim().length < 5) return;
+    setSendingDispute(true);
+    try {
+      const res = await fetch(`/api/dropship/orders/${disputeOrder.id}/dispute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: disputeNote.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể gửi phản hồi");
+        return;
+      }
+      setDisputeOrder(null);
+      setDisputeNote("");
+      showToast("ok", "Đã gửi phản hồi / khiếu nại tới Admin phụ trách!");
+      await loadPortal(true);
+    } finally {
+      setSendingDispute(false);
+    }
   };
 
   /**
@@ -423,7 +514,7 @@ export function DropshipPortalClient() {
     return { oos, low };
   }, [dropProducts]);
 
-  // All variants indexed for quick order summary
+  // All variants indexed for quick order summary (both Drop catalog & Seller's Private Return Stock)
   const allDropVariantsMap = useMemo(() => {
     const map = new Map<string, DropVariant & { productName: string; productCode: string }>();
     for (const p of dropProducts) {
@@ -431,19 +522,40 @@ export function DropshipPortalClient() {
         map.set(v.id, { ...v, productName: p.name, productCode: p.code });
       }
     }
+    for (const ps of partnerStocks) {
+      if (!map.has(ps.variantId)) {
+        map.set(ps.variantId, {
+          id: ps.variantId,
+          sku: ps.sku,
+          variantName: ps.variantName,
+          color: "",
+          size: "",
+          imageUrl: ps.imageUrl,
+          packUnit: "Cái",
+          wholesalePrice: ps.wholesalePrice,
+          availableQty: 0,
+          partnerStockQty: ps.qty,
+          stockStatus: "OUT_OF_STOCK",
+          productName: ps.productName,
+          productCode: ps.productCode,
+        });
+      }
+    }
     return map;
-  }, [dropProducts]);
+  }, [dropProducts, partnerStocks]);
 
   const selectedSummary = useMemo(() => {
     let totalUnits = 0;
-    let totalAmount = 0;
+    let subtotal = 0;
     const entries: Array<{
+      key: string;
       variantId: string;
       sku: string;
       productName: string;
       variantName: string;
       quantity: number;
       unitPrice: number;
+      stockSource: "MAIN_WAREHOUSE" | "PARTNER_RETURN_STOCK";
     }> = [];
     for (const [vid, qty] of Object.entries(selectedQtyMap)) {
       if (qty <= 0) continue;
@@ -455,18 +567,38 @@ export function DropshipPortalClient() {
         qty
       );
       totalUnits += qty;
-      totalAmount += effectiveUnitPrice * qty;
+      subtotal += effectiveUnitPrice * qty;
       entries.push({
+        key: `${vid}:MAIN`,
         variantId: vid,
         sku: v.sku,
         productName: v.productName,
         variantName: v.variantName,
         quantity: qty,
         unitPrice: effectiveUnitPrice,
+        stockSource: "MAIN_WAREHOUSE",
       });
     }
-    return { totalUnits, totalAmount, entries };
-  }, [selectedQtyMap, allDropVariantsMap]);
+    for (const [vid, qty] of Object.entries(ownStockQtyMap)) {
+      if (qty <= 0) continue;
+      const v = allDropVariantsMap.get(vid);
+      if (!v) continue;
+      totalUnits += qty;
+      entries.push({
+        key: `${vid}:OWN`,
+        variantId: vid,
+        sku: v.sku,
+        productName: v.productName,
+        variantName: v.variantName,
+        quantity: qty,
+        unitPrice: 0,
+        stockSource: "PARTNER_RETURN_STOCK",
+      });
+    }
+    const packingFee = totalUnits * Math.max(0, partner?.packingFeePerItem || 0);
+    const totalAmount = subtotal + packingFee;
+    return { totalUnits, subtotal, packingFee, totalAmount, entries };
+  }, [selectedQtyMap, ownStockQtyMap, allDropVariantsMap, partner?.packingFeePerItem]);
 
   const handleSubmitQuickOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -489,6 +621,7 @@ export function DropshipPortalClient() {
           selectedSummary.entries.map((x) => ({
             variantId: x.variantId,
             quantity: x.quantity,
+            stockSource: x.stockSource,
           }))
         )
       );
@@ -702,6 +835,81 @@ export function DropshipPortalClient() {
         </div>
       )}
 
+      {/* Modern Seller Analytics KPI Strip */}
+      {analytics && partner && (
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>Đơn Drop (30 ngày)</span>
+              <BarChart3 className="h-4 w-4 text-teal-600" />
+            </div>
+            <div className="mt-1 text-lg font-extrabold text-slate-900">
+              {analytics.orders30d} đơn{" "}
+              <span className="text-xs font-semibold text-slate-400">
+                ({analytics.totalUnits30d} SP)
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              Tiền hàng: <strong>{fmtVnd(analytics.productSpend30d)}</strong>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>Phí đóng gói (30 ngày)</span>
+              <Package className="h-4 w-4 text-blue-600" />
+            </div>
+            <div className="mt-1 text-lg font-extrabold tabular-nums text-slate-900">
+              {fmtVnd(analytics.packingFees30d)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              Đơn giá: <strong>{fmtVnd(partner.packingFeePerItem)}/SP</strong>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setTab("stock")}
+            className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3.5 text-left shadow-2xs transition-colors hover:bg-violet-50"
+          >
+            <div className="flex items-center justify-between text-[11px] font-semibold text-violet-800">
+              <span>Kho riêng (Hàng hoàn)</span>
+              <ArchiveRestore className="h-4 w-4 text-violet-600" />
+            </div>
+            <div className="mt-1 text-lg font-extrabold tabular-nums text-violet-900">
+              {analytics.partnerStockTotalUnits} SP
+            </div>
+            <div className="mt-0.5 text-[10px] text-violet-700">
+              Xuất lại 0đ tiền hàng (≈ {fmtVnd(analytics.partnerStockValue)})
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOrderStatusFilter("RETURNED");
+              setTab("orders");
+            }}
+            className="rounded-2xl border border-orange-200 bg-orange-50/50 p-3.5 text-left shadow-2xs transition-colors hover:bg-orange-50"
+          >
+            <div className="flex items-center justify-between text-[11px] font-semibold text-orange-800">
+              <span>Tỷ lệ hoàn (30 ngày)</span>
+              <AlertTriangle className="h-4 w-4 text-orange-600" />
+            </div>
+            <div className="mt-1 text-lg font-extrabold tabular-nums text-orange-900">
+              {analytics.returnRate30d}%{" "}
+              <span className="text-xs font-semibold text-orange-700">
+                ({analytics.returnedOrders30d} đơn)
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px] text-orange-800">
+              Lỗi kho: <strong>{analytics.warehouseFaultCount}</strong> · Khách/ĐVVC:{" "}
+              <strong>{analytics.sellerFaultCount}</strong>
+            </div>
+          </button>
+        </div>
+      )}
+
       {/* Desktop Tabs */}
       <div className="hidden gap-1.5 rounded-xl border border-slate-200 bg-white p-1 text-xs sm:flex">
         {[
@@ -791,6 +999,64 @@ export function DropshipPortalClient() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Seller's Private Return Stock Section */}
+          {partnerStocks.length > 0 && (
+            <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3.5 text-xs">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ArchiveRestore className="h-4 w-4 text-violet-700" />
+                  <h3 className="font-extrabold text-violet-950">
+                    Kho riêng của bạn (Hàng hoàn nguyên vẹn — {partnerStocks.reduce((s, x) => s + x.qty, 0)} SP)
+                  </h3>
+                </div>
+                <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
+                  Xuất lại 0đ tiền hàng · Chỉ tính phí đóng gói
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {partnerStocks.map((ps) => (
+                  <div
+                    key={ps.id}
+                    className="flex items-center justify-between gap-2.5 rounded-xl border border-violet-200 bg-white p-2.5"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      {ps.imageUrl && (
+                        <img
+                          src={ps.imageUrl}
+                          alt={ps.productName}
+                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-bold text-slate-900">
+                          {ps.productName}
+                        </div>
+                        <div className="truncate text-[10px] text-slate-500">
+                          <span className="font-mono font-bold text-violet-700">
+                            {ps.sku}
+                          </span>{" "}
+                          · {ps.variantName}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded-lg bg-violet-700 px-2 py-1 text-xs font-extrabold tabular-nums text-white">
+                        ×{ps.qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openQuickOrderModal(undefined, ps.variantId)}
+                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-700"
+                      >
+                        Lên đơn
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -970,6 +1236,11 @@ export function DropshipPortalClient() {
                           <div className="truncate font-mono text-[10px] text-slate-500">
                             {v.sku} · {fmtVnd(v.wholesalePrice)}
                           </div>
+                          {(v.partnerStockQty || 0) > 0 && (
+                            <div className="mt-0.5 text-[10px] font-bold text-violet-700">
+                              Kho riêng: {v.partnerStockQty} (0đ)
+                            </div>
+                          )}
                         </div>
                         <span
                           className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-extrabold tabular-nums ${
@@ -1004,6 +1275,7 @@ export function DropshipPortalClient() {
                 { v: "PACKING", label: "Đang đóng gói" },
                 { v: "SHIPPED", label: "Đang giao" },
                 { v: "COMPLETED", label: "Hoàn tất" },
+                { v: "RETURNED", label: "Hoàn trả" },
                 { v: "CANCELLED", label: "Đã hủy" },
               ].map((st) => (
                 <button
@@ -1110,15 +1382,95 @@ export function DropshipPortalClient() {
                               {it.sku}
                             </span>{" "}
                             · <strong>{it.productName}</strong> ({it.variantName})
+                            {it.stockSource === "PARTNER_RETURN_STOCK" && (
+                              <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-800">
+                                Kho riêng (0đ)
+                              </span>
+                            )}
                           </div>
                           <div className="shrink-0 font-bold tabular-nums text-slate-900">
                             ×{it.quantity} = {fmtVnd(it.lineTotal)}
                           </div>
                         </div>
                       ))}
+                      {o.packingFee > 0 && (
+                        <div className="flex items-center justify-between border-t border-dashed border-slate-100 pt-1 text-[11px] text-slate-500">
+                          <span>Phí đóng gói & in đơn:</span>
+                          <strong className="tabular-nums text-slate-800">
+                            +{fmtVnd(o.packingFee)}
+                          </strong>
+                        </div>
+                      )}
                       {o.note && (
                         <div className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
                           Ghi chú: {o.note}
+                        </div>
+                      )}
+
+                      {/* Return Inspection Result + Unboxing Video Evidence + Dispute */}
+                      {(o.status === "RETURNED" || o.returnStatus !== "NONE") && (
+                        <div className="mt-2 space-y-2 rounded-xl border border-orange-200 bg-orange-50/70 p-3 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded bg-orange-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                {o.returnStatus === "RETURN_INSPECTED"
+                                  ? "Đã kiểm hàng hoàn"
+                                  : "Đơn hoàn — Chờ kho kiểm"}
+                              </span>
+                              {o.returnFaultParty === "WAREHOUSE_FAULT" && (
+                                <span className="rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
+                                  Lỗi do Kho · Đã hoàn 100% tiền hàng & phí đóng gói
+                                </span>
+                              )}
+                              {o.returnFaultParty === "SELLER_OR_CARRIER" && (
+                                <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
+                                  Không phải lỗi kho · Hàng tốt đã nhập Kho riêng, giữ phí đóng gói
+                                </span>
+                              )}
+                              {o.returnDisputeStatus === "DISPUTED" && (
+                                <span className="rounded bg-rose-100 px-2 py-0.5 font-bold text-rose-700">
+                                  Đang chờ Admin phản hồi khiếu nại
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {o.hasReturnVideo && (
+                                <button
+                                  type="button"
+                                  onClick={() => setVideoOrder(o)}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[10px] font-bold text-white hover:bg-teal-700"
+                                >
+                                  <PlayCircle className="h-3.5 w-3.5" />
+                                  Xem / Tải Video mở hàng
+                                </button>
+                              )}
+                              {o.returnStatus === "RETURN_INSPECTED" &&
+                                o.returnFaultParty === "SELLER_OR_CARRIER" &&
+                                o.returnDisputeStatus !== "DISPUTED" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDisputeOrder(o);
+                                      setDisputeNote("");
+                                    }}
+                                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 text-[10px] font-bold text-rose-700 hover:bg-rose-50"
+                                  >
+                                    Khiếu nại / Phản hồi
+                                  </button>
+                                )}
+                            </div>
+                          </div>
+                          {o.returnNote && (
+                            <div className="text-slate-700">
+                              Biên bản kiểm hoàn: <strong>{o.returnNote}</strong>
+                            </div>
+                          )}
+                          {o.returnDisputeNote && (
+                            <div className="text-rose-700">
+                              Phản hồi của bạn: <strong>{o.returnDisputeNote}</strong>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1226,12 +1578,14 @@ export function DropshipPortalClient() {
                           }`}
                         >
                           {entry.type === "ORDER_CHARGE"
-                            ? "Ghi nợ đơn"
-                            : entry.type === "ORDER_CANCEL_REFUND"
-                              ? "Hoàn nợ hủy đơn"
-                              : entry.type === "PAYMENT_RECEIVED"
-                                ? "Đã thanh toán"
-                                : "Điều chỉnh"}
+                            ? "Tiền hàng"
+                            : entry.type === "PACKING_FEE"
+                              ? "Phí đóng gói"
+                              : entry.type === "ORDER_CANCEL_REFUND"
+                                ? "Hoàn công nợ"
+                                : entry.type === "PAYMENT_RECEIVED"
+                                  ? "Đã thanh toán"
+                                  : "Điều chỉnh"}
                         </span>
                         {entry.referenceCode && (
                           <span className="font-mono text-[10px] text-slate-500">
@@ -1560,25 +1914,42 @@ export function DropshipPortalClient() {
                       <div className="flex flex-wrap gap-1.5 rounded-xl border border-teal-200 bg-teal-50/50 p-2">
                         {selectedSummary.entries.map((entry) => (
                           <span
-                            key={entry.variantId}
-                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800"
+                            key={entry.key}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                              entry.stockSource === "PARTNER_RETURN_STOCK"
+                                ? "border-violet-300 bg-violet-50 text-violet-900"
+                                : "border-teal-200 bg-white text-slate-800"
+                            }`}
                           >
                             <strong className="font-mono text-teal-800">
                               {entry.sku}
                             </strong>
-                            <span className="max-w-[110px] truncate text-slate-500">
+                            <span className="max-w-[100px] truncate text-slate-500">
                               {entry.variantName}
                             </span>
+                            {entry.stockSource === "PARTNER_RETURN_STOCK" && (
+                              <span className="rounded bg-violet-600 px-1 py-0.5 text-[9px] font-bold text-white">
+                                Kho riêng 0đ
+                              </span>
+                            )}
                             <strong className="text-teal-700">×{entry.quantity}</strong>
                             <button
                               type="button"
-                              onClick={() =>
-                                setSelectedQtyMap((prev) => {
-                                  const next = { ...prev };
-                                  delete next[entry.variantId];
-                                  return next;
-                                })
-                              }
+                              onClick={() => {
+                                if (entry.stockSource === "PARTNER_RETURN_STOCK") {
+                                  setOwnStockQtyMap((prev) => {
+                                    const next = { ...prev };
+                                    delete next[entry.variantId];
+                                    return next;
+                                  });
+                                } else {
+                                  setSelectedQtyMap((prev) => {
+                                    const next = { ...prev };
+                                    delete next[entry.variantId];
+                                    return next;
+                                  });
+                                }
+                              }}
                               className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                             >
                               <X className="h-3 w-3" />
@@ -1669,12 +2040,26 @@ export function DropshipPortalClient() {
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
               <div className="text-xs">
-                <span className="text-slate-500">Tổng ghi nợ: </span>
-                <strong className="text-sm font-extrabold tabular-nums text-teal-800">
-                  {fmtVnd(selectedSummary.totalAmount)}
-                </strong>
+                <div className="text-[11px] text-slate-500">
+                  Tiền hàng: <strong>{fmtVnd(selectedSummary.subtotal)}</strong>
+                  {selectedSummary.packingFee > 0 && (
+                    <>
+                      {" "}
+                      + Phí đóng gói:{" "}
+                      <strong className="text-blue-700">
+                        {fmtVnd(selectedSummary.packingFee)}
+                      </strong>
+                    </>
+                  )}
+                </div>
+                <div>
+                  <span className="text-slate-600">Tổng ghi nợ: </span>
+                  <strong className="text-sm font-extrabold tabular-nums text-teal-800">
+                    {fmtVnd(selectedSummary.totalAmount)}
+                  </strong>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1758,99 +2143,161 @@ export function DropshipPortalClient() {
             <div className="flex-1 space-y-2 overflow-y-auto p-4 text-xs">
               {pickingProduct.variants.map((v) => {
                 const qty = selectedQtyMap[v.id] || 0;
+                const ownQty = ownStockQtyMap[v.id] || 0;
+                const ownAvail = v.partnerStockQty || 0;
                 const disabled = v.availableQty <= 0;
                 return (
                   <div
                     key={v.id}
-                    className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-colors ${
-                      qty > 0
-                        ? "border-teal-500 bg-teal-50/60"
-                        : disabled
+                    className={`space-y-2 rounded-xl border p-2.5 transition-colors ${
+                      qty > 0 || ownQty > 0
+                        ? "border-teal-500 bg-teal-50/50"
+                        : disabled && ownAvail <= 0
                           ? "border-slate-100 bg-slate-50 opacity-60"
                           : "border-slate-200 bg-white"
                     }`}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      {v.imageUrl && (
-                        <img
-                          src={v.imageUrl}
-                          alt={v.variantName}
-                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        {v.imageUrl && (
+                          <img
+                            src={v.imageUrl}
+                            alt={v.variantName}
+                            className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-bold text-slate-900">
+                            {v.variantName || v.sku}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            <span className="font-mono">{v.sku}</span> ·{" "}
+                            <strong className="text-teal-800">
+                              {fmtVnd(v.wholesalePrice)}
+                            </strong>{" "}
+                            · Kho tổng:{" "}
+                            <strong
+                              className={
+                                disabled ? "text-rose-600" : "text-emerald-700"
+                              }
+                            >
+                              {v.availableQty}
+                            </strong>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={disabled || qty <= 0}
+                          onClick={() =>
+                            setSelectedQtyMap((prev) => ({
+                              ...prev,
+                              [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
+                            }))
+                          }
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={v.availableQty}
+                          disabled={disabled}
+                          value={qty}
+                          onChange={(e) => {
+                            const val = Math.max(
+                              0,
+                              Math.min(
+                                v.availableQty,
+                                parseInt(e.target.value || "0", 10) || 0
+                              )
+                            );
+                            setSelectedQtyMap((prev) => ({
+                              ...prev,
+                              [v.id]: val,
+                            }));
+                          }}
+                          className="h-8 w-12 rounded-lg border border-slate-200 bg-white text-center font-bold tabular-nums"
                         />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-bold text-slate-900">
-                          {v.variantName || v.sku}
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          <span className="font-mono">{v.sku}</span> ·{" "}
-                          <strong className="text-teal-800">
-                            {fmtVnd(v.wholesalePrice)}
-                          </strong>{" "}
-                          · Tồn:{" "}
-                          <strong
-                            className={
-                              disabled ? "text-rose-600" : "text-emerald-700"
-                            }
-                          >
-                            {v.availableQty}
-                          </strong>
-                        </div>
+                        <button
+                          type="button"
+                          disabled={disabled || qty >= v.availableQty}
+                          onClick={() =>
+                            setSelectedQtyMap((prev) => ({
+                              ...prev,
+                              [v.id]: Math.min(
+                                v.availableQty,
+                                (prev[v.id] || 0) + 1
+                              ),
+                            }))
+                          }
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={disabled || qty <= 0}
-                        onClick={() =>
-                          setSelectedQtyMap((prev) => ({
-                            ...prev,
-                            [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
-                          }))
-                        }
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        max={v.availableQty}
-                        disabled={disabled}
-                        value={qty}
-                        onChange={(e) => {
-                          const val = Math.max(
-                            0,
-                            Math.min(
-                              v.availableQty,
-                              parseInt(e.target.value || "0", 10) || 0
-                            )
-                          );
-                          setSelectedQtyMap((prev) => ({
-                            ...prev,
-                            [v.id]: val,
-                          }));
-                        }}
-                        className="h-8 w-12 rounded-lg border border-slate-200 bg-white text-center font-bold tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        disabled={disabled || qty >= v.availableQty}
-                        onClick={() =>
-                          setSelectedQtyMap((prev) => ({
-                            ...prev,
-                            [v.id]: Math.min(
-                              v.availableQty,
-                              (prev[v.id] || 0) + 1
-                            ),
-                          }))
-                        }
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    {/* Private Seller Return Stock row (0đ product cost!) */}
+                    {ownAvail > 0 && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50/80 px-2.5 py-1.5">
+                        <div className="text-[11px] font-bold text-violet-900">
+                          Lấy từ Kho riêng hàng hoàn (0đ tiền hàng) · Còn:{" "}
+                          <span className="text-violet-700">{ownAvail}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={ownQty <= 0}
+                            onClick={() =>
+                              setOwnStockQtyMap((prev) => ({
+                                ...prev,
+                                [v.id]: Math.max(0, (prev[v.id] || 0) - 1),
+                              }))
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-violet-200 bg-white text-violet-800 disabled:opacity-40"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            max={ownAvail}
+                            value={ownQty}
+                            onChange={(e) => {
+                              const val = Math.max(
+                                0,
+                                Math.min(
+                                  ownAvail,
+                                  parseInt(e.target.value || "0", 10) || 0
+                                )
+                              );
+                              setOwnStockQtyMap((prev) => ({
+                                ...prev,
+                                [v.id]: val,
+                              }));
+                            }}
+                            className="h-7 w-11 rounded-lg border border-violet-200 bg-white text-center font-bold tabular-nums text-violet-900"
+                          />
+                          <button
+                            type="button"
+                            disabled={ownQty >= ownAvail}
+                            onClick={() =>
+                              setOwnStockQtyMap((prev) => ({
+                                ...prev,
+                                [v.id]: Math.min(ownAvail, (prev[v.id] || 0) + 1),
+                              }))
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-violet-200 bg-white text-violet-800 disabled:opacity-40"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1877,6 +2324,119 @@ export function DropshipPortalClient() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* RETURN UNBOXING VIDEO PLAYER MODAL */}
+      {videoOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setVideoOrder(null);
+          }}
+        >
+          <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Video mở hàng hoàn — {videoOrder.orderCode}
+                </h3>
+                {videoOrder.returnVideoExpiresAt && (
+                  <p className="text-[11px] text-amber-700">
+                    Lưu trữ tự động đến {fmtTime(videoOrder.returnVideoExpiresAt)} (hãy tải về máy nếu cần lưu lâu hơn để khiếu nại sàn)
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setVideoOrder(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="bg-black">
+              <video
+                src={`/api/dropship/orders/${videoOrder.id}/return-video`}
+                controls
+                playsInline
+                className="max-h-[65dvh] w-full"
+              />
+            </div>
+            <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs">
+              <span className="truncate text-slate-500">
+                {videoOrder.returnNote || "Tư liệu mở hàng kiểm tra tại kho LyePet"}
+              </span>
+              <a
+                href={`/api/dropship/orders/${videoOrder.id}/return-video`}
+                download={videoOrder.returnVideoFileName || `return-${videoOrder.orderCode}.mp4`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Tải video về máy
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SELLER RETURN DISPUTE / FEEDBACK MODAL */}
+      {disputeOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !sendingDispute) {
+              setDisputeOrder(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleSubmitDispute}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-sm font-bold text-slate-900">
+                Gửi phản hồi / Khiếu nại đơn hoàn {disputeOrder.orderCode}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDisputeOrder(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-2 text-[11px] text-slate-600">
+              Nếu bạn cho rằng đơn hoàn là do lỗi kho (gửi nhầm mẫu/size hoặc hàng lỗi), hãy mô tả chi tiết để Admin xem lại video và cập nhật lại công nợ cho bạn.
+            </p>
+            <textarea
+              required
+              minLength={5}
+              rows={4}
+              value={disputeNote}
+              onChange={(e) => setDisputeNote(e.target.value)}
+              placeholder="VD: Trên video mở hàng thấy kho giao nhầm màu xanh thay vì hồng..."
+              className="w-full rounded-xl border border-slate-200 p-3 text-xs focus:border-teal-600 focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDisputeOrder(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={sendingDispute || disputeNote.trim().length < 5}
+                className="rounded-xl bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {sendingDispute ? "Đang gửi..." : "Gửi khiếu nại tới Admin"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

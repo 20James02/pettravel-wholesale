@@ -77,6 +77,23 @@ export async function POST(
 
     for (const item of order.items) {
       if (!item.variantId) continue;
+      if (item.stockSource === "PARTNER_RETURN_STOCK") {
+        await tx.dropshipPartnerStock.upsert({
+          where: {
+            partnerId_variantId: {
+              partnerId: partner.id,
+              variantId: item.variantId,
+            },
+          },
+          update: { qty: { increment: item.quantity } },
+          create: {
+            partnerId: partner.id,
+            variantId: item.variantId,
+            qty: item.quantity,
+          },
+        });
+        continue;
+      }
       await tx.$executeRaw`
         UPDATE "ProductVariant"
         SET

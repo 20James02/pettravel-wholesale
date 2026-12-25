@@ -293,6 +293,7 @@ model ProductVariant {
   stockStatus    String      @default("IN_STOCK") // IN_STOCK | LOW_STOCK | OUT_OF_STOCK | INCOMING
   isActive       Boolean     @default(true)
   orderItems     OrderItem[]
+  partnerStocks  DropshipPartnerStock[]
 
   @@index([productId])
   @@index([sku])
@@ -369,6 +370,21 @@ model Order {
   shippingLabelFileName   String               @default("")
   shippingLabelStorageKey String               @default("")
   shippingLabelMimeType   String               @default("")
+  // Dropship Packing Fee & Return / Unboxing Video workflow
+  packingFee              Int                  @default(0)
+  returnStatus            String               @default("NONE") // NONE | RETURN_PENDING | RETURN_INSPECTED
+  returnFaultParty        String               @default("") // SELLER_OR_CARRIER | WAREHOUSE_FAULT
+  returnNote              String               @default("")
+  returnVideoStorageKey   String               @default("")
+  returnVideoFileName     String               @default("")
+  returnVideoMimeType     String               @default("")
+  returnVideoExpiresAt    DateTime?
+  returnInspectedAt       DateTime?
+  returnInspectedById     String?
+  returnItemsJson         String               @default("[]") // [{ orderItemId, sku, variantId, orderedQty, goodQty, damagedQty, conditionNote }]
+  returnDisputeStatus     String               @default("NONE") // NONE | DISPUTED | RESOLVED
+  returnDisputeNote       String               @default("")
+  returnDisputeAt         DateTime?
   debtEntries             DropshipDebtLedger[]
   items                   OrderItem[]
   createdAt               DateTime             @default(now())
@@ -404,6 +420,7 @@ model OrderItem {
   unitPrice   Int
   unitCost    Int             @default(0) // Snapshotted from ProductVariant.costPrice at order time
   lineTotal   Int
+  stockSource String          @default("MAIN_WAREHOUSE") // MAIN_WAREHOUSE | PARTNER_RETURN_STOCK
   note        String          @default("")
 
   @@index([orderId])
@@ -482,6 +499,7 @@ model DropshipPartner {
   ownerAdminTag      String                    @default("")
   ownerAdminColor    String                    @default("")
   safetyStockBuffer  Int                       @default(0)
+  packingFeePerItem  Int                       @default(0) // Packing & label print fee per unit (VND)
   creditLimit        Int                       @default(0) // 0 = unlimited; >0 = max unpaid debt
   debtBalance        Int                       @default(0)
   totalOrderedAmount Int                       @default(0)
@@ -498,6 +516,7 @@ model DropshipPartner {
   apiLogs            DropshipApiLog[]
   skuMappings        DropshipSkuMapping[]
   dropProducts       DropshipPartnerProduct[]
+  partnerStocks      DropshipPartnerStock[]
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
 
@@ -620,4 +639,18 @@ model DropshipPartnerProduct {
 
   @@unique([partnerId, productId])
   @@index([partnerId, createdAt])
+}
+
+model DropshipPartnerStock {
+  id        String          @id @default(cuid())
+  partnerId String
+  partner   DropshipPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   ProductVariant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  qty       Int             @default(0)
+  updatedAt DateTime        @updatedAt
+  createdAt DateTime        @default(now())
+
+  @@unique([partnerId, variantId])
+  @@index([partnerId, qty])
 }

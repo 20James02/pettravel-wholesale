@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
 import { deliverWebhookToPartner } from "@/lib/dropship";
+import { deleteReturnVideo } from "@/lib/return-video-storage";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -95,7 +96,32 @@ export async function GET(req: NextRequest) {
     if (res.ok) retrySucceeded += 1;
   }
 
-  // 2. Prune expired idempotency keys & old telemetry logs (> 30 days)
+  // 2. Prune expired idempotency keys, old telemetry logs (> 30 days), and expired return unboxing videos (> 15 days)
+  const expiredVideoOrders = await prisma.order.findMany({
+    where: {
+      returnVideoStorageKey: { not: "" },
+      returnVideoExpiresAt: { lt: now },
+    },
+    select: { id: true, returnVideoStorageKey: true },
+    take: 50,
+  });
+
+  let prunedReturnVideos = 0;
+  for (const ord of expiredVideoOrders) {
+    await deleteReturnVideo(ord.returnVideoStorageKey).catch(() => {});
+    await prisma.order
+      .update({
+        where: { id: ord.id },
+        data: {
+          returnVideoStorageKey: "",
+          returnVideoFileName: "",
+          returnVideoMimeType: "",
+        },
+      })
+      .catch(() => {});
+    prunedReturnVideos += 1;
+  }
+
   const [prunedIdempotency, prunedLogs, prunedWebhooks] = await Promise.all([
     prisma.dropshipIdempotencyKey.deleteMany({
       where: { expiresAt: { lt: now } },
@@ -119,6 +145,7 @@ export async function GET(req: NextRequest) {
       idempotencyKeys: prunedIdempotency.count,
       apiLogs: prunedLogs.count,
       webhookDeliveries: prunedWebhooks.count,
+      returnVideos: prunedReturnVideos,
     },
   });
 }

@@ -30,6 +30,10 @@ const itemsSchema = z
     z.object({
       variantId: z.string().min(1),
       quantity: z.number().int().positive().max(10_000),
+      stockSource: z
+        .enum(["MAIN_WAREHOUSE", "PARTNER_RETURN_STOCK"])
+        .optional()
+        .default("MAIN_WAREHOUSE"),
     })
   )
   .min(1, "Vui lòng chọn ít nhất 1 phân loại sản phẩm")
@@ -141,15 +145,33 @@ export async function POST(request: Request) {
       );
     }
 
-    // Aggregate duplicate variantIds
-    const aggMap = new Map<string, number>();
+    // Aggregate duplicate (variantId + stockSource)
+    const aggMap = new Map<
+      string,
+      {
+        variantId: string;
+        quantity: number;
+        stockSource: "MAIN_WAREHOUSE" | "PARTNER_RETURN_STOCK";
+      }
+    >();
     for (const it of itemsParsed.data) {
-      aggMap.set(it.variantId, (aggMap.get(it.variantId) || 0) + it.quantity);
+      const key = `${it.variantId}::${it.stockSource}`;
+      const prev = aggMap.get(key);
+      if (prev) {
+        prev.quantity += it.quantity;
+      } else {
+        aggMap.set(key, {
+          variantId: it.variantId,
+          quantity: it.quantity,
+          stockSource: it.stockSource,
+        });
+      }
     }
-    const variantIds = Array.from(aggMap.keys());
+    const aggregatedEntries = Array.from(aggMap.values());
+    const variantIds = Array.from(new Set(aggregatedEntries.map((x) => x.variantId)));
 
-    // Fetch variants & verify they belong to active products in partner's Drop catalog
-    const [dbVariants, dropLinks] = await Promise.all([
+    // Fetch variants, partner's curated Drop products, AND partner's private return stock
+    const [dbVariants, dropLinks, partnerStockRows] = await Promise.all([
       prisma.productVariant.findMany({
         where: {
           id: { in: variantIds },
@@ -162,9 +184,14 @@ export async function POST(request: Request) {
         where: { partnerId: partner.id },
         select: { productId: true },
       }),
+      prisma.dropshipPartnerStock.findMany({
+        where: { partnerId: partner.id, variantId: { in: variantIds } },
+        select: { variantId: true, qty: true },
+      }),
     ]);
 
     const dropProductSet = new Set(dropLinks.map((d) => d.productId));
+    const partnerStockMap = new Map(partnerStockRows.map((s) => [s.variantId, s.qty]));
     const variantMap = new Map(dbVariants.map((v) => [v.id, v]));
     const buffer = Math.max(0, partner.safetyStockBuffer || 0);
 
@@ -180,46 +207,75 @@ export async function POST(request: Request) {
       unitPrice: number;
       unitCost: number;
       lineTotal: number;
+      stockSource: "MAIN_WAREHOUSE" | "PARTNER_RETURN_STOCK";
     }> = [];
 
-    for (const [vid, qty] of aggMap.entries()) {
-      const v = variantMap.get(vid);
+    for (const entry of aggregatedEntries) {
+      const v = variantMap.get(entry.variantId);
       if (!v) {
         return NextResponse.json(
           { error: "Có phân loại sản phẩm không tồn tại hoặc đã ngừng bán" },
           { status: 400 }
         );
       }
-      if (!dropProductSet.has(v.product.id)) {
-        return NextResponse.json(
-          { error: `Sản phẩm "${v.product.name}" chưa nằm trong danh mục Drop của bạn` },
-          { status: 400 }
-        );
+      if (entry.stockSource === "PARTNER_RETURN_STOCK") {
+        const ownAvail = partnerStockMap.get(v.id) || 0;
+        if (ownAvail < entry.quantity) {
+          return NextResponse.json(
+            {
+              error: `Kho riêng của bạn cho SKU ${v.sku} chỉ còn ${ownAvail} (bạn chọn ${entry.quantity})`,
+            },
+            { status: 409 }
+          );
+        }
+        // Items pulled from Seller's private return warehouse cost 0 VND for product (only packing fee applies!)
+        orderItemsData.push({
+          variantId: v.id,
+          sku: v.sku,
+          productCode: v.product.code,
+          productName: v.product.name,
+          variantName: v.variantName,
+          imageUrl: v.imageUrl || v.product.imageUrl,
+          packUnit: v.packUnit,
+          quantity: entry.quantity,
+          unitPrice: 0,
+          unitCost: 0,
+          lineTotal: 0,
+          stockSource: "PARTNER_RETURN_STOCK",
+        });
+      } else {
+        if (!dropProductSet.has(v.product.id)) {
+          return NextResponse.json(
+            { error: `Sản phẩm "${v.product.name}" chưa nằm trong danh mục Drop của bạn` },
+            { status: 400 }
+          );
+        }
+        const available = Math.max(0, v.stockQty - buffer);
+        if (available < entry.quantity) {
+          return NextResponse.json(
+            {
+              error: `SKU ${v.sku} (${v.variantName}) chỉ còn ${available} khả dụng (bạn chọn ${entry.quantity})`,
+            },
+            { status: 409 }
+          );
+        }
+        const tiers = parseTierPrices(v.tierPricesJson);
+        const unitPrice = getEffectiveUnitPrice(v.wholesalePrice, tiers, entry.quantity);
+        orderItemsData.push({
+          variantId: v.id,
+          sku: v.sku,
+          productCode: v.product.code,
+          productName: v.product.name,
+          variantName: v.variantName,
+          imageUrl: v.imageUrl || v.product.imageUrl,
+          packUnit: v.packUnit,
+          quantity: entry.quantity,
+          unitPrice,
+          unitCost: v.costPrice || 0,
+          lineTotal: unitPrice * entry.quantity,
+          stockSource: "MAIN_WAREHOUSE",
+        });
       }
-      const available = Math.max(0, v.stockQty - buffer);
-      if (available < qty) {
-        return NextResponse.json(
-          {
-            error: `SKU ${v.sku} (${v.variantName}) chỉ còn ${available} khả dụng (bạn chọn ${qty})`,
-          },
-          { status: 409 }
-        );
-      }
-      const tiers = parseTierPrices(v.tierPricesJson);
-      const unitPrice = getEffectiveUnitPrice(v.wholesalePrice, tiers, qty);
-      orderItemsData.push({
-        variantId: v.id,
-        sku: v.sku,
-        productCode: v.product.code,
-        productName: v.product.name,
-        variantName: v.variantName,
-        imageUrl: v.imageUrl || v.product.imageUrl,
-        packUnit: v.packUnit,
-        quantity: qty,
-        unitPrice,
-        unitCost: v.costPrice || 0,
-        lineTotal: unitPrice * qty,
-      });
     }
 
     const orderCode = generateOrderCode();
@@ -251,8 +307,10 @@ export async function POST(request: Request) {
     await saveShippingLabel(storageKey, fileBuf, detected.mime);
     savedStorageKey = storageKey;
 
+    const totalUnits = orderItemsData.reduce((s, i) => s + i.quantity, 0);
     const subtotal = orderItemsData.reduce((s, i) => s + i.lineTotal, 0);
-    const totalAmount = subtotal;
+    const packingFee = totalUnits * Math.max(0, partner.packingFeePerItem || 0);
+    const totalAmount = subtotal + packingFee;
 
     const timeline = [
       {
@@ -300,6 +358,22 @@ export async function POST(request: Request) {
       }> = [];
 
       for (const item of orderItemsData) {
+        if (item.stockSource === "PARTNER_RETURN_STOCK") {
+          const affectedOwn = await tx.$executeRaw`
+            UPDATE "DropshipPartnerStock"
+            SET "qty" = "qty" - ${item.quantity}, "updatedAt" = NOW()
+            WHERE "partnerId" = ${partner.id}
+              AND "variantId" = ${item.variantId}
+              AND "qty" >= ${item.quantity}
+          `;
+          if (Number(affectedOwn) === 0) {
+            throw new PortalStockError(
+              `Kho riêng cho SKU ${item.sku} vừa thay đổi, không đủ số lượng yêu cầu`
+            );
+          }
+          continue;
+        }
+
         const minRequired = item.quantity + buffer;
         const affected = await tx.$executeRaw`
           UPDATE "ProductVariant"
@@ -359,6 +433,7 @@ export async function POST(request: Request) {
           shippingLabelMimeType: detected.mime,
           note,
           subtotal,
+          packingFee,
           discountAmount: 0,
           shippingFee: 0,
           depositAmount: 0,
@@ -377,23 +452,42 @@ export async function POST(request: Request) {
               unitPrice: i.unitPrice,
               unitCost: i.unitCost,
               lineTotal: i.lineTotal,
+              stockSource: i.stockSource,
             })),
           },
         },
       });
 
-      await tx.dropshipDebtLedger.create({
-        data: {
-          partnerId: partner.id,
-          orderId: createdOrder.id,
-          type: "ORDER_CHARGE",
-          amount: totalAmount,
-          balanceAfter: newDebtBalance,
-          referenceCode: orderCode,
-          note: `Đơn Dropship ${orderCode} (File vận đơn: ${cleanFileName})`,
-          actorUserId: user.id,
-        },
-      });
+      // Record separate clear ledger entries: Product Cost (ORDER_CHARGE) & Packing Fee (PACKING_FEE)
+      const balanceBeforePacking = newDebtBalance - packingFee;
+      if (subtotal > 0) {
+        await tx.dropshipDebtLedger.create({
+          data: {
+            partnerId: partner.id,
+            orderId: createdOrder.id,
+            type: "ORDER_CHARGE",
+            amount: subtotal,
+            balanceAfter: balanceBeforePacking,
+            referenceCode: orderCode,
+            note: `Tiền hàng đơn Dropship ${orderCode} (File vận đơn: ${cleanFileName})`,
+            actorUserId: user.id,
+          },
+        });
+      }
+      if (packingFee > 0) {
+        await tx.dropshipDebtLedger.create({
+          data: {
+            partnerId: partner.id,
+            orderId: createdOrder.id,
+            type: "PACKING_FEE",
+            amount: packingFee,
+            balanceAfter: newDebtBalance,
+            referenceCode: orderCode,
+            note: `Phí đóng gói & in đơn ${orderCode} (${totalUnits} SP × ${partner.packingFeePerItem.toLocaleString("vi-VN")}đ)`,
+            actorUserId: user.id,
+          },
+        });
+      }
 
       return { createdOrder, newDebtBalance, updatedVariants };
     });
