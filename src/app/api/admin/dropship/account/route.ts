@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPermission } from "@/lib/auth";
-import { canAccessDropshipPartner } from "@/lib/dropship";
+import {
+  canAccessDropshipPartner,
+  getEffectiveAdminOwnerId,
+} from "@/lib/dropship";
+import { isAdminPortalRole } from "@/lib/rbac";
 import { recordAuditLog } from "@/lib/audit";
 import {
   getClientMeta,
@@ -20,6 +24,14 @@ const accountActionSchema = z.discriminatedUnion("action", [
     email: z.string().trim().max(120).optional().default(""),
     fullName: z.string().trim().min(2).max(120).optional(),
     password: z.string().min(8, "Mật khẩu tối thiểu 8 ký tự").max(64),
+    confirmSyncExisting: z.boolean().optional().default(false),
+    targetRole: z.enum(["DROPSHIP", "CUSTOMER"]).optional().default("DROPSHIP"),
+    resetPasswordOnSync: z.boolean().optional().default(false),
+  }),
+  z.object({
+    action: z.literal("SWITCH_ROLE"),
+    partnerId: z.string().min(1),
+    targetRole: z.enum(["DROPSHIP", "CUSTOMER"]),
   }),
   z.object({
     action: z.literal("RESET_PASSWORD"),
@@ -63,11 +75,12 @@ export async function POST(request: Request) {
     }
 
     const { ipAddress, userAgent } = getClientMeta(request);
+    const effectiveOwnerId = getEffectiveAdminOwnerId(auth.user);
 
     if (d.action === "CREATE") {
       if (partner.loginUserId) {
         return NextResponse.json(
-          { error: "Đối tác này đã được cấp tài khoản đăng nhập. Hãy dùng tính năng Đặt lại mật khẩu." },
+          { error: "Đối tác này đã được cấp tài khoản đăng nhập. Hãy dùng tính năng Quản lý tài khoản." },
           { status: 409 }
         );
       }
@@ -75,16 +88,155 @@ export async function POST(request: Request) {
       const cleanPhone = normalizePhone(d.phone) || d.phone.replace(/\s+/g, "");
       const cleanEmail = d.email ? d.email.toLowerCase() : null;
 
-      const existingPhone = await prisma.user.findUnique({
+      const existingPhoneUser = await prisma.user.findUnique({
         where: { phone: cleanPhone },
-        select: { id: true, role: true },
+        include: {
+          dropshipPartner: { select: { id: true, code: true, name: true } },
+          _count: { select: { orders: true } },
+        },
       });
-      if (existingPhone) {
-        return NextResponse.json(
-          { error: `Số điện thoại ${cleanPhone} đã được sử dụng cho một tài khoản khác` },
-          { status: 409 }
-        );
+
+      if (existingPhoneUser) {
+        // Never allow converting Admin / Staff / SuperAdmin accounts
+        if (existingPhoneUser.isSuperAdmin || isAdminPortalRole(existingPhoneUser.role)) {
+          return NextResponse.json(
+            {
+              error: `Số điện thoại ${cleanPhone} thuộc tài khoản Quản trị / Nhân viên, không thể chuyển sang Dropship`,
+            },
+            { status: 409 }
+          );
+        }
+
+        // Prevent hijacking a login already linked to another DropshipPartner
+        if (
+          existingPhoneUser.dropshipPartner &&
+          existingPhoneUser.dropshipPartner.id !== partner.id
+        ) {
+          return NextResponse.json(
+            {
+              error: `Số điện thoại ${cleanPhone} đã gắn với đối tác Dropship khác (${existingPhoneUser.dropshipPartner.name} - ${existingPhoneUser.dropshipPartner.code})`,
+            },
+            { status: 409 }
+          );
+        }
+
+        // Enforce multi-admin branch isolation for existing dealer accounts
+        if (
+          !auth.user.isSuperAdmin &&
+          existingPhoneUser.ownerAdminId &&
+          effectiveOwnerId &&
+          existingPhoneUser.ownerAdminId !== effectiveOwnerId
+        ) {
+          return NextResponse.json(
+            {
+              error: `Tài khoản đại lý ${cleanPhone} đang thuộc quyền quản lý của nhánh Admin khác`,
+            },
+            { status: 403 }
+          );
+        }
+
+        // Step 1: Ask Admin to confirm syncing profile & choosing target role (CUSTOMER vs DROPSHIP)
+        if (!d.confirmSyncExisting) {
+          return NextResponse.json({
+            ok: false,
+            needsConfirmation: true,
+            existingUser: {
+              id: existingPhoneUser.id,
+              fullName: existingPhoneUser.fullName,
+              shopName: existingPhoneUser.shopName,
+              phone: existingPhoneUser.phone,
+              zaloPhone: existingPhoneUser.zaloPhone,
+              email: existingPhoneUser.email,
+              address: existingPhoneUser.address,
+              role: existingPhoneUser.role,
+              status: existingPhoneUser.status,
+              orderCount: existingPhoneUser._count.orders,
+            },
+          });
+        }
+
+        // Step 2: Confirmed — sync profile 2-way & link account with Admin's chosen role
+        const finalRole = d.targetRole;
+        const shouldRevokeSessions =
+          existingPhoneUser.role !== finalRole || d.resetPasswordOnSync;
+        const newHash = d.resetPasswordOnSync
+          ? await hashPassword(d.password)
+          : null;
+
+        const syncedUser = await prisma.$transaction(async (tx) => {
+          const updatedUser = await tx.user.update({
+            where: { id: existingPhoneUser.id },
+            data: {
+              role: finalRole,
+              zaloPhone: existingPhoneUser.zaloPhone || partner.zaloPhone || cleanPhone,
+              address: existingPhoneUser.address || partner.address || "",
+              ...(newHash
+                ? {
+                    passwordHash: newHash,
+                    mustChangePassword: true,
+                    failedLoginAttempts: 0,
+                    lockedUntil: null,
+                  }
+                : {}),
+            },
+            select: {
+              id: true,
+              phone: true,
+              email: true,
+              fullName: true,
+              role: true,
+              status: true,
+              mustChangePassword: true,
+            },
+          });
+
+          // Sync missing profile fields from existing dealer into DropshipPartner
+          await tx.dropshipPartner.update({
+            where: { id: partner.id },
+            data: {
+              loginUserId: existingPhoneUser.id,
+              contactName: partner.contactName || existingPhoneUser.fullName,
+              zaloPhone:
+                partner.zaloPhone || existingPhoneUser.zaloPhone || existingPhoneUser.phone,
+              phone: partner.phone || existingPhoneUser.phone,
+              email: partner.email || existingPhoneUser.email || "",
+              address: partner.address || existingPhoneUser.address || "",
+            },
+          });
+
+          if (shouldRevokeSessions) {
+            await tx.userSession.updateMany({
+              where: { userId: existingPhoneUser.id, revokedAt: null },
+              data: { revokedAt: new Date() },
+            });
+          }
+
+          return updatedUser;
+        });
+
+        await recordAuditLog({
+          actorUserId: auth.user.id,
+          targetUserId: existingPhoneUser.id,
+          action: "ADMIN_UPDATED_ACCOUNT",
+          ipAddress,
+          userAgent,
+          metadata: {
+            operation: "SYNC_EXISTING_DEALER_TO_DROPSHIP",
+            partnerId: partner.id,
+            partnerCode: partner.code,
+            fromRole: existingPhoneUser.role,
+            toRole: finalRole,
+            resetPassword: d.resetPasswordOnSync,
+          },
+        });
+
+        return NextResponse.json({
+          ok: true,
+          synced: true,
+          user: syncedUser,
+        });
       }
+
       if (cleanEmail) {
         const existingEmail = await prisma.user.findUnique({
           where: { email: cleanEmail },
@@ -120,6 +272,7 @@ export async function POST(request: Request) {
             phone: true,
             email: true,
             fullName: true,
+            role: true,
             status: true,
             mustChangePassword: true,
           },
@@ -157,6 +310,46 @@ export async function POST(request: Request) {
       );
     }
 
+    if (d.action === "SWITCH_ROLE") {
+      if (
+        partner.loginUser.isSuperAdmin ||
+        isAdminPortalRole(partner.loginUser.role)
+      ) {
+        return NextResponse.json(
+          { error: "Không thể đổi vai trò tài khoản Quản trị / Nhân viên" },
+          { status: 403 }
+        );
+      }
+
+      const fromRole = partner.loginUser.role;
+      await prisma.$transaction([
+        prisma.user.update({
+          where: { id: partner.loginUserId },
+          data: { role: d.targetRole },
+        }),
+        prisma.userSession.updateMany({
+          where: { userId: partner.loginUserId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+      ]);
+
+      await recordAuditLog({
+        actorUserId: auth.user.id,
+        targetUserId: partner.loginUserId,
+        action: "ADMIN_UPDATED_ACCOUNT",
+        ipAddress,
+        userAgent,
+        metadata: {
+          operation: "SWITCH_ROLE",
+          partnerCode: partner.code,
+          fromRole,
+          toRole: d.targetRole,
+        },
+      });
+
+      return NextResponse.json({ ok: true, role: d.targetRole });
+    }
+
     if (d.action === "RESET_PASSWORD") {
       const passwordHash = await hashPassword(d.password);
       await prisma.$transaction([
@@ -181,7 +374,7 @@ export async function POST(request: Request) {
         action: "ADMIN_RESET_PASSWORD",
         ipAddress,
         userAgent,
-        metadata: { role: "DROPSHIP", partnerCode: partner.code },
+        metadata: { role: partner.loginUser.role, partnerCode: partner.code },
       });
 
       return NextResponse.json({ ok: true });
@@ -210,7 +403,7 @@ export async function POST(request: Request) {
       action: isActive ? "ADMIN_ACTIVATED_ACCOUNT" : "ADMIN_SUSPENDED_ACCOUNT",
       ipAddress,
       userAgent,
-      metadata: { role: "DROPSHIP", partnerCode: partner.code },
+      metadata: { role: partner.loginUser.role, partnerCode: partner.code },
     });
 
     return NextResponse.json({ ok: true, status: d.status });

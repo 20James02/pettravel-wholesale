@@ -55,6 +55,7 @@ export async function GET() {
             phone: true,
             email: true,
             fullName: true,
+            role: true,
             status: true,
             mustChangePassword: true,
             lastLoginAt: true,
