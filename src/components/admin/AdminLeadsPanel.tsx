@@ -9,6 +9,8 @@ import {
   Check,
   RefreshCw,
   Sparkles,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { formatDateTimeVN } from "@/lib/text";
 import {
@@ -44,7 +46,9 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
 export function AdminLeadsPanel() {
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "NEW" | "CONTACTED" | "CONVERTED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"NEW" | "CONTACTED" | "CONVERTED" | "ALL">("NEW");
+  const [showHistory, setShowHistory] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [convertedCreds, setConvertedCreds] = useState<{
     shopName: string;
@@ -72,9 +76,11 @@ export function AdminLeadsPanel() {
   }, []);
 
   const newCount = leads.filter((l) => l.status === "NEW").length;
+  const activeFilter = showHistory ? statusFilter : "NEW";
   const visible = leads.filter((l) =>
-    statusFilter === "ALL" ? l.status !== "ARCHIVED" : l.status === statusFilter
+    activeFilter === "ALL" ? l.status !== "ARCHIVED" : l.status === activeFilter
   );
+  const isCompactEmpty = !showHistory && !loading && newCount === 0 && !convertedCreds;
 
   const handleAction = async (
     lead: LeadRow,
@@ -119,40 +125,89 @@ export function AdminLeadsPanel() {
   };
 
   return (
-    <section className="space-y-3 rounded-2xl border border-teal-200 bg-white p-4 text-xs shadow-xs">
+    <section
+      className={`rounded-2xl border bg-white text-xs shadow-xs transition-all ${
+        newCount > 0 ? "border-teal-300" : "border-slate-200"
+      } ${isCompactEmpty || collapsed ? "px-3.5 py-2.5" : "space-y-2.5 p-3.5"}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-teal-700" />
-          <h2 className="text-sm font-bold text-slate-900">
-            Khách sỉ đăng ký từ Web (Leads)
+          <h2 className="text-xs font-bold text-slate-900 sm:text-sm">
+            Yêu cầu cấp tài khoản mới
           </h2>
-          {newCount > 0 && (
+          {newCount > 0 ? (
             <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
               {newCount} mới
             </span>
+          ) : (
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+              {loading ? "Đang tải..." : "Không có yêu cầu mới"}
+            </span>
           )}
         </div>
+
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["ALL", "NEW", "CONTACTED", "CONVERTED"] as const).map((st) => (
+          {showHistory && (
+            <div className="flex flex-wrap items-center gap-1">
+              {(["NEW", "CONTACTED", "CONVERTED", "ALL"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
+                    statusFilter === st
+                      ? "bg-teal-700 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-600"
+                  }`}
+                >
+                  {st === "NEW"
+                    ? `Mới (${newCount})`
+                    : st === "CONTACTED"
+                      ? "Đã liên hệ"
+                      : st === "CONVERTED"
+                        ? "Đã mở TK"
+                        : "Tất cả"}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (showHistory) {
+                setShowHistory(false);
+                setStatusFilter("NEW");
+              } else {
+                setShowHistory(true);
+                setCollapsed(false);
+                setStatusFilter("ALL");
+              }
+            }}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+          >
+            {showHistory ? "Chỉ xem yêu cầu mới" : `Lịch sử (${leads.length})`}
+          </button>
+
+          {newCount > 0 && !showHistory && (
             <button
-              key={st}
               type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                statusFilter === st
-                  ? "bg-teal-700 text-white"
-                  : "border border-slate-200 bg-slate-50 text-slate-600"
-              }`}
+              onClick={() => setCollapsed((c) => !c)}
+              className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
             >
-              {st === "ALL"
-                ? "Tất cả"
-                : st === "NEW"
-                  ? "Mới"
-                  : st === "CONTACTED"
-                    ? "Đã liên hệ"
-                    : "Đã mở TK"}
+              {collapsed ? (
+                <>
+                  Mở <ChevronDown className="h-3 w-3" />
+                </>
+              ) : (
+                <>
+                  Gọn <ChevronUp className="h-3 w-3" />
+                </>
+              )}
             </button>
-          ))}
+          )}
+
           <button
             type="button"
             onClick={loadLeads}
@@ -165,7 +220,7 @@ export function AdminLeadsPanel() {
       </div>
 
       {convertedCreds && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
           <div>
             <div className="font-bold">
               <CheckCircle2 className="mr-1 inline h-4 w-4 text-emerald-600" />
@@ -194,14 +249,14 @@ export function AdminLeadsPanel() {
         </div>
       )}
 
-      {visible.length === 0 ? (
-        <p className="py-3 text-center text-slate-400">
+      {!collapsed && !isCompactEmpty && (visible.length === 0 ? (
+        <p className="py-2 text-center text-[11px] text-slate-400">
           {loading
-            ? "Đang tải danh sách đăng ký sỉ..."
+            ? "Đang tải..."
             : "Chưa có yêu cầu đăng ký sỉ nào ở trạng thái này."}
         </p>
       ) : (
-        <div className="divide-y divide-slate-100">
+        <div className="max-h-[360px] divide-y divide-slate-100 overflow-y-auto pr-1">
           {visible.map((lead) => (
             <div
               key={lead.id}
@@ -307,7 +362,7 @@ export function AdminLeadsPanel() {
             </div>
           ))}
         </div>
-      )}
+      ))}
     </section>
   );
 }
