@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Film,
   KeyRound,
   Layers,
   Loader2,
@@ -192,7 +193,10 @@ function fmtTime(iso: string) {
 
 export function DropshipPortalClient() {
   const router = useRouter();
-  const [tab, setTab] = useState<"stock" | "orders" | "debt" | "catalog">("stock");
+  const [tab, setTab] = useState<
+    "stock" | "private_stock" | "orders" | "debt" | "catalog"
+  >("stock");
+  const [privateStockSearch, setPrivateStockSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [partner, setPartner] = useState<PartnerProfile | null>(null);
@@ -869,7 +873,7 @@ export function DropshipPortalClient() {
 
           <button
             type="button"
-            onClick={() => setTab("stock")}
+            onClick={() => setTab("private_stock")}
             className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3.5 text-left shadow-2xs transition-colors hover:bg-violet-50"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-violet-800">
@@ -911,9 +915,14 @@ export function DropshipPortalClient() {
       )}
 
       {/* Desktop Tabs */}
-      <div className="hidden gap-1.5 rounded-xl border border-slate-200 bg-white p-1 text-xs sm:flex">
+      <div className="hidden gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 text-xs sm:flex">
         {[
-          { id: "stock", label: `Kho Drop & Tồn kho (${dropProducts.length})`, icon: Layers },
+          { id: "stock", label: `Kho Drop (${dropProducts.length})`, icon: Layers },
+          {
+            id: "private_stock",
+            label: `Lưu kho riêng (${partnerStocks.reduce((s, x) => s + x.qty, 0)} SP)`,
+            icon: ArchiveRestore,
+          },
           { id: "orders", label: `Đơn hàng (${orders.length})`, icon: ClipboardList },
           {
             id: "debt",
@@ -929,9 +938,11 @@ export function DropshipPortalClient() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-bold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 font-bold transition-colors ${
                 active
-                  ? "bg-teal-700 text-white shadow-2xs"
+                  ? t.id === "private_stock"
+                    ? "bg-violet-700 text-white shadow-2xs"
+                    : "bg-teal-700 text-white shadow-2xs"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
@@ -1002,62 +1013,27 @@ export function DropshipPortalClient() {
             </div>
           )}
 
-          {/* Seller's Private Return Stock Section */}
+          {/* Compact shortcut banner to dedicated Lưu kho riêng tab */}
           {partnerStocks.length > 0 && (
-            <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3.5 text-xs">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ArchiveRestore className="h-4 w-4 text-violet-700" />
-                  <h3 className="font-extrabold text-violet-950">
-                    Kho riêng của bạn (Hàng hoàn nguyên vẹn — {partnerStocks.reduce((s, x) => s + x.qty, 0)} SP)
-                  </h3>
-                </div>
-                <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[10px] font-bold text-violet-800">
-                  Xuất lại 0đ tiền hàng · Chỉ tính phí đóng gói
+            <button
+              type="button"
+              onClick={() => setTab("private_stock")}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/60 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-violet-50"
+            >
+              <div className="flex items-center gap-2 font-bold text-violet-950">
+                <ArchiveRestore className="h-4 w-4 shrink-0 text-violet-700" />
+                <span>
+                  Bạn đang có{" "}
+                  <strong className="text-violet-700">
+                    {partnerStocks.reduce((s, x) => s + x.qty, 0)} SP
+                  </strong>{" "}
+                  hàng hoàn nguyên vẹn tại <strong>Lưu kho riêng</strong> (xuất lại 0đ tiền hàng)
                 </span>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {partnerStocks.map((ps) => (
-                  <div
-                    key={ps.id}
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-violet-200 bg-white p-2.5"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      {ps.imageUrl && (
-                        <img
-                          src={ps.imageUrl}
-                          alt={ps.productName}
-                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-bold text-slate-900">
-                          {ps.productName}
-                        </div>
-                        <div className="truncate text-[10px] text-slate-500">
-                          <span className="font-mono font-bold text-violet-700">
-                            {ps.sku}
-                          </span>{" "}
-                          · {ps.variantName}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="rounded-lg bg-violet-700 px-2 py-1 text-xs font-extrabold tabular-nums text-white">
-                        ×{ps.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openQuickOrderModal(undefined, ps.variantId)}
-                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-700"
-                      >
-                        Lên đơn
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+              <span className="shrink-0 rounded-lg bg-violet-700 px-2.5 py-1 text-[10px] font-bold text-white">
+                Mở kho riêng →
+              </span>
+            </button>
           )}
 
           {/* Compact Live Filter Bar */}
@@ -1742,13 +1718,269 @@ export function DropshipPortalClient() {
         </div>
       )}
 
+      {/* TAB 1B: DEDICATED PRIVATE RETURN STORAGE (LƯU KHO RIÊNG) */}
+      {tab === "private_stock" && (() => {
+        const q = privateStockSearch.trim().toLowerCase();
+        const filteredPrivateStocks = partnerStocks.filter(
+          (ps) =>
+            !q ||
+            ps.sku.toLowerCase().includes(q) ||
+            ps.productName.toLowerCase().includes(q) ||
+            ps.productCode.toLowerCase().includes(q) ||
+            ps.variantName.toLowerCase().includes(q)
+        );
+        const totalUnits = partnerStocks.reduce((s, x) => s + x.qty, 0);
+        const totalValue = partnerStocks.reduce(
+          (s, x) => s + x.qty * x.wholesalePrice,
+          0
+        );
+        const returnedOrders = orders.filter(
+          (o) => o.status === "RETURNED" || (o.returnStatus && o.returnStatus !== "NONE")
+        );
+
+        return (
+          <div className="space-y-4">
+            {/* Hero Summary Card */}
+            <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-teal-50/40 p-4 shadow-2xs sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-violet-800">
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    Lưu kho riêng của {partner?.name}
+                  </div>
+                  <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
+                    Hàng hoàn ký gửi nguyên vẹn tại kho
+                  </h2>
+                  <p className="max-w-2xl text-xs leading-relaxed text-slate-600">
+                    Sản phẩm từ các đơn hoàn (không phải lỗi kho) sau khi kho quay video kiểm tra nguyên vẹn sẽ được lưu riêng cho shop tại đây. Khi lên đơn mới chọn xuất từ <strong>Kho riêng</strong>, tiền hàng được tính <strong>0đ</strong> (chỉ áp dụng phí đóng gói{" "}
+                    <strong>{fmtVnd(partner?.packingFeePerItem || 0)}/SP</strong>).
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <div className="rounded-xl border border-violet-200 bg-white px-3.5 py-2.5 text-right shadow-2xs">
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">
+                      Đang lưu kho
+                    </div>
+                    <div className="text-xl font-extrabold tabular-nums text-violet-800">
+                      {totalUnits} SP
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {partnerStocks.length} SKU · ≈ {fmtVnd(totalValue)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Search & Quick Action */}
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={privateStockSearch}
+                  onChange={(e) => setPrivateStockSearch(e.target.value)}
+                  placeholder="Tìm mã SKU, tên sản phẩm, phân loại trong kho riêng..."
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs focus:border-violet-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={totalUnits <= 0}
+                onClick={() => openQuickOrderModal()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 text-xs font-bold text-white hover:bg-violet-800 disabled:opacity-45"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Lên đơn xuất kho riêng
+              </button>
+            </div>
+
+            {/* Private Stock Grid */}
+            {partnerStocks.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-violet-300 bg-white p-10 text-center">
+                <ArchiveRestore className="mx-auto h-10 w-10 text-violet-300" />
+                <h3 className="mt-2.5 text-sm font-bold text-slate-900">
+                  Hiện chưa có sản phẩm nào trong Kho riêng
+                </h3>
+                <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+                  Khi có đơn hàng hoàn về được kho xác nhận nguyên vẹn (không phải lỗi kho), số lượng sẽ tự động hiển thị tại đây để bạn tái xuất 0đ tiền hàng cho đơn tiếp theo.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderStatusFilter("RETURNED");
+                    setTab("orders");
+                  }}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  Xem danh sách đơn hoàn trả
+                </button>
+              </div>
+            ) : filteredPrivateStocks.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                Không tìm thấy sản phẩm nào khớp từ khóa &ldquo;{privateStockSearch}&rdquo;.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredPrivateStocks.map((ps) => (
+                  <div
+                    key={ps.id}
+                    className="flex flex-col justify-between rounded-2xl border border-violet-200 bg-white p-3.5 shadow-2xs transition-shadow hover:shadow-sm"
+                  >
+                    <div className="flex items-start gap-3">
+                      {ps.imageUrl ? (
+                        <img
+                          src={ps.imageUrl}
+                          alt={ps.productName}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-20 w-20 shrink-0 rounded-xl border border-slate-200 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[10px] text-slate-400">
+                          No img
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          {ps.productCode && (
+                            <span className="rounded bg-violet-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                              {ps.productCode}
+                            </span>
+                          )}
+                          <span className="truncate font-mono text-[10px] font-bold text-slate-500">
+                            {ps.sku}
+                          </span>
+                        </div>
+                        <h3 className="line-clamp-2 text-xs font-extrabold leading-snug text-slate-900">
+                          {ps.productName}
+                        </h3>
+                        <div className="text-[11px] font-semibold text-slate-600">
+                          Phân loại: <strong className="text-slate-900">{ps.variantName}</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="rounded-lg bg-violet-700 px-2.5 py-0.5 text-sm font-extrabold tabular-nums text-white">
+                            Tồn: {ps.qty}
+                          </span>
+                          <span className="text-[11px] font-bold text-emerald-700">
+                            Xuất: 0đ
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[10px] text-slate-400">
+                          Giá trị sỉ: {fmtVnd(ps.wholesalePrice)}/SP · Cập nhật {fmtTime(ps.updatedAt)}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openQuickOrderModal(undefined, ps.variantId)}
+                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-3 text-[11px] font-bold text-white hover:bg-violet-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Lên đơn
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Recent Return Inspections & Unboxing Videos linked to Private Storage */}
+            {returnedOrders.length > 0 && (
+              <div className="space-y-2.5 pt-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                  <Film className="h-3.5 w-3.5 text-violet-700" />
+                  Đơn hoàn gần đây & Video mở hàng đối chiếu ({returnedOrders.length})
+                </h3>
+                <div className="space-y-2">
+                  {returnedOrders.slice(0, 8).map((o) => (
+                    <div
+                      key={o.id}
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-extrabold text-teal-800">
+                            {o.orderCode}
+                          </span>
+                          {o.returnFaultParty === "WAREHOUSE_FAULT" ? (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                              Lỗi kho (Đã hoàn 100%)
+                            </span>
+                          ) : o.returnFaultParty === "SELLER_OR_CARRIER" ? (
+                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                              Đã nhập Kho riêng
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-800">
+                              Đang kiểm hoàn
+                            </span>
+                          )}
+                          <span className="text-[10px] text-slate-400">
+                            {fmtTime(o.createdAt)}
+                          </span>
+                        </div>
+                        {o.returnNote && (
+                          <div className="mt-0.5 truncate text-[11px] text-slate-600">
+                            {o.returnNote}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {o.hasReturnVideo && (
+                          <button
+                            type="button"
+                            onClick={() => setVideoOrder(o)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-violet-700 px-2.5 text-[11px] font-bold text-white hover:bg-violet-800"
+                          >
+                            <Film className="h-3.5 w-3.5" />
+                            Xem Video
+                          </button>
+                        )}
+                        {o.returnStatus === "INSPECTED" &&
+                          o.returnDisputeStatus !== "DISPUTED" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDisputeOrder(o);
+                                setDisputeNote("");
+                              }}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                            >
+                              Khiếu nại
+                            </button>
+                          )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* MOBILE BOTTOM NAV (Dedicated Dropship — No Cart!) */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm sm:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm sm:hidden">
         {[
-          { id: "stock", label: "Kho Drop", icon: Layers },
-          { id: "orders", label: "Đơn hàng", icon: ClipboardList },
-          { id: "debt", label: "Công nợ", icon: Wallet },
-          { id: "catalog", label: "Thêm SP", icon: PlusCircle },
+          { id: "stock", label: "Kho Drop", icon: Layers, badge: 0 },
+          {
+            id: "private_stock",
+            label: "Kho riêng",
+            icon: ArchiveRestore,
+            badge: partnerStocks.reduce((s, x) => s + x.qty, 0),
+          },
+          { id: "orders", label: "Đơn hàng", icon: ClipboardList, badge: 0 },
+          { id: "debt", label: "Công nợ", icon: Wallet, badge: 0 },
+          { id: "catalog", label: "Thêm SP", icon: PlusCircle, badge: 0 },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -1757,11 +1989,22 @@ export function DropshipPortalClient() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as typeof tab)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold ${
-                active ? "text-teal-700" : "text-slate-500"
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold ${
+                active
+                  ? item.id === "private_stock"
+                    ? "text-violet-700"
+                    : "text-teal-700"
+                  : "text-slate-500"
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <span className="relative">
+                <Icon className="h-4 w-4" />
+                {item.badge > 0 && (
+                  <span className="absolute -right-2.5 -top-1.5 rounded-full bg-violet-700 px-1 py-0.2 text-[9px] font-extrabold leading-none text-white">
+                    {item.badge > 99 ? "99+" : item.badge}
+                  </span>
+                )}
+              </span>
               {item.label}
             </button>
           );
