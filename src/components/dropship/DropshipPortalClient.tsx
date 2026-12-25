@@ -2153,7 +2153,7 @@ export function DropshipPortalClient() {
                             )}
                           </button>
                         )}
-                        {o.returnStatus === "INSPECTED" &&
+                        {o.returnStatus === "RETURN_INSPECTED" &&
                           o.returnDisputeStatus !== "DISPUTED" && (
                             <button
                               type="button"

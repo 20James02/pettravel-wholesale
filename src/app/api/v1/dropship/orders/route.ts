@@ -360,8 +360,11 @@ export async function POST(request: Request) {
       });
     }
 
+    const totalUnits = orderItemsData.reduce((s, i) => s + i.quantity, 0);
     const subtotal = orderItemsData.reduce((s, i) => s + i.lineTotal, 0);
-    const totalAmount = subtotal;
+    const packingFee =
+      totalUnits * Math.max(0, ctx.partner.packingFeePerItem || 0);
+    const totalAmount = subtotal + packingFee;
     const orderCode = generateOrderCode();
     const nowIso = new Date().toISOString();
 
@@ -477,6 +480,7 @@ export async function POST(request: Request) {
           shippingLabelUrl: d.shippingLabelUrl,
           note: d.note,
           subtotal,
+          packingFee,
           discountAmount: 0,
           shippingFee: 0,
           depositAmount: 0,
@@ -502,18 +506,34 @@ export async function POST(request: Request) {
         include: { items: true },
       });
 
-      // 4. Append Debt Ledger entry matching the atomically updated balance
-      await tx.dropshipDebtLedger.create({
-        data: {
-          partnerId: ctx.partner.id,
-          orderId: createdOrder.id,
-          type: "ORDER_CHARGE",
-          amount: totalAmount,
-          balanceAfter: newDebtBalance,
-          referenceCode: orderCode,
-          note: `Ghi nợ đơn Dropship ${orderCode} (Mã đối tác: ${d.externalOrderCode})`,
-        },
-      });
+      // 4. Append separated Debt Ledger entries (Product Cost + Packing Fee)
+      const balanceBeforePacking = newDebtBalance - packingFee;
+      if (subtotal > 0) {
+        await tx.dropshipDebtLedger.create({
+          data: {
+            partnerId: ctx.partner.id,
+            orderId: createdOrder.id,
+            type: "ORDER_CHARGE",
+            amount: subtotal,
+            balanceAfter: balanceBeforePacking,
+            referenceCode: orderCode,
+            note: `Tiền hàng đơn Dropship ${orderCode} (Mã đối tác: ${d.externalOrderCode})`,
+          },
+        });
+      }
+      if (packingFee > 0) {
+        await tx.dropshipDebtLedger.create({
+          data: {
+            partnerId: ctx.partner.id,
+            orderId: createdOrder.id,
+            type: "PACKING_FEE",
+            amount: packingFee,
+            balanceAfter: newDebtBalance,
+            referenceCode: orderCode,
+            note: `Phí đóng gói & in đơn ${orderCode} (${totalUnits} SP × ${(ctx.partner.packingFeePerItem || 0).toLocaleString("vi-VN")}đ)`,
+          },
+        });
+      }
 
       return {
         order: createdOrder,
@@ -529,6 +549,7 @@ export async function POST(request: Request) {
       externalOrderCode: txResult.order.externalOrderCode,
       status: txResult.order.status,
       subtotal: txResult.order.subtotal,
+      packingFee: txResult.order.packingFee,
       totalAmount: txResult.order.totalAmount,
       currency: "VND",
       debtBalanceAfter: txResult.newDebtBalance,

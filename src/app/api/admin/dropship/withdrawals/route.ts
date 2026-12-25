@@ -60,6 +60,20 @@ export async function PATCH(req: NextRequest) {
   }
 
   const updated = await prisma.$transaction(async (tx) => {
+    // Atomic status transition guard so concurrent REJECTED clicks cannot double-restore stock
+    const claimed = await tx.dropshipStockWithdrawal.updateMany({
+      where: {
+        id,
+        status: { in: ["REQUESTED", "APPROVED"] },
+      },
+      data: {
+        status,
+        ...(trackingCode ? { trackingCode } : {}),
+        ...(adminNote ? { adminNote } : {}),
+      },
+    });
+    if (claimed.count === 0) return null;
+
     // If rejecting, restore private stock & log restoration
     if (status === "REJECTED") {
       let items: Array<{
@@ -108,13 +122,8 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    const w = await tx.dropshipStockWithdrawal.update({
+    const w = await tx.dropshipStockWithdrawal.findUniqueOrThrow({
       where: { id },
-      data: {
-        status,
-        ...(trackingCode ? { trackingCode } : {}),
-        ...(adminNote ? { adminNote } : {}),
-      },
     });
 
     if (existing.partner.loginUserId) {
@@ -141,6 +150,13 @@ export async function PATCH(req: NextRequest) {
 
     return w;
   });
+
+  if (!updated) {
+    return NextResponse.json(
+      { error: "Phiếu rút hàng vừa được xử lý trước đó" },
+      { status: 409 }
+    );
+  }
 
   return NextResponse.json({ ok: true, withdrawal: updated });
 }

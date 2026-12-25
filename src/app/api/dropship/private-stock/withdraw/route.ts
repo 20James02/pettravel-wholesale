@@ -22,12 +22,16 @@ export async function POST(req: NextRequest) {
   const shippingAddress = String(body.shippingAddress || partner.address || "").trim().slice(0, 300);
   const note = String(body.note || "").trim().slice(0, 400);
 
-  const requested: Array<{ variantId: string; qty: number }> = [];
+  const aggMap = new Map<string, number>();
   for (const it of rawItems) {
     const vid = String(it?.variantId || "").trim();
     const qty = Math.max(0, Math.floor(Number(it?.qty) || 0));
-    if (vid && qty > 0) requested.push({ variantId: vid, qty });
+    if (vid && qty > 0) aggMap.set(vid, (aggMap.get(vid) || 0) + qty);
   }
+  const requested = Array.from(aggMap.entries()).map(([variantId, qty]) => ({
+    variantId,
+    qty,
+  }));
 
   if (requested.length === 0) {
     return NextResponse.json(
@@ -79,9 +83,22 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const updated = await tx.dropshipPartnerStock.update({
+        // Atomic conditional SQL decrement prevents negative stock under concurrent requests
+        const affected = await tx.$executeRaw`
+          UPDATE "DropshipPartnerStock"
+          SET "qty" = "qty" - ${reqItem.qty}, "updatedAt" = NOW()
+          WHERE "partnerId" = ${partner.id}
+            AND "variantId" = ${reqItem.variantId}
+            AND "qty" >= ${reqItem.qty}
+        `;
+        if (Number(affected) === 0) {
+          throw new Error(
+            `INSUFFICIENT:${stockRow?.variant.sku || reqItem.variantId}:${stockRow?.qty ?? 0}`
+          );
+        }
+        const updated = await tx.dropshipPartnerStock.findUniqueOrThrow({
           where: { id: stockRow.id },
-          data: { qty: { decrement: reqItem.qty } },
+          select: { qty: true },
         });
 
         const variantName = [stockRow.variant.color, stockRow.variant.size]

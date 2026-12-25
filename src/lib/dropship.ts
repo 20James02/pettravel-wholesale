@@ -222,6 +222,7 @@ export interface AuthenticatedDropshipContext {
     ownerAdminTag: string;
     ownerAdminColor: string;
     safetyStockBuffer: number;
+    packingFeePerItem: number;
     creditLimit: number;
     debtBalance: number;
     rateLimitPerMin: number;
@@ -476,6 +477,7 @@ export async function authenticateDropshipRequest(
         ownerAdminTag: keyRecord.partner.ownerAdminTag,
         ownerAdminColor: keyRecord.partner.ownerAdminColor,
         safetyStockBuffer: keyRecord.partner.safetyStockBuffer,
+        packingFeePerItem: keyRecord.partner.packingFeePerItem,
         creditLimit: keyRecord.partner.creditLimit,
         debtBalance: keyRecord.partner.debtBalance,
         rateLimitPerMin: limitPerMin,

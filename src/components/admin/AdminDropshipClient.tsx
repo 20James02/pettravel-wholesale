@@ -410,8 +410,7 @@ export function AdminDropshipClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "GET_VIDEO_UPLOAD_URL",
-            fileName: file.name,
-            mimeType,
+            contentType: mimeType,
             fileSize: file.size,
           }),
         }
@@ -527,7 +526,8 @@ export function AdminDropshipClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "RESOLVE_DISPUTE",
-            returnNote: inspectNote,
+            resolutionNote:
+              inspectNote.trim() || "Kho đã đối chiếu video và xử lý khiếu nại.",
           }),
         }
       );
@@ -2148,7 +2148,7 @@ export function AdminDropshipClient() {
                                   }`}
                                 >
                                   <Film className="h-3 w-3" />
-                                  {o.returnStatus === "INSPECTED"
+                                  {o.returnStatus === "RETURN_INSPECTED"
                                     ? "Sửa hoàn / Video"
                                     : "Kiểm hoàn"}
                                 </button>

@@ -212,6 +212,12 @@ export async function POST(
     }
 
     // INSPECT_RETURN
+    if (order.status === "CANCELLED") {
+      return NextResponse.json(
+        { error: "Không thể kiểm hàng hoàn cho đơn đã bị hủy" },
+        { status: 409 }
+      );
+    }
     const itemMap = new Map(order.items.map((it) => [it.id, it]));
     const normalizedReturnItems: Array<{
       orderItemId: string;
@@ -287,7 +293,39 @@ export async function POST(
       actor: auth.user.fullName,
     });
 
-    await prisma.$transaction(async (tx) => {
+    const txOk = await prisma.$transaction(async (tx) => {
+      // Atomic optimistic lock on Order return state to prevent double-credit/double-refund on rapid double clicks
+      const locked = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: { not: "CANCELLED" },
+          returnStatus: wasAlreadyInspected
+            ? "RETURN_INSPECTED"
+            : { not: "RETURN_INSPECTED" },
+          returnFaultParty: prevFault,
+        },
+        data: {
+          status: "RETURNED",
+          returnStatus: "RETURN_INSPECTED",
+          returnFaultParty: d.faultParty,
+          returnNote: d.returnNote,
+          returnVideoStorageKey: nextVideoKey,
+          returnVideoFileName: nextVideoFileName,
+          returnVideoMimeType: nextVideoMime,
+          returnVideoExpiresAt: nextVideoExpiresAt,
+          returnInspectedAt: new Date(),
+          returnInspectedById: auth.user.id,
+          returnItemsJson: JSON.stringify(normalizedReturnItems),
+          ...(order.returnDisputeStatus === "DISPUTED"
+            ? { returnDisputeStatus: "RESOLVED" }
+            : {}),
+          timelineJson: JSON.stringify(timeline),
+        },
+      });
+      if (locked.count === 0) {
+        return false;
+      }
+
       // Case 1: First-time inspection
       if (!wasAlreadyInspected) {
         if (d.faultParty === "SELLER_OR_CARRIER") {
@@ -428,27 +466,6 @@ export async function POST(
         });
       }
 
-      await tx.order.update({
-        where: { id: order.id },
-        data: {
-          status: "RETURNED",
-          returnStatus: "RETURN_INSPECTED",
-          returnFaultParty: d.faultParty,
-          returnNote: d.returnNote,
-          returnVideoStorageKey: nextVideoKey,
-          returnVideoFileName: nextVideoFileName,
-          returnVideoMimeType: nextVideoMime,
-          returnVideoExpiresAt: nextVideoExpiresAt,
-          returnInspectedAt: new Date(),
-          returnInspectedById: auth.user.id,
-          returnItemsJson: JSON.stringify(normalizedReturnItems),
-          ...(order.returnDisputeStatus === "DISPUTED"
-            ? { returnDisputeStatus: "RESOLVED" }
-            : {}),
-          timelineJson: JSON.stringify(timeline),
-        },
-      });
-
       if (order.dropshipPartner?.loginUserId) {
         const videoNotice = nextVideoKey ? " (có kèm Video mở hàng 15 ngày)" : "";
         await tx.notification.create({
@@ -468,7 +485,15 @@ export async function POST(
           },
         });
       }
+      return true;
     });
+
+    if (!txOk) {
+      return NextResponse.json(
+        { error: "Đơn hoàn vừa được xác nhận bởi thao tác khác, vui lòng tải lại" },
+        { status: 409 }
+      );
+    }
 
     if (oldVideoKey && d.videoStorageKey && oldVideoKey !== d.videoStorageKey) {
       await deleteReturnVideo(oldVideoKey).catch(() => {});

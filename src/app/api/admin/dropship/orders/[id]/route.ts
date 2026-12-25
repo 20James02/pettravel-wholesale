@@ -91,6 +91,20 @@ export async function PATCH(
   const isCancelling = d.status === "CANCELLED" && order.status !== "CANCELLED";
   const isMarkingReturn = d.status === "RETURNED" && order.returnStatus === "NONE";
 
+  if (
+    isCancelling &&
+    (["RETURNED", "COMPLETED"].includes(order.status) ||
+      order.returnStatus !== "NONE")
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Không thể hủy đơn đã hoàn tất hoặc đã xử lý hoàn trả (tránh hoàn công nợ/kho 2 lần)",
+      },
+      { status: 409 }
+    );
+  }
+
   const result = await prisma.$transaction(async (tx) => {
     const restoredMain: Array<{
       sku: string;
@@ -100,6 +114,24 @@ export async function PATCH(
     }> = [];
 
     if (isCancelling) {
+      // Atomic guard: claim CANCELLED transition once so concurrent requests cannot double-refund/double-restock
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: { notIn: ["CANCELLED", "RETURNED", "COMPLETED"] },
+          returnStatus: "NONE",
+        },
+        data: {
+          status: "CANCELLED",
+          ...(d.trackingCode !== undefined ? { trackingCode: d.trackingCode } : {}),
+          ...(d.carrierName !== undefined ? { carrierName: d.carrierName } : {}),
+          timelineJson: JSON.stringify(timeline),
+        },
+      });
+      if (claimed.count === 0) {
+        return null;
+      }
+
       for (const item of order.items) {
         if (!item.variantId) continue;
         if (item.stockSource === "PARTNER_RETURN_STOCK") {
@@ -176,19 +208,28 @@ export async function PATCH(
       });
     }
 
-    const updated = await tx.order.update({
-      where: { id: order.id },
-      data: {
-        status: d.status,
-        ...(d.trackingCode !== undefined ? { trackingCode: d.trackingCode } : {}),
-        ...(d.carrierName !== undefined ? { carrierName: d.carrierName } : {}),
-        ...(isMarkingReturn ? { returnStatus: "RETURN_PENDING" } : {}),
-        timelineJson: JSON.stringify(timeline),
-      },
-    });
+    const updated = isCancelling
+      ? await tx.order.findUniqueOrThrow({ where: { id: order.id } })
+      : await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: d.status,
+            ...(d.trackingCode !== undefined ? { trackingCode: d.trackingCode } : {}),
+            ...(d.carrierName !== undefined ? { carrierName: d.carrierName } : {}),
+            ...(isMarkingReturn ? { returnStatus: "RETURN_PENDING" } : {}),
+            timelineJson: JSON.stringify(timeline),
+          },
+        });
 
     return { updated, restoredMain };
   });
+
+  if (!result) {
+    return NextResponse.json(
+      { error: "Đơn hàng vừa được hủy hoặc chuyển trạng thái trước đó" },
+      { status: 409 }
+    );
+  }
 
   if (isCancelling) invalidateCatalogCache();
 
