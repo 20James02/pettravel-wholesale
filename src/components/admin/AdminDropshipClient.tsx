@@ -248,6 +248,95 @@ export function AdminDropshipClient() {
   const [scannerError, setScannerError] = useState("");
   const scannerVideoRef = useRef<HTMLVideoElement | null>(null);
   const scannerStreamRef = useRef<MediaStream | null>(null);
+
+  // Partner Drop Products Viewer Modal state
+  const [dropCatalogPartner, setDropCatalogPartner] = useState<PartnerRow | null>(null);
+  const [loadingDropCatalog, setLoadingDropCatalog] = useState(false);
+  const [dropCatalogSearch, setDropCatalogSearch] = useState("");
+  const [dropCatalogFilter, setDropCatalogFilter] = useState<
+    "ALL" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK"
+  >("ALL");
+  const [removingDropProdId, setRemovingDropProdId] = useState<string | null>(null);
+  const [dropCatalogData, setDropCatalogData] = useState<{
+    stats: {
+      totalProducts: number;
+      totalSkus: number;
+      oosSkus: number;
+      lowSkus: number;
+      totalPartnerStock: number;
+    };
+    products: Array<{
+      id: string;
+      code: string;
+      name: string;
+      imageUrl: string;
+      isActive: boolean;
+      categoryName: string;
+      minPrice: number;
+      totalStock: number;
+      sold30d: number;
+      addedAt: string;
+      variants: Array<{
+        id: string;
+        sku: string;
+        variantName: string;
+        wholesalePrice: number;
+        rawStockQty: number;
+        availableQty: number;
+        partnerStockQty: number;
+        sold30d: number;
+        imageUrl: string;
+      }>;
+    }>;
+  } | null>(null);
+
+  const openDropCatalogModal = async (p: PartnerRow) => {
+    setDropCatalogPartner(p);
+    setDropCatalogSearch("");
+    setDropCatalogFilter("ALL");
+    setDropCatalogData(null);
+    setLoadingDropCatalog(true);
+    try {
+      const res = await fetch(`/api/admin/dropship/partners/${p.id}/products`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Không thể tải danh sách SP Drop");
+        setDropCatalogPartner(null);
+        return;
+      }
+      setDropCatalogData({
+        stats: data.stats,
+        products: data.products || [],
+      });
+    } finally {
+      setLoadingDropCatalog(false);
+    }
+  };
+
+  const handleRemovePartnerDropProduct = async (productId: string, productName: string) => {
+    if (!dropCatalogPartner) return;
+    if (!window.confirm(`Gỡ "${productName}" khỏi danh mục Drop của ${dropCatalogPartner.name}?`)) {
+      return;
+    }
+    setRemovingDropProdId(productId);
+    try {
+      const res = await fetch(
+        `/api/admin/dropship/partners/${dropCatalogPartner.id}/products?productId=${encodeURIComponent(
+          productId
+        )}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        showToast("ok", `Đã gỡ "${productName}" khỏi danh mục Drop của đối tác`);
+        await openDropCatalogModal(dropCatalogPartner);
+        await loadData();
+      }
+    } finally {
+      setRemovingDropProdId(null);
+    }
+  };
   const [logs, setLogs] = useState<ApiLogRow[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookRow[]>([]);
   const [endpointStats, setEndpointStats] = useState<
@@ -1620,6 +1709,14 @@ export function AdminDropshipClient() {
                               Chưa cấp tài khoản đăng nhập Web
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => openDropCatalogModal(p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-800 hover:bg-violet-100"
+                          >
+                            <Package className="h-3 w-3" />
+                            Xem SP Drop ({p.dropProductCount ?? 0})
+                          </button>
                           <button
                             type="button"
                             onClick={() => openAccountModal(p)}
@@ -4032,6 +4129,255 @@ def verify_lyepet_webhook(raw_body: str, ts: str, sig: str, secret: str) -> bool
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL: PARTNER CURATED DROP PRODUCTS LIST */}
+      {dropCatalogPartner && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-xs sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDropCatalogPartner(null);
+          }}
+        >
+          <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-violet-50/70 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Danh sách sản phẩm Drop — {dropCatalogPartner.name} ({dropCatalogPartner.code})
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  Theo dõi các mã sản phẩm nhà bán hàng đang chọn bán, tồn kho khả dụng (tồn đệm: {dropCatalogPartner.safetyStockBuffer}) và sản lượng 30 ngày
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDropCatalogPartner(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {loadingDropCatalog || !dropCatalogData ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-16 text-slate-500">
+                <Loader2 className="h-6 w-6 animate-spin text-teal-700" />
+                Đang tải danh sách sản phẩm Drop...
+              </div>
+            ) : (
+              <>
+                {/* Stats & Filter Bar */}
+                <div className="space-y-2.5 border-b border-slate-100 bg-slate-50/60 px-5 py-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-bold text-white">
+                      {dropCatalogData.stats.totalProducts} sản phẩm · {dropCatalogData.stats.totalSkus} SKU
+                    </span>
+                    <span className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-700">
+                      Hết hàng: {dropCatalogData.stats.oosSkus} SKU
+                    </span>
+                    <span className="rounded-lg bg-amber-100 px-2.5 py-1 font-bold text-amber-800">
+                      Sắp hết (≤5): {dropCatalogData.stats.lowSkus} SKU
+                    </span>
+                    {dropCatalogData.stats.totalPartnerStock > 0 && (
+                      <span className="rounded-lg bg-violet-100 px-2.5 py-1 font-bold text-violet-800">
+                        Kho riêng hoàn: {dropCatalogData.stats.totalPartnerStock} SP
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      value={dropCatalogSearch}
+                      onChange={(e) => setDropCatalogSearch(e.target.value)}
+                      placeholder="Tìm mã SP, tên sản phẩm, mã SKU..."
+                      className="h-8 min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs focus:border-teal-600 focus:outline-none"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {(
+                        [
+                          { id: "ALL", label: "Tất cả" },
+                          { id: "IN_STOCK", label: "Còn hàng" },
+                          { id: "LOW_STOCK", label: "Sắp hết" },
+                          { id: "OUT_OF_STOCK", label: "Hết hàng" },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setDropCatalogFilter(f.id)}
+                          className={`h-8 rounded-lg px-2.5 text-[11px] font-bold ${
+                            dropCatalogFilter === f.id
+                              ? "bg-teal-700 text-white"
+                              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Product List */}
+                <div className="flex-1 space-y-3 overflow-y-auto p-5">
+                  {(() => {
+                    const q = dropCatalogSearch.trim().toLowerCase();
+                    const filtered = dropCatalogData.products.filter((p) => {
+                      const matchesSearch =
+                        !q ||
+                        p.code.toLowerCase().includes(q) ||
+                        p.name.toLowerCase().includes(q) ||
+                        p.variants.some(
+                          (v) =>
+                            v.sku.toLowerCase().includes(q) ||
+                            v.variantName.toLowerCase().includes(q)
+                        );
+                      if (!matchesSearch) return false;
+                      if (dropCatalogFilter === "IN_STOCK")
+                        return p.variants.some((v) => v.availableQty > 5);
+                      if (dropCatalogFilter === "LOW_STOCK")
+                        return p.variants.some(
+                          (v) => v.availableQty > 0 && v.availableQty <= 5
+                        );
+                      if (dropCatalogFilter === "OUT_OF_STOCK")
+                        return p.variants.some((v) => v.availableQty <= 0);
+                      return true;
+                    });
+
+                    if (dropCatalogData.products.length === 0) {
+                      return (
+                        <div className="rounded-xl border border-dashed border-slate-300 py-12 text-center text-slate-500">
+                          Đối tác này chưa chọn sản phẩm nào vào danh mục Drop trên `/dropship`.
+                        </div>
+                      );
+                    }
+                    if (filtered.length === 0) {
+                      return (
+                        <div className="py-10 text-center text-slate-400">
+                          Không tìm thấy sản phẩm Drop nào khớp bộ lọc.
+                        </div>
+                      );
+                    }
+
+                    return filtered.map((p) => (
+                      <div
+                        key={p.id}
+                        className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 items-start gap-3">
+                            {p.imageUrl ? (
+                              <img
+                                src={p.imageUrl}
+                                alt={p.name}
+                                className="h-14 w-14 shrink-0 rounded-xl border border-slate-200 object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[10px] text-slate-400">
+                                No img
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {p.code && (
+                                  <span className="rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                                    {p.code}
+                                  </span>
+                                )}
+                                <h4 className="font-extrabold text-slate-900">
+                                  {p.name}
+                                </h4>
+                                {!p.isActive && (
+                                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                    Đã ẩn SP
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                <span>{p.categoryName}</span>
+                                <span>·</span>
+                                <span className="font-bold text-teal-800">
+                                  Giá sỉ từ {fmtVnd(p.minPrice)}
+                                </span>
+                                <span>·</span>
+                                <span>
+                                  Bán 30d:{" "}
+                                  <strong className="text-slate-900">
+                                    {p.sold30d} SP
+                                  </strong>
+                                </span>
+                                <span>·</span>
+                                <span>Thêm lúc {fmtTime(p.addedAt)}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={removingDropProdId === p.id}
+                            onClick={() =>
+                              handleRemovePartnerDropProduct(p.id, p.name)
+                            }
+                            title="Gỡ khỏi danh mục Drop của đối tác này"
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                          {p.variants.map((v) => (
+                            <div
+                              key={v.id}
+                              className={`flex items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-[11px] ${
+                                v.availableQty <= 0
+                                  ? "border-rose-200 bg-rose-50/50"
+                                  : v.availableQty <= 5
+                                    ? "border-amber-200 bg-amber-50/40"
+                                    : "border-slate-200 bg-slate-50/50"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-bold text-slate-900">
+                                  {v.variantName || v.sku}
+                                </div>
+                                <div className="truncate font-mono text-[10px] text-slate-500">
+                                  {v.sku} · {fmtVnd(v.wholesalePrice)}
+                                </div>
+                                <div className="flex flex-wrap gap-1 text-[9px]">
+                                  {v.sold30d > 0 && (
+                                    <span className="font-bold text-teal-700">
+                                      Bán 30d: {v.sold30d}
+                                    </span>
+                                  )}
+                                  {v.partnerStockQty > 0 && (
+                                    <span className="font-bold text-violet-700">
+                                      Kho riêng: {v.partnerStockQty}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                                  v.availableQty <= 0
+                                    ? "bg-rose-600 text-white"
+                                    : v.availableQty <= 5
+                                      ? "bg-amber-500 text-white"
+                                      : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {v.availableQty}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 
