@@ -796,13 +796,13 @@ export function AccountDashboard({
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Mã số thuế (10 hoặc 13 số)
+                      Mã số thuế / CCCD (10, 12 hoặc 13 số)
                     </label>
                     <input
                       type="text"
                       value={taxCode}
                       onChange={(e) => setTaxCode(e.target.value)}
-                      placeholder="VD: 0312345678 hoặc 0312345678-001"
+                      placeholder="VD: 0312345678, 062097004364 (CCCD) hoặc 0312345678-001"
                       className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
                     />
                   </div>

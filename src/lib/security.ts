@@ -189,11 +189,13 @@ export function parseDeviceLabel(ua: string): string {
 }
 
 /**
- * Validate Vietnamese tax code: 10 digits or 10-3 branch digits (e.g. 0312345678 or 0312345678-001)
+ * Validate Vietnamese tax code:
+ * - 10 digits or 10-3 branch digits (Enterprise, e.g. 0312345678, 0312345678-001, 0312345678001)
+ * - 12 digits or 12-3 digits (Household business / Personal ID CCCD per Circular 86/2024/TT-BTC, e.g. 062097004364)
  */
 export function isValidTaxCode(raw: string): boolean {
-  const cleaned = raw.trim();
-  return /^\d{10}(-\d{3})?$/.test(cleaned);
+  const cleaned = raw.trim().replace(/\s+/g, "").replace(/[–—]/g, "-");
+  return /^(\d{10}|\d{12})(-\d{3})?$/.test(cleaned) || /^\d{13}$/.test(cleaned);
 }
 
 /**
