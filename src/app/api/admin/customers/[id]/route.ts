@@ -7,7 +7,9 @@ import {
   generateTempPassword,
   getClientMeta,
   hashPassword,
+  isValidContactPhone,
   isValidTaxCode,
+  normalizeContactPhone,
 } from "@/lib/security";
 import { recordAuditLog } from "@/lib/audit";
 
@@ -17,6 +19,7 @@ const patchCustomerSchema = z.object({
     .optional()
     .default("UPDATE_INFO"),
   tempPassword: z.string().min(6).max(64).optional(),
+  phone: z.string().trim().min(8).max(30).optional(),
   fullName: z.string().trim().min(2).max(100).optional(),
   shopName: z.string().trim().min(2).max(120).optional(),
   zaloPhone: z.string().trim().max(30).optional(),
@@ -140,6 +143,31 @@ export async function PATCH(
     }
 
     // UPDATE_INFO
+    let normalizedPhone: string | undefined;
+    if (parsed.data.phone !== undefined) {
+      normalizedPhone = normalizeContactPhone(parsed.data.phone);
+      if (!isValidContactPhone(normalizedPhone)) {
+        return NextResponse.json(
+          { error: "Số điện thoại đăng nhập không hợp lệ" },
+          { status: 400 }
+        );
+      }
+      if (normalizedPhone !== target.phone) {
+        const dup = await prisma.user.findUnique({
+          where: { phone: normalizedPhone },
+          select: { id: true, shopName: true, fullName: true },
+        });
+        if (dup && dup.id !== id) {
+          return NextResponse.json(
+            {
+              error: `Số điện thoại ${normalizedPhone} đã thuộc về tài khoản khác (${dup.shopName || dup.fullName})`,
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
     if (parsed.data.taxCode && !isValidTaxCode(parsed.data.taxCode)) {
       return NextResponse.json(
         { error: "Mã số thuế không hợp lệ" },
@@ -167,6 +195,7 @@ export async function PATCH(
     const updated = await prisma.user.update({
       where: { id },
       data: {
+        ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
         ...(parsed.data.fullName !== undefined
           ? { fullName: parsed.data.fullName }
           : {}),
@@ -209,6 +238,7 @@ export async function PATCH(
       },
       select: {
         id: true,
+        phone: true,
         fullName: true,
         shopName: true,
         zaloPhone: true,
@@ -233,6 +263,9 @@ export async function PATCH(
       action: "ADMIN_UPDATED_ACCOUNT",
       ipAddress,
       userAgent,
+      ...(normalizedPhone && normalizedPhone !== target.phone
+        ? { metadata: { phoneChangedFrom: target.phone, phoneChangedTo: normalizedPhone } }
+        : {}),
     });
 
     return NextResponse.json({ customer: updated });

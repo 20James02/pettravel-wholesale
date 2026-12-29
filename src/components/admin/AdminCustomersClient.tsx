@@ -215,6 +215,7 @@ export function AdminCustomersClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "UPDATE_INFO",
+          phone: selected.phone,
           fullName: selected.fullName,
           shopName: selected.shopName,
           zaloPhone: selected.zaloPhone,
@@ -234,8 +235,11 @@ export function AdminCustomersClient({
         setDetailMsg(data.error || "Không thể lưu hồ sơ");
         return;
       }
+      const updatedPhone = data.customer?.phone || selected.phone;
+      const nextSelected = { ...selected, phone: updatedPhone };
+      setSelected(nextSelected);
       setCustomers((prev) =>
-        prev.map((x) => (x.id === selected.id ? { ...x, ...selected } : x))
+        prev.map((x) => (x.id === selected.id ? { ...x, ...nextSelected } : x))
       );
       setDetailMsg("Đã cập nhật hồ sơ đại lý!");
     } finally {
@@ -699,6 +703,21 @@ export function AdminCustomersClient({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
+                    SĐT đăng nhập *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={selected.phone}
+                    onChange={(e) =>
+                      setSelected({ ...selected, phone: e.target.value })
+                    }
+                    placeholder="09xxxxxxxx"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
                     Số Zalo liên hệ
                   </label>
                   <input
@@ -710,18 +729,20 @@ export function AdminCustomersClient({
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1 font-semibold text-teal-800">
-                    <Crown className="h-3.5 w-3.5" />
-                    Hạng khách hàng thân thiết
-                  </label>
-                  <select
-                    value={selected.loyaltyTier || "AUTO"}
-                    onChange={(e) =>
-                      setSelected({ ...selected, loyaltyTier: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-teal-300 bg-teal-50/40 px-3 py-2 font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
-                  >
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1 font-semibold text-teal-800">
+                  <Crown className="h-3.5 w-3.5" />
+                  Hạng khách hàng thân thiết
+                </label>
+                <select
+                  value={selected.loyaltyTier || "AUTO"}
+                  onChange={(e) =>
+                    setSelected({ ...selected, loyaltyTier: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-teal-300 bg-teal-50/40 px-3 py-2 font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                >
                     <option value="AUTO">
                       Tự động theo doanh số (
                       {resolveCustomerTier("AUTO", selected.totalSpent).meta.label})
@@ -731,8 +752,7 @@ export function AdminCustomersClient({
                         Chỉ định: {tier.label} (≥ {formatVnd(tier.minSpent)})
                       </option>
                     ))}
-                  </select>
-                </div>
+                </select>
               </div>
 
               <div>
