@@ -18,6 +18,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
 } from "lucide-react";
 import { formatVnd, normalizeVietnamese } from "@/lib/text";
 
@@ -131,6 +132,150 @@ export function AdminCreateOrderClient({
   const [lines, setLines] = useState<DraftLineItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  // Quick Text List Import Modal state
+  const [quickImportOpen, setQuickImportOpen] = useState(false);
+  const [quickImportText, setQuickImportText] = useState("");
+  const [quickImportReplace, setQuickImportReplace] = useState(false);
+
+  const allVariantsBySku = useMemo(() => {
+    const map = new Map<string, VariantPickerItem>();
+    for (const p of products) {
+      for (const v of p.variants) {
+        map.set(v.sku.trim().toUpperCase(), v);
+      }
+    }
+    return map;
+  }, [products]);
+
+  const quickImportParsed = useMemo(() => {
+    const rawLines = quickImportText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const aggMatched = new Map<
+      string,
+      { variant: VariantPickerItem; requestedQty: number }
+    >();
+    const unmatched: Array<{ line: string; reason: string }> = [];
+
+    for (const raw of rawLines) {
+      // Skip common header/footer lines if customer copied full bill summary
+      if (
+        /^(tổng|thành tiền|ship|phí|địa chỉ|sđt|zalo|người nhận|---)/i.test(raw) &&
+        !raw.includes("[")
+      ) {
+        continue;
+      }
+
+      let sku = "";
+      let qty = 0;
+
+      // Pattern 1: "1. [C002-KEM-L] Áo gile ... x 2 Cái = 90.000 ₫"
+      const bracketMatch = raw.match(/\[([^\]]+)\]/);
+      if (bracketMatch) {
+        sku = bracketMatch[1].trim().toUpperCase();
+        const afterBracket = raw.slice(
+          (bracketMatch.index || 0) + bracketMatch[0].length
+        );
+        const qtyMatch =
+          afterBracket.match(/(?:^|[\s)])[x×*]\s*(\d+)/i) ||
+          afterBracket.match(/(?:sl|số lượng)\s*[:=]?\s*(\d+)/i);
+        qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 1;
+      } else {
+        // Pattern 2: "1. C002-KEM-L x 2" or "C002-KEM-L: 2" or "C002-KEM-L 2"
+        const cleaned = raw.replace(/^\d+[\.\)\-]\s*/, "").trim();
+        const m = cleaned.match(
+          /^([A-Za-z0-9_-]{3,40})(?:\s*[x×*:,=\-]\s*|\s+)(\d+)/i
+        );
+        if (m) {
+          sku = m[1].trim().toUpperCase();
+          qty = parseInt(m[2], 10);
+        }
+      }
+
+      if (!sku) {
+        unmatched.push({ line: raw, reason: "Không nhận diện được mã SKU" });
+        continue;
+      }
+      if (!qty || qty <= 0) {
+        unmatched.push({ line: raw, reason: `Số lượng không hợp lệ (${sku})` });
+        continue;
+      }
+
+      const variant = allVariantsBySku.get(sku);
+      if (!variant) {
+        unmatched.push({ line: raw, reason: `Không tìm thấy SKU "${sku}" trong kho` });
+        continue;
+      }
+
+      const prev = aggMatched.get(variant.id);
+      if (prev) {
+        prev.requestedQty += qty;
+      } else {
+        aggMatched.set(variant.id, { variant, requestedQty: qty });
+      }
+    }
+
+    const matched = Array.from(aggMatched.values()).map((item) => {
+      const clampedQty =
+        item.variant.stockQty > 0
+          ? Math.min(item.requestedQty, item.variant.stockQty)
+          : 0;
+      return {
+        ...item,
+        clampedQty,
+        outOfStock: item.variant.stockQty <= 0,
+        trimmedByStock:
+          item.variant.stockQty > 0 && item.requestedQty > item.variant.stockQty,
+      };
+    });
+
+    const addable = matched.filter((m) => m.clampedQty > 0);
+    const totalAddableUnits = addable.reduce((s, m) => s + m.clampedQty, 0);
+    const totalAddableAmount = addable.reduce(
+      (s, m) => s + m.clampedQty * m.variant.wholesalePrice,
+      0
+    );
+
+    return {
+      matched,
+      addable,
+      unmatched,
+      totalAddableUnits,
+      totalAddableAmount,
+    };
+  }, [quickImportText, allVariantsBySku]);
+
+  const handleConfirmQuickImport = () => {
+    if (quickImportParsed.addable.length === 0) return;
+    setLines((prev) => {
+      const base = quickImportReplace ? [] : [...prev];
+      for (const item of quickImportParsed.addable) {
+        const idx = base.findIndex((l) => l.variant.id === item.variant.id);
+        if (idx >= 0) {
+          base[idx] = {
+            ...base[idx],
+            quantity: Math.min(
+              item.variant.stockQty,
+              base[idx].quantity + item.clampedQty
+            ),
+          };
+        } else {
+          base.push({
+            variant: item.variant,
+            quantity: item.clampedQty,
+            unitPrice: item.variant.wholesalePrice,
+            note: "",
+          });
+        }
+      }
+      return base;
+    });
+    setQuickImportOpen(false);
+    setQuickImportText("");
+  };
 
   // Debounced phone lookup
   useEffect(() => {
@@ -348,6 +493,15 @@ export function AdminCreateOrderClient({
             Hỗ trợ tạo đơn kể cả khi khách chưa có tài khoản — sau này khi tạo tài khoản với cùng SĐT, đơn sẽ tự động gắn vào khách hàng đó.
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setQuickImportOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-violet-700 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-violet-800"
+        >
+          <ClipboardPaste className="h-4 w-4" />
+          Nhập nhanh danh sách
+        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -474,21 +628,31 @@ export function AdminCreateOrderClient({
                 <ShoppingBag className="h-4 w-4 text-teal-700" />
                 2. Chọn sản phẩm lên đơn ({filteredProducts.length}/{products.length} mẫu)
               </h2>
-              {hasActiveFilter && (
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSkuSearch("");
-                    setCategoryFilter("");
-                    setStockFilter("IN_STOCK");
-                    setSortBy("code");
-                    setVisibleLimit(PAGE_SIZE);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200"
+                  onClick={() => setQuickImportOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100"
                 >
-                  <X className="h-3 w-3" /> Xóa bộ lọc
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  Nhập nhanh danh sách
                 </button>
-              )}
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSkuSearch("");
+                      setCategoryFilter("");
+                      setStockFilter("IN_STOCK");
+                      setSortBy("code");
+                      setVisibleLimit(PAGE_SIZE);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200"
+                  >
+                    <X className="h-3 w-3" /> Xóa bộ lọc
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Category Pills (like Homepage) */}
@@ -1070,6 +1234,186 @@ export function AdminCreateOrderClient({
           </div>
         </aside>
       </div>
+
+      {/* MODAL: NHẬP NHANH DANH SÁCH SẢN PHẨM TỪ VĂN BẢN */}
+      {quickImportOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-xs sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQuickImportOpen(false);
+          }}
+        >
+          <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-violet-50/70 px-5 py-3.5">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                  <ClipboardPaste className="h-4 w-4 text-violet-700" />
+                  Nhập nhanh danh sách sản phẩm
+                </h3>
+                <p className="text-[11px] text-slate-600">
+                  Dán danh sách sản phẩm khách gửi (hỗ trợ dạng{" "}
+                  <code className="rounded bg-white px-1 font-mono text-violet-800">
+                    1. [C002-KEM-L] Tên SP x 2 Cái = 90.000 ₫
+                  </code>{" "}
+                  hoặc{" "}
+                  <code className="rounded bg-white px-1 font-mono text-violet-800">
+                    C002-KEM-L x 2
+                  </code>
+                  )
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickImportOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              <textarea
+                rows={7}
+                autoFocus
+                value={quickImportText}
+                onChange={(e) => setQuickImportText(e.target.value)}
+                placeholder={`1. [C002-KEM-L] Áo gile lông cừu tai gấu 3D (Kem - L) x 1 Cái = 45.000 ₫\n2. [C002-KEM-M] Áo gile lông cừu tai gấu 3D (Kem - M) x 2 Cái = 90.000 ₫\n3. [C004-BE-M] Áo lông cừu đắp hình gấu trắng lớn (Be - M) x 2 Cái = 94.000 ₫`}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3 font-mono text-xs leading-relaxed text-slate-900 focus:border-violet-600 focus:bg-white focus:outline-none"
+              />
+
+              {/* Live Parsed Preview */}
+              {quickImportText.trim() && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-2 font-bold">
+                      <span className="text-emerald-700">
+                        Khớp: {quickImportParsed.addable.length} mã ({quickImportParsed.totalAddableUnits} SP)
+                      </span>
+                      <span className="text-slate-400">·</span>
+                      <span className="text-teal-800 tabular-nums">
+                        Tạm tính: {formatVnd(quickImportParsed.totalAddableAmount)}
+                      </span>
+                      {quickImportParsed.unmatched.length > 0 && (
+                        <>
+                          <span className="text-slate-400">·</span>
+                          <span className="text-rose-600">
+                            Lỗi/Không khớp: {quickImportParsed.unmatched.length} dòng
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {quickImportParsed.matched.length > 0 && (
+                    <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-emerald-200 bg-white">
+                      {quickImportParsed.matched.map((m) => (
+                        <div
+                          key={m.variant.id}
+                          className={`flex items-center justify-between gap-2 px-3 py-2 ${
+                            m.outOfStock ? "bg-rose-50/60" : ""
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-[11px] font-bold text-teal-800">
+                                {m.variant.sku}
+                              </span>
+                              <span className="truncate font-bold text-slate-900">
+                                {m.variant.productName}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {m.variant.variantName} · {formatVnd(m.variant.wholesalePrice)} · Tồn:{" "}
+                              <strong
+                                className={
+                                  m.outOfStock ? "text-rose-600" : "text-emerald-700"
+                                }
+                              >
+                                {m.variant.stockQty}
+                              </strong>
+                              {m.trimmedByStock && (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  Đặt {m.requestedQty} → giảm còn {m.clampedQty} theo tồn kho
+                                </span>
+                              )}
+                              {m.outOfStock && (
+                                <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                  Hết hàng (bỏ qua)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <span
+                              className={`rounded-lg px-2 py-0.5 font-extrabold ${
+                                m.outOfStock
+                                  ? "bg-rose-100 text-rose-700"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              ×{m.clampedQty}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {quickImportParsed.unmatched.length > 0 && (
+                    <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 text-[11px] text-rose-800">
+                      <div className="font-bold">Dòng chưa khớp:</div>
+                      {quickImportParsed.unmatched.map((u, i) => (
+                        <div key={i} className="truncate">
+                          • <strong>{u.reason}</strong>: <span className="font-mono">{u.line}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {lines.length > 0 && (
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={quickImportReplace}
+                    onChange={(e) => setQuickImportReplace(e.target.checked)}
+                  />
+                  Thay thế toàn bộ {lines.length} dòng sản phẩm đang có trong đơn (bỏ tích để cộng thêm)
+                </label>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setQuickImportText("")}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Xóa trắng
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickImportOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  disabled={quickImportParsed.addable.length === 0}
+                  onClick={handleConfirmQuickImport}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-violet-700 px-4 py-2 font-bold text-white shadow-xs hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Xác nhận thêm {quickImportParsed.addable.length} mã ({quickImportParsed.totalAddableUnits} SP)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
