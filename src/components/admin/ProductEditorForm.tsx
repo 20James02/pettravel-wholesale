@@ -135,11 +135,112 @@ export function ProductEditorForm({
         ]
   );
 
-  // Matrix quick-generator state
+  // Matrix quick-generator state (used in create mode)
   const [matrixColors, setMatrixColors] = useState("Hồng, Vàng, Xanh dương");
   const [matrixSizes, setMatrixSizes] = useState("Tiêu chuẩn");
   const [matrixPrice, setMatrixPrice] = useState("120000");
   const [matrixStock, setMatrixStock] = useState("30");
+
+  // Bulk edit price & stock state (used in edit mode)
+  const [bulkScope, setBulkScope] = useState("ALL");
+  const [bulkPrice, setBulkPrice] = useState("");
+  const [bulkStock, setBulkStock] = useState("");
+  const [bulkStockMode, setBulkStockMode] = useState<"SET" | "ADD">("SET");
+  const [bulkMsg, setBulkMsg] = useState("");
+
+  const uniqueColors = useMemo(
+    () =>
+      Array.from(
+        new Set(variants.map((v) => v.color.trim()).filter(Boolean))
+      ),
+    [variants]
+  );
+  const uniqueSizes = useMemo(
+    () =>
+      Array.from(
+        new Set(variants.map((v) => v.size.trim()).filter(Boolean))
+      ),
+    [variants]
+  );
+
+  const handleBulkEditVariants = () => {
+    setBulkMsg("");
+    const hasPrice = bulkPrice.trim() !== "";
+    const hasStock = bulkStock.trim() !== "";
+    if (!hasPrice && !hasStock) {
+      setBulkMsg("Vui lòng nhập Giá sỉ mới hoặc Số lượng tồn cần cập nhật.");
+      return;
+    }
+
+    const parsedPrice = hasPrice ? parseInt(bulkPrice, 10) : NaN;
+    if (hasPrice && (Number.isNaN(parsedPrice) || parsedPrice < 1000)) {
+      setBulkMsg("Giá sỉ phải là số hợp lệ (tối thiểu 1.000đ).");
+      return;
+    }
+
+    const parsedStock = hasStock ? parseInt(bulkStock, 10) : NaN;
+    if (hasStock && Number.isNaN(parsedStock)) {
+      setBulkMsg("Số lượng tồn kho không hợp lệ.");
+      return;
+    }
+    if (hasStock && bulkStockMode === "SET" && parsedStock < 0) {
+      setBulkMsg("Số lượng tồn kho đặt mới không được âm.");
+      return;
+    }
+
+    let matchedCount = 0;
+    setVariants((prev) =>
+      prev.map((v) => {
+        const matches =
+          bulkScope === "ALL" ||
+          (bulkScope.startsWith("COLOR:") &&
+            v.color.trim() === bulkScope.slice(6)) ||
+          (bulkScope.startsWith("SIZE:") &&
+            v.size.trim() === bulkScope.slice(5));
+        if (!matches) return v;
+        matchedCount += 1;
+
+        const nextPrice = hasPrice ? parsedPrice : v.wholesalePrice;
+        const nextStock = hasStock
+          ? bulkStockMode === "ADD"
+            ? Math.max(0, v.stockQty + parsedStock)
+            : Math.max(0, parsedStock)
+          : v.stockQty;
+        const nextStatus: VariantDraft["stockStatus"] = hasStock
+          ? nextStock <= 0
+            ? "OUT_OF_STOCK"
+            : nextStock < 10
+              ? "LOW_STOCK"
+              : "IN_STOCK"
+          : v.stockStatus;
+
+        return {
+          ...v,
+          wholesalePrice: nextPrice,
+          stockQty: nextStock,
+          stockStatus: nextStatus,
+        };
+      })
+    );
+
+    if (matchedCount === 0) {
+      setBulkMsg("Không có phân loại nào thuộc phạm vi đã chọn.");
+      return;
+    }
+
+    const parts: string[] = [];
+    if (hasPrice) parts.push(`giá ${parsedPrice.toLocaleString("vi-VN")}đ`);
+    if (hasStock) {
+      parts.push(
+        bulkStockMode === "ADD"
+          ? `tồn kho ${parsedStock >= 0 ? `+${parsedStock}` : parsedStock}`
+          : `tồn kho = ${parsedStock}`
+      );
+    }
+    setBulkMsg(
+      `Đã cập nhật ${parts.join(" & ")} cho ${matchedCount} phân loại — bấm "Lưu thay đổi" để lưu lên hệ thống.`
+    );
+  };
 
   // Upload & saving state
   const [uploadingGallery, setUploadingGallery] = useState(false);
@@ -739,50 +840,163 @@ export function ProductEditorForm({
           </button>
         </div>
 
-        {/* Matrix Quick Generator */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-800">
-            <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-            Sinh nhanh nhiều phân loại (Màu × Size)
+        {/* Bulk Edit Price & Stock (edit mode) OR Matrix Quick Generator (create mode) */}
+        {mode === "edit" ? (
+          <div className="rounded-xl border border-teal-200 bg-teal-50/45 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-teal-950">
+                <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                Sửa giá &amp; số lượng hàng loạt
+              </div>
+              <span className="text-[11px] text-slate-500">
+                Để trống ô nào sẽ giữ nguyên giá trị hiện tại của ô đó
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="lg:col-span-3">
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-600">
+                  Áp dụng cho
+                </label>
+                <select
+                  value={bulkScope}
+                  onChange={(e) => setBulkScope(e.target.value)}
+                  className="h-[38px] w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none"
+                >
+                  <option value="ALL">
+                    Tất cả phân loại ({variants.length} SKU)
+                  </option>
+                  {uniqueColors.length > 1 && (
+                    <optgroup label="Theo Màu sắc">
+                      {uniqueColors.map((c) => (
+                        <option key={`c-${c}`} value={`COLOR:${c}`}>
+                          Màu: {c} (
+                          {variants.filter((v) => v.color.trim() === c).length}{" "}
+                          SKU)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {uniqueSizes.length > 1 && (
+                    <optgroup label="Theo Kích thước">
+                      {uniqueSizes.map((s) => (
+                        <option key={`s-${s}`} value={`SIZE:${s}`}>
+                          Size: {s} (
+                          {variants.filter((v) => v.size.trim() === s).length}{" "}
+                          SKU)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-600">
+                  Giá sỉ mới (VND)
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  value={bulkPrice}
+                  onChange={(e) => setBulkPrice(e.target.value)}
+                  placeholder="VD: 85000 (trống = giữ nguyên)"
+                  className="h-[38px] w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold tabular-nums focus:border-teal-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="lg:col-span-4">
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-600">
+                  Số lượng tồn kho
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={bulkStockMode}
+                    onChange={(e) =>
+                      setBulkStockMode(e.target.value as "SET" | "ADD")
+                    }
+                    className="h-[38px] rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-700"
+                  >
+                    <option value="SET">Đặt =</option>
+                    <option value="ADD">Cộng/Trừ ±</option>
+                  </select>
+                  <input
+                    type="number"
+                    value={bulkStock}
+                    onChange={(e) => setBulkStock(e.target.value)}
+                    placeholder={
+                      bulkStockMode === "SET"
+                        ? "VD: 50 (trống = giữ nguyên)"
+                        : "VD: +20 hoặc -5"
+                    }
+                    className="h-[38px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold tabular-nums focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-end lg:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleBulkEditVariants}
+                  className="h-[38px] w-full rounded-lg bg-teal-700 px-3 text-xs font-bold text-white shadow-2xs hover:bg-teal-800"
+                >
+                  Áp dụng
+                </button>
+              </div>
+            </div>
+
+            {bulkMsg && (
+              <div className="rounded-lg border border-teal-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-teal-800">
+                {bulkMsg}
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            <input
-              type="text"
-              value={matrixColors}
-              onChange={(e) => setMatrixColors(e.target.value)}
-              placeholder="Màu (phẩy): Hồng, Vàng, Đen"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
-            />
-            <input
-              type="text"
-              value={matrixSizes}
-              onChange={(e) => setMatrixSizes(e.target.value)}
-              placeholder="Size (phẩy): Size M, Size L"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
-            />
-            <input
-              type="number"
-              value={matrixPrice}
-              onChange={(e) => setMatrixPrice(e.target.value)}
-              placeholder="Giá sỉ mặc định"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
-            />
-            <input
-              type="number"
-              value={matrixStock}
-              onChange={(e) => setMatrixStock(e.target.value)}
-              placeholder="Tồn kho mặc định"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
-            />
-            <button
-              type="button"
-              onClick={handleGenerateMatrix}
-              className="min-h-[38px] rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
-            >
-              + Sinh SKU tự động
-            </button>
+        ) : (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+              <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+              Sinh nhanh nhiều phân loại (Màu × Size)
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              <input
+                type="text"
+                value={matrixColors}
+                onChange={(e) => setMatrixColors(e.target.value)}
+                placeholder="Màu (phẩy): Hồng, Vàng, Đen"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              />
+              <input
+                type="text"
+                value={matrixSizes}
+                onChange={(e) => setMatrixSizes(e.target.value)}
+                placeholder="Size (phẩy): Size M, Size L"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              />
+              <input
+                type="number"
+                value={matrixPrice}
+                onChange={(e) => setMatrixPrice(e.target.value)}
+                placeholder="Giá sỉ mặc định"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              />
+              <input
+                type="number"
+                value={matrixStock}
+                onChange={(e) => setMatrixStock(e.target.value)}
+                placeholder="Tồn kho mặc định"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleGenerateMatrix}
+                className="min-h-[38px] rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                + Sinh SKU tự động
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Variant Cards (Mobile-first & clean on Desktop) */}
         <div className="space-y-3">
