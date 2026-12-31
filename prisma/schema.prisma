@@ -151,6 +151,8 @@ model AnalyticsEvent {
   ipAddress    String   @default("")
   countryCode  String   @default("") // ISO-2 from x-vercel-ip-country (e.g. VN, US)
   city         String   @default("") // URL-decoded x-vercel-ip-city
+  lat          Float?                // Exact latitude from x-vercel-ip-latitude
+  lng          Float?                // Exact longitude from x-vercel-ip-longitude
   browser      String   @default("") // Chrome | Safari | Edge | Firefox | Zalo | Other
   os           String   @default("") // Windows | macOS | iOS | Android | Linux | Other
   targetName   String   @default("") // Human-readable target (product name, orderCode, page label)

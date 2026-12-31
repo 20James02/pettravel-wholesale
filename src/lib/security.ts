@@ -208,6 +208,8 @@ export function getClientMeta(request: Request): {
   deviceType: "MOBILE" | "DESKTOP";
   countryCode: string;
   city: string;
+  lat: number | null;
+  lng: number | null;
 } {
   const forwarded = request.headers.get("x-forwarded-for");
   const ipAddress =
@@ -233,6 +235,13 @@ export function getClientMeta(request: Request): {
       city = rawCity.slice(0, 80);
     }
   }
+  const rawLat = parseFloat(request.headers.get("x-vercel-ip-latitude") || "");
+  const rawLng = parseFloat(request.headers.get("x-vercel-ip-longitude") || "");
+  const lat =
+    Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : null;
+  const lng =
+    Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : null;
+
   return {
     ipAddress,
     userAgent,
@@ -242,6 +251,8 @@ export function getClientMeta(request: Request): {
     deviceType: parsedUa.deviceType,
     countryCode,
     city,
+    lat,
+    lng,
   };
 }
 

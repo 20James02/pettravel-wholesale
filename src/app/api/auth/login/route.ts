@@ -213,6 +213,8 @@ export async function POST(request: Request) {
           ipAddress,
           countryCode: clientMeta.countryCode,
           city: clientMeta.city,
+          lat: clientMeta.lat,
+          lng: clientMeta.lng,
           browser: clientMeta.browser,
           os: clientMeta.os,
           metadataJson: JSON.stringify({ role: user.role }),

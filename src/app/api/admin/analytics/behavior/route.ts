@@ -19,6 +19,79 @@ const RANGE_DAYS: Record<string, number> = {
   "90d": 90,
 };
 
+interface CachedIpGeo {
+  lat: number;
+  lng: number;
+  city: string;
+  countryCode: string;
+  expiresAt: number;
+}
+const ipGeoCache = new Map<string, CachedIpGeo>();
+
+function isPublicIp(ip: string): boolean {
+  if (!ip || ip === "—" || ip === "127.0.0.1" || ip === "::1") return false;
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|fe80:|fc00:|fd00:)/i.test(ip)) {
+    return false;
+  }
+  return true;
+}
+
+async function resolveIpBatch(ips: string[]): Promise<void> {
+  const nowMs = Date.now();
+  const toLookup = ips
+    .filter((ip) => {
+      if (!isPublicIp(ip)) return false;
+      const hit = ipGeoCache.get(ip);
+      return !hit || hit.expiresAt < nowMs;
+    })
+    .slice(0, 60);
+
+  if (toLookup.length === 0) return;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(
+      "http://ip-api.com/batch?fields=status,query,countryCode,city,lat,lon",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toLookup.map((query) => ({ query }))),
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return;
+    const rows = (await res.json()) as Array<{
+      status?: string;
+      query?: string;
+      countryCode?: string;
+      city?: string;
+      lat?: number;
+      lon?: number;
+    }>;
+    if (!Array.isArray(rows)) return;
+    for (const r of rows) {
+      if (
+        r.status === "success" &&
+        r.query &&
+        typeof r.lat === "number" &&
+        typeof r.lon === "number"
+      ) {
+        ipGeoCache.set(r.query, {
+          lat: r.lat,
+          lng: r.lon,
+          city: r.city || "",
+          countryCode: (r.countryCode || "VN").toUpperCase(),
+          expiresAt: nowMs + 24 * 3600_000,
+        });
+      }
+    }
+  } catch {
+    // non-fatal fallback to country centroid
+  }
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireAdminPermission("orders:view");
   if (auth.response) return auth.response;
@@ -120,6 +193,8 @@ export async function GET(req: NextRequest) {
     ipAddress: string;
     countryCode: string;
     city: string;
+    lat: number | null;
+    lng: number | null;
     browser: string;
     os: string;
     targetName: string;
@@ -141,6 +216,8 @@ export async function GET(req: NextRequest) {
     ipAddress: e.ipAddress,
     countryCode: e.countryCode,
     city: e.city,
+    lat: e.lat ?? null,
+    lng: e.lng ?? null,
     browser: e.browser,
     os: e.os,
     targetName: e.targetName,
@@ -168,6 +245,8 @@ export async function GET(req: NextRequest) {
       ipAddress: a.ipAddress || "",
       countryCode: "VN",
       city: "",
+      lat: null,
+      lng: null,
       browser: ua.browser,
       os: ua.os,
       targetName: u?.shopName || u?.fullName || "",
@@ -500,6 +579,115 @@ export async function GET(req: NextRequest) {
     };
   });
 
+  // 2B. Per-IP Exact Geolocation Pins (for individual IP markers on 3D Satellite Map)
+  const ipAggMap = new Map<
+    string,
+    {
+      ipAddress: string;
+      countryCode: string;
+      city: string;
+      lat: number | null;
+      lng: number | null;
+      visits: number;
+      orders: number;
+      isOnline: boolean;
+      userId: string | null;
+      shopName: string;
+      phone: string;
+      role: string;
+      lastActionVi: string;
+      lastDevice: string;
+      lastSeenAt: string;
+    }
+  >();
+
+  for (const ev of unified) {
+    const ip = (ev.ipAddress || "").trim();
+    if (!isPublicIp(ip)) continue;
+    let entry = ipAggMap.get(ip);
+    const u = ev.userId ? userMap.get(ev.userId) : null;
+    if (!entry) {
+      entry = {
+        ipAddress: ip,
+        countryCode: (ev.countryCode || "VN").toUpperCase(),
+        city: ev.city || "",
+        lat: ev.lat,
+        lng: ev.lng,
+        visits: 0,
+        orders: 0,
+        isOnline: ev.createdAt >= onlineCutoff,
+        userId: ev.userId,
+        shopName: u?.shopName || (ev.userId ? "Đại lý" : "Khách vãng lai"),
+        phone: u?.phone || "",
+        role: u?.role || "GUEST",
+        lastActionVi: describeEventVi(ev),
+        lastDevice: formatDeviceShortVi(ev.deviceType, ev.os, ev.browser),
+        lastSeenAt: ev.createdAt.toISOString(),
+      };
+      ipAggMap.set(ip, entry);
+    }
+    entry.visits += 1;
+    if (ev.eventType === "PURCHASE" || ev.eventType === "DROPSHIP_ORDER") {
+      entry.orders += 1;
+    }
+    if (entry.lat === null && ev.lat !== null) entry.lat = ev.lat;
+    if (entry.lng === null && ev.lng !== null) entry.lng = ev.lng;
+    if (!entry.city && ev.city) entry.city = ev.city;
+    if (!entry.userId && ev.userId && u) {
+      entry.userId = ev.userId;
+      entry.shopName = u.shopName || u.fullName;
+      entry.phone = u.phone;
+      entry.role = u.role;
+    }
+  }
+
+  const ipsMissingCoords = Array.from(ipAggMap.values())
+    .filter((x) => x.lat === null || x.lng === null)
+    .map((x) => x.ipAddress);
+  await resolveIpBatch(ipsMissingCoords);
+
+  const coordSeenCount = new Map<string, number>();
+  const ipLocations = Array.from(ipAggMap.values())
+    .slice(0, 80)
+    .map((entry) => {
+      const cached = ipGeoCache.get(entry.ipAddress);
+      const cc = (cached?.countryCode || entry.countryCode || "VN").toUpperCase();
+      const cMeta = getCountryMeta(cc);
+      let lat = entry.lat ?? cached?.lat ?? cMeta.lat;
+      let lng = entry.lng ?? cached?.lng ?? cMeta.lng;
+      const city = entry.city || cached?.city || "";
+
+      // Slight deterministic offset if multiple distinct IPs share identical city centroid
+      const coordKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+      const dupIdx = coordSeenCount.get(coordKey) || 0;
+      coordSeenCount.set(coordKey, dupIdx + 1);
+      if (dupIdx > 0) {
+        const angle = dupIdx * 2.39996; // golden angle spiral
+        const radius = 0.012 * Math.sqrt(dupIdx);
+        lat += Math.cos(angle) * radius;
+        lng += Math.sin(angle) * radius;
+      }
+
+      return {
+        ipAddress: entry.ipAddress,
+        countryCode: cMeta.code,
+        flag: cMeta.flag,
+        countryNameVi: cMeta.nameVi,
+        city,
+        lat,
+        lng,
+        visits: entry.visits,
+        orders: entry.orders,
+        isOnline: entry.isOnline,
+        shopName: entry.shopName,
+        phone: entry.phone,
+        role: entry.role,
+        lastActionVi: entry.lastActionVi,
+        lastDevice: entry.lastDevice,
+        lastSeenAt: entry.lastSeenAt,
+      };
+    });
+
   return NextResponse.json({
     range: rangeKey,
     fetchedAt: now.toISOString(),
@@ -519,6 +707,7 @@ export async function GET(req: NextRequest) {
     },
     liveRadar,
     countries,
+    ipLocations,
     funnel,
     dailyTrend: Array.from(dailyMap.values()),
     heatmap: {

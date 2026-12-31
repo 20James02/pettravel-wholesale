@@ -11,7 +11,7 @@ import {
   ShoppingCart,
   Users,
 } from "lucide-react";
-import type { CountryTrafficPoint } from "./TrafficGlobe3D";
+import type { CountryTrafficPoint, IpLocationPoint } from "./TrafficGlobe3D";
 import { LiveActivityRadar, type LiveRadarItem } from "./LiveActivityRadar";
 import { AnalyticsCharts } from "./AnalyticsCharts";
 import {
@@ -52,6 +52,7 @@ interface BehaviorResponse {
   };
   liveRadar: LiveRadarItem[];
   countries: CountryTrafficPoint[];
+  ipLocations: IpLocationPoint[];
   funnel: Array<{ key: string; label: string; value: number }>;
   dailyTrend: Array<{
     date: string;
@@ -303,6 +304,7 @@ export function AdminAnalyticsClient() {
               <div className="xl:col-span-7">
                 <TrafficGlobe3D
                   data={data.countries}
+                  ipLocations={data.ipLocations || []}
                   totalVisits={Math.max(
                     1,
                     data.countries.reduce((s, c) => s + c.visits, 0)

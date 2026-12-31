@@ -649,6 +649,8 @@ export async function POST(request: Request) {
               ipAddress: orderClientMeta.ipAddress,
               countryCode: orderClientMeta.countryCode,
               city: orderClientMeta.city,
+              lat: orderClientMeta.lat,
+              lng: orderClientMeta.lng,
               browser: orderClientMeta.browser,
               os: orderClientMeta.os,
               metadataJson: JSON.stringify({ itemCount: totalItemQty }),

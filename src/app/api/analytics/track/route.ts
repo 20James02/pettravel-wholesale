@@ -110,6 +110,8 @@ export async function POST(request: Request) {
         ipAddress: meta.ipAddress,
         countryCode: meta.countryCode,
         city: meta.city,
+        lat: meta.lat,
+        lng: meta.lng,
         browser: meta.browser,
         os: meta.os,
         targetName: d.targetName || "",
