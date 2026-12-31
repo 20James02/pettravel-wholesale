@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { Globe2, Sparkles } from "lucide-react";
+import {
+  Globe2,
+  LocateFixed,
+  Sparkles,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 
 export interface CountryTrafficPoint {
   countryCode: string;
@@ -22,16 +28,32 @@ interface TrafficGlobe3DProps {
   onSelectCountry: (code: string | null) => void;
 }
 
-const HUB_VN = { lat: 10.82, lng: 106.63 }; // TP.HCM Warehouse Hub
+const HUB_VN = { lat: 14.05, lng: 108.27 }; // Central Vietnam
 const GLOBE_RADIUS = 1.95;
+const MIN_ZOOM_Z = 2.55; // Close-up satellite view
+const MAX_ZOOM_Z = 6.8; // Wide orbital view
+const DEFAULT_ZOOM_Z = 4.65;
 
+/**
+ * Matches Three.js SphereGeometry equirectangular UV mapping exactly.
+ */
 function latLngToVec3(lat: number, lng: number, radius: number): THREE.Vector3 {
-  const phi = (90 - lat) * (Math.PI / 180);
-  const theta = (lng + 180) * (Math.PI / 180);
-  const x = -radius * Math.sin(phi) * Math.cos(theta);
-  const y = radius * Math.cos(phi);
-  const z = radius * Math.sin(phi) * Math.sin(theta);
+  const theta = (90 - lat) * (Math.PI / 180);
+  const phi = (lng + 180) * (Math.PI / 180);
+  const x = -radius * Math.sin(theta) * Math.cos(phi);
+  const y = radius * Math.cos(theta);
+  const z = radius * Math.sin(theta) * Math.sin(phi);
   return new THREE.Vector3(x, y, z);
+}
+
+/**
+ * Computes exact globeGroup (rotX, rotY) so a given (lat, lng) faces the +Z camera dead-center.
+ */
+function rotationForLatLng(lat: number, lng: number): { x: number; y: number } {
+  const v = latLngToVec3(lat, lng, 1);
+  const y = Math.atan2(-v.x, v.z);
+  const x = Math.max(-1.05, Math.min(1.05, lat * (Math.PI / 180) * 0.92));
+  return { x, y };
 }
 
 export function TrafficGlobe3D({
@@ -43,9 +65,29 @@ export function TrafficGlobe3D({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglFallback, setWebglFallback] = useState(false);
   const [hovered, setHovered] = useState<CountryTrafficPoint | null>(null);
-  const targetRotRef = useRef<{ x: number; y: number } | null>(null);
+  const [zoomPct, setZoomPct] = useState(100);
 
-  // When user clicks a country pill, smoothly rotate globe toward that country
+  const targetRotRef = useRef<{ x: number; y: number } | null>(null);
+  const targetZoomRef = useRef<number>(DEFAULT_ZOOM_Z);
+
+  const applyZoom = (nextZ: number) => {
+    const clamped = Math.max(MIN_ZOOM_Z, Math.min(MAX_ZOOM_Z, nextZ));
+    targetZoomRef.current = clamped;
+    const pct = Math.round(
+      ((MAX_ZOOM_Z - clamped) / (MAX_ZOOM_Z - MIN_ZOOM_Z)) * 180 + 50
+    );
+    setZoomPct(pct);
+  };
+
+  const handleZoomIn = () => applyZoom(targetZoomRef.current - 0.65);
+  const handleZoomOut = () => applyZoom(targetZoomRef.current + 0.65);
+  const handleResetView = () => {
+    onSelectCountry(null);
+    targetRotRef.current = rotationForLatLng(HUB_VN.lat, HUB_VN.lng);
+    applyZoom(DEFAULT_ZOOM_Z);
+  };
+
+  // Smoothly rotate & zoom closer when user selects a country pill
   useEffect(() => {
     if (!activeCountry) {
       targetRotRef.current = null;
@@ -53,9 +95,8 @@ export function TrafficGlobe3D({
     }
     const found = data.find((d) => d.countryCode === activeCountry);
     if (!found) return;
-    const targetY = -((found.lng + 90) * (Math.PI / 180));
-    const targetX = Math.max(-0.85, Math.min(0.85, found.lat * (Math.PI / 180) * 0.7));
-    targetRotRef.current = { x: targetX, y: targetY };
+    targetRotRef.current = rotationForLatLng(found.lat, found.lng);
+    applyZoom(3.35);
   }, [activeCountry, data]);
 
   useEffect(() => {
@@ -82,103 +123,125 @@ export function TrafficGlobe3D({
     const height = container.clientHeight || 420;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-    camera.position.set(0, 0.25, 5.4);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 120);
+    camera.position.set(0, 0, DEFAULT_ZOOM_Z);
 
-    // Lighting
-    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
-    const dirLight = new THREE.DirectionalLight(0x5eead4, 1.15);
-    dirLight.position.set(4, 3, 5);
-    scene.add(dirLight);
-    const rimLight = new THREE.PointLight(0x38bdf8, 1.2, 15);
-    rimLight.position.set(-4, -2, -3);
+    // Realistic sunlight + subtle hemisphere fill
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.95));
+    const sunLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    sunLight.position.set(5, 3, 6);
+    scene.add(sunLight);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    rimLight.position.set(-5, -2, -4);
     scene.add(rimLight);
 
+    // Deep Space Starfield Background
+    const starCount = 850;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 24 + Math.random() * 26;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    const starField = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({
+        color: 0xe2e8f0,
+        size: 0.11,
+        transparent: true,
+        opacity: 0.72,
+      })
+    );
+    scene.add(starField);
+
     const globeGroup = new THREE.Group();
-    // Initial rotation facing Vietnam / Southeast Asia
-    globeGroup.rotation.y = -((HUB_VN.lng + 90) * (Math.PI / 180));
-    globeGroup.rotation.x = 0.22;
+    const initialRot = rotationForLatLng(HUB_VN.lat, HUB_VN.lng);
+    globeGroup.rotation.x = initialRot.x;
+    globeGroup.rotation.y = initialRot.y;
     scene.add(globeGroup);
 
-    // 1. Dark Obsidian Core Sphere
-    const coreGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 48, 48);
-    const coreMat = new THREE.MeshPhongMaterial({
-      color: 0x0b1526,
-      emissive: 0x06202a,
-      emissiveIntensity: 0.45,
-      shininess: 22,
-    });
-    globeGroup.add(new THREE.Mesh(coreGeo, coreMat));
+    // High-Resolution Satellite Earth Textures (Local CDN — zero CORS)
+    const loader = new THREE.TextureLoader();
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
-    // 2. Subtle Lat/Lng Wireframe Shell
-    const wireGeo = new THREE.SphereGeometry(GLOBE_RADIUS + 0.012, 28, 20);
-    const wireMat = new THREE.MeshBasicMaterial({
-      color: 0x14b8a6,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.11,
-    });
-    globeGroup.add(new THREE.Mesh(wireGeo, wireMat));
+    const dayTex = loader.load("/textures/earth-day.jpg");
+    dayTex.colorSpace = THREE.SRGBColorSpace;
+    dayTex.anisotropy = maxAniso;
 
-    // 3. Fibonacci Dot-Matrix Atmosphere Layer (zero external textures needed)
-    const dotCount = 1400;
-    const dotPositions = new Float32Array(dotCount * 3);
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    for (let i = 0; i < dotCount; i++) {
-      const y = 1 - (i / (dotCount - 1)) * 2;
-      const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
-      const theta = goldenAngle * i;
-      const r = GLOBE_RADIUS + 0.02;
-      dotPositions[i * 3] = Math.cos(theta) * rAtY * r;
-      dotPositions[i * 3 + 1] = y * r;
-      dotPositions[i * 3 + 2] = Math.sin(theta) * rAtY * r;
-    }
-    const dotGeo = new THREE.BufferGeometry();
-    dotGeo.setAttribute("position", new THREE.BufferAttribute(dotPositions, 3));
-    const dotMat = new THREE.PointsMaterial({
-      color: 0x2dd4bf,
-      size: 0.024,
-      transparent: true,
-      opacity: 0.45,
-    });
-    globeGroup.add(new THREE.Points(dotGeo, dotMat));
+    const bumpTex = loader.load("/textures/earth-bump.png");
+    bumpTex.anisotropy = maxAniso;
 
-    // 4. Outer Atmospheric Halo Ring
-    const haloGeo = new THREE.SphereGeometry(GLOBE_RADIUS + 0.11, 36, 36);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0x0d9488,
-      transparent: true,
-      opacity: 0.07,
+    const waterTex = loader.load("/textures/earth-water.png");
+    waterTex.anisotropy = maxAniso;
+
+    const earthGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 72, 72);
+    const earthMat = new THREE.MeshPhongMaterial({
+      map: dayTex,
+      bumpMap: bumpTex,
+      bumpScale: 0.045,
+      specularMap: waterTex,
+      specular: new THREE.Color(0x38bdf8),
+      shininess: 18,
+    });
+    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+    globeGroup.add(earthMesh);
+
+    // Atmospheric Fresnel Glow Shell (Realistic Blue Earth Halo)
+    const atmoGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.075, 64, 64);
+    const atmoMat = new THREE.ShaderMaterial({
+      vertexShader: `
+        varying vec3 vNormal;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vNormal;
+        void main() {
+          float intensity = pow(0.68 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.2);
+          gl_FragColor = vec4(0.22, 0.74, 0.97, 1.0) * intensity * 1.15;
+        }
+      `,
+      blending: THREE.AdditiveBlending,
       side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
     });
-    globeGroup.add(new THREE.Mesh(haloGeo, haloMat));
+    globeGroup.add(new THREE.Mesh(atmoGeo, atmoMat));
 
-    // 5. Vietnam Warehouse Hub Marker + Pulsing Ring
-    const hubPos = latLngToVec3(HUB_VN.lat, HUB_VN.lng, GLOBE_RADIUS + 0.03);
+    // Vietnam Warehouse Hub Marker + Pulsing Ring
+    const hubPos = latLngToVec3(HUB_VN.lat, HUB_VN.lng, GLOBE_RADIUS + 0.018);
     const hubCore = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 16, 16),
+      new THREE.SphereGeometry(0.042, 16, 16),
       new THREE.MeshBasicMaterial({ color: 0x2dd4bf })
     );
     hubCore.position.copy(hubPos);
     globeGroup.add(hubCore);
 
-    const pulseRingGeo = new THREE.RingGeometry(0.07, 0.105, 32);
+    const pulseRingGeo = new THREE.RingGeometry(0.055, 0.088, 32);
     const pulseRingMat = new THREE.MeshBasicMaterial({
       color: 0x5eead4,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
     });
     const pulseRing = new THREE.Mesh(pulseRingGeo, pulseRingMat);
     pulseRing.position.copy(hubPos);
     pulseRing.lookAt(hubPos.clone().multiplyScalar(2));
     globeGroup.add(pulseRing);
 
-    // 6. Country 3D Beacon Pillars + Animated Converging Arcs
+    // 3D Traffic Beacon Pillars + Glowing Converging Arcs
     const maxVisits = Math.max(1, ...data.map((d) => d.visits));
     const arcPulses: Array<{
       mesh: THREE.Mesh;
@@ -205,7 +268,7 @@ export function TrafficGlobe3D({
 
     for (const pt of pointsToRender) {
       const ratio = pt.visits / maxVisits;
-      const pillarH = 0.12 + Math.log1p(ratio * 4) * 0.42;
+      const pillarH = 0.09 + Math.log1p(ratio * 4) * 0.34;
       const colorHex =
         pt.orders > 0
           ? 0xf59e0b
@@ -216,32 +279,31 @@ export function TrafficGlobe3D({
       const surfacePos = latLngToVec3(pt.lat, pt.lng, GLOBE_RADIUS);
       const normal = surfacePos.clone().normalize();
 
-      const pillarGeo = new THREE.CylinderGeometry(0.016, 0.032, pillarH, 10);
-      const pillarMat = new THREE.MeshPhongMaterial({
-        color: colorHex,
-        emissive: colorHex,
-        emissiveIntensity: 0.65,
-      });
-      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.013, 0.026, pillarH, 12),
+        new THREE.MeshPhongMaterial({
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: 0.75,
+        })
+      );
       pillar.position
         .copy(surfacePos)
         .add(normal.clone().multiplyScalar(pillarH / 2));
       pillar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
       globeGroup.add(pillar);
 
-      // Glowing tip sphere
       const tip = new THREE.Mesh(
-        new THREE.SphereGeometry(0.034, 12, 12),
+        new THREE.SphereGeometry(0.026, 12, 12),
         new THREE.MeshBasicMaterial({ color: 0xffffff })
       );
       tip.position
         .copy(surfacePos)
-        .add(normal.clone().multiplyScalar(pillarH + 0.015));
+        .add(normal.clone().multiplyScalar(pillarH + 0.012));
       globeGroup.add(tip);
 
-      // Animated arc toward Vietnam Hub if different location
       if (pt.countryCode !== "VN") {
-        const start = latLngToVec3(pt.lat, pt.lng, GLOBE_RADIUS + 0.025);
+        const start = latLngToVec3(pt.lat, pt.lng, GLOBE_RADIUS + 0.018);
         const end = hubPos.clone();
         const dist = start.distanceTo(end);
         const mid = start
@@ -249,20 +311,21 @@ export function TrafficGlobe3D({
           .add(end)
           .multiplyScalar(0.5)
           .normalize()
-          .multiplyScalar(GLOBE_RADIUS + Math.min(1.1, 0.25 + dist * 0.35));
+          .multiplyScalar(GLOBE_RADIUS + Math.min(1.05, 0.25 + dist * 0.34));
 
         const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-        const curvePts = curve.getPoints(36);
-        const lineGeo = new THREE.BufferGeometry().setFromPoints(curvePts);
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(
+          curve.getPoints(44)
+        );
         const lineMat = new THREE.LineBasicMaterial({
           color: colorHex,
           transparent: true,
-          opacity: 0.45,
+          opacity: 0.7,
         });
         globeGroup.add(new THREE.Line(lineGeo, lineMat));
 
         const pulseMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.032, 10, 10),
+          new THREE.SphereGeometry(0.028, 10, 10),
           new THREE.MeshBasicMaterial({ color: 0xfef08a })
         );
         globeGroup.add(pulseMesh);
@@ -270,51 +333,106 @@ export function TrafficGlobe3D({
           mesh: pulseMesh,
           curve,
           t: Math.random(),
-          speed: 0.0055 + Math.random() * 0.004,
+          speed: 0.0055 + Math.random() * 0.0035,
         });
       }
     }
 
-    // 7. Inertial Physics Drag-to-Rotate
+    // Inertial Physics Drag + Mouse Wheel Zoom + Mobile 2-Finger Pinch Zoom
     let isDragging = false;
     let prevX = 0;
     let prevY = 0;
     let velX = 0;
     let velY = 0;
+    let pinchStartDist = 0;
+    let pinchStartZoom = DEFAULT_ZOOM_Z;
+
+    const dom = renderer.domElement;
+    dom.style.cursor = "grab";
+    dom.style.touchAction = "none";
 
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return; // handled by touch events for pinch support
       isDragging = true;
       prevX = e.clientX;
       prevY = e.clientY;
       targetRotRef.current = null;
-      renderer.domElement.style.cursor = "grabbing";
+      dom.style.cursor = "grabbing";
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!isDragging) return;
+      if (!isDragging || e.pointerType === "touch") return;
       const dx = e.clientX - prevX;
       const dy = e.clientY - prevY;
       prevX = e.clientX;
       prevY = e.clientY;
-      velY = dx * 0.0055;
-      velX = dy * 0.0045;
+      const zoomScale = camera.position.z / DEFAULT_ZOOM_Z;
+      velY = dx * 0.0045 * zoomScale;
+      velX = dy * 0.004 * zoomScale;
       globeGroup.rotation.y += velY;
       globeGroup.rotation.x = Math.max(
-        -1.05,
-        Math.min(1.05, globeGroup.rotation.x + velX)
+        -1.2,
+        Math.min(1.2, globeGroup.rotation.x + velX)
       );
     };
     const onPointerUp = () => {
       isDragging = false;
-      renderer.domElement.style.cursor = "grab";
+      dom.style.cursor = "grab";
     };
 
-    const dom = renderer.domElement;
-    dom.style.cursor = "grab";
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      applyZoom(targetZoomRef.current + e.deltaY * 0.0028);
+    };
+
+    const getTouchDist = (t1: Touch, t2: Touch) =>
+      Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        isDragging = true;
+        prevX = e.touches[0].clientX;
+        prevY = e.touches[0].clientY;
+        targetRotRef.current = null;
+      } else if (e.touches.length === 2) {
+        isDragging = false;
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
+        pinchStartZoom = targetZoomRef.current;
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1 && isDragging) {
+        const dx = e.touches[0].clientX - prevX;
+        const dy = e.touches[0].clientY - prevY;
+        prevX = e.touches[0].clientX;
+        prevY = e.touches[0].clientY;
+        const zoomScale = camera.position.z / DEFAULT_ZOOM_Z;
+        velY = dx * 0.0055 * zoomScale;
+        velX = dy * 0.0045 * zoomScale;
+        globeGroup.rotation.y += velY;
+        globeGroup.rotation.x = Math.max(
+          -1.2,
+          Math.min(1.2, globeGroup.rotation.x + velX)
+        );
+      } else if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const curDist = getTouchDist(e.touches[0], e.touches[1]);
+        const scale = pinchStartDist / Math.max(20, curDist);
+        applyZoom(pinchStartZoom * scale);
+      }
+    };
+    const onTouchEnd = () => {
+      isDragging = false;
+      pinchStartDist = 0;
+    };
+
     dom.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    dom.addEventListener("wheel", onWheel, { passive: false });
+    dom.addEventListener("touchstart", onTouchStart, { passive: true });
+    dom.addEventListener("touchmove", onTouchMove, { passive: false });
+    dom.addEventListener("touchend", onTouchEnd);
 
-    // ResizeObserver
     const ro = new ResizeObserver(() => {
       const w = container.clientWidth || 520;
       const h = container.clientHeight || 420;
@@ -324,23 +442,28 @@ export function TrafficGlobe3D({
     });
     ro.observe(container);
 
-    // Animation loop
     let animId = 0;
     let pulsePhase = 0;
     const animate = () => {
       animId = requestAnimationFrame(animate);
+
+      // Smooth spring-like zoom interpolation
+      camera.position.z += (targetZoomRef.current - camera.position.z) * 0.1;
+
       if (!isDragging) {
         if (targetRotRef.current) {
           globeGroup.rotation.x +=
-            (targetRotRef.current.x - globeGroup.rotation.x) * 0.08;
-          globeGroup.rotation.y +=
-            (targetRotRef.current.y - globeGroup.rotation.y) * 0.08;
+            (targetRotRef.current.x - globeGroup.rotation.x) * 0.085;
+          // Shortest angular path for Y rotation
+          let dy = targetRotRef.current.y - globeGroup.rotation.y;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          globeGroup.rotation.y += dy * 0.085;
         } else {
-          // Inertial physics damping + gentle idle spin
-          globeGroup.rotation.y += velY + (prefersReduced ? 0 : 0.0018);
+          globeGroup.rotation.y += velY + (prefersReduced ? 0 : 0.0012);
           globeGroup.rotation.x = Math.max(
-            -1.05,
-            Math.min(1.05, globeGroup.rotation.x + velX)
+            -1.2,
+            Math.min(1.2, globeGroup.rotation.x + velX)
           );
           velX *= 0.93;
           velY *= 0.93;
@@ -348,10 +471,11 @@ export function TrafficGlobe3D({
       }
 
       if (!prefersReduced) {
+        starField.rotation.y += 0.00018;
         pulsePhase = (pulsePhase + 0.025) % 1;
         const s = 1 + pulsePhase * 1.9;
         pulseRing.scale.set(s, s, 1);
-        pulseRingMat.opacity = (1 - pulsePhase) * 0.85;
+        pulseRingMat.opacity = (1 - pulsePhase) * 0.9;
 
         for (const p of arcPulses) {
           p.t = (p.t + p.speed) % 1;
@@ -369,6 +493,13 @@ export function TrafficGlobe3D({
       dom.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      dom.removeEventListener("wheel", onWheel);
+      dom.removeEventListener("touchstart", onTouchStart);
+      dom.removeEventListener("touchmove", onTouchMove);
+      dom.removeEventListener("touchend", onTouchEnd);
+      dayTex.dispose();
+      bumpTex.dispose();
+      waterTex.dispose();
       renderer.dispose();
     };
   }, [data]);
@@ -376,19 +507,19 @@ export function TrafficGlobe3D({
   const topCountries = data.slice(0, 6);
 
   return (
-    <div className="relative flex min-h-[420px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 text-white shadow-lg lg:min-h-[480px]">
+    <div className="relative flex min-h-[440px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-950 via-[#040d1a] to-slate-950 text-white shadow-lg lg:min-h-[480px]">
       {/* Top Floating Header */}
       <div className="pointer-events-none relative z-10 flex flex-wrap items-start justify-between gap-2 p-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-300">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-300">
             <Globe2 className="h-3 w-3" />
-            Bản đồ truy cập 3D WebGL
+            Trái Đất Vệ Tinh 3D HD
           </div>
           <h3 className="mt-1 text-sm font-extrabold text-white">
             Phân bố quốc gia &amp; lưu lượng về Kho LyePet
           </h3>
           <p className="text-[11px] text-slate-400">
-            Kéo xoay quả cầu 3D tự do · Bấm quốc gia để phóng góc nhìn &amp; lọc bảng tài khoản
+            Kéo xoay 360° · Cuộn chuột / chụm 2 ngón tay để phóng to thu nhỏ
           </p>
         </div>
 
@@ -398,6 +529,39 @@ export function TrafficGlobe3D({
           <strong className="text-teal-300">Việt Nam</strong>
         </div>
       </div>
+
+      {/* Floating Zoom Controls (+ / - / Reset) */}
+      {!webglFallback && (
+        <div className="absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={handleZoomIn}
+            title="Phóng to vệ tinh"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900/85 text-slate-100 shadow-md backdrop-blur-xs transition-colors hover:border-teal-400 hover:bg-teal-700"
+          >
+            <ZoomIn className="h-4 w-4" />
+          </button>
+          <div className="rounded-lg bg-slate-900/85 py-0.5 text-center font-mono text-[9px] font-bold text-teal-300">
+            {zoomPct}%
+          </div>
+          <button
+            type="button"
+            onClick={handleZoomOut}
+            title="Thu nhỏ"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900/85 text-slate-100 shadow-md backdrop-blur-xs transition-colors hover:border-teal-400 hover:bg-teal-700"
+          >
+            <ZoomOut className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetView}
+            title="Quay về góc nhìn Việt Nam"
+            className="mt-1 flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900/85 text-teal-300 shadow-md backdrop-blur-xs transition-colors hover:border-teal-400 hover:bg-teal-700 hover:text-white"
+          >
+            <LocateFixed className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* 3D WebGL Canvas OR Clean 2D Fallback */}
       {webglFallback ? (
@@ -429,15 +593,15 @@ export function TrafficGlobe3D({
           })}
         </div>
       ) : (
-        <div ref={mountRef} className="relative flex-1 min-h-[260px] w-full" />
+        <div ref={mountRef} className="relative min-h-[290px] w-full flex-1" />
       )}
 
       {/* Bottom Interactive Country Pills Overlay */}
-      <div className="relative z-10 border-t border-slate-800/80 bg-slate-950/75 px-4 py-3 backdrop-blur-xs">
+      <div className="relative z-10 border-t border-slate-800/80 bg-slate-950/80 px-4 py-3 backdrop-blur-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onSelectCountry(null)}
+            onClick={handleResetView}
             className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
               !activeCountry
                 ? "bg-teal-600 text-white"
@@ -458,9 +622,7 @@ export function TrafficGlobe3D({
                 type="button"
                 onMouseEnter={() => setHovered(c)}
                 onMouseLeave={() => setHovered(null)}
-                onClick={() =>
-                  onSelectCountry(active ? null : c.countryCode)
-                }
+                onClick={() => onSelectCountry(active ? null : c.countryCode)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
                   active
                     ? "bg-amber-500 text-slate-950"
