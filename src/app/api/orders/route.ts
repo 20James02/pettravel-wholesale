@@ -5,7 +5,7 @@ import { requireActiveUser } from "@/lib/auth";
 import { getAdminOrderTagSnapshot } from "@/lib/admin-scope";
 import { hasPermission } from "@/lib/rbac";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
-import { generateOrderCode } from "@/lib/security";
+import { generateOrderCode, getClientMeta } from "@/lib/security";
 import { getWholesaleSettings } from "@/lib/settings";
 import {
   getResolvedUserTier,
@@ -628,6 +628,7 @@ export async function POST(request: Request) {
       },
     });
 
+    const orderClientMeta = getClientMeta(request);
     const totalItemQty = orderItemsData.reduce((s, i) => s + i.quantity, 0);
     after(async () => {
       await Promise.all([
@@ -640,10 +641,17 @@ export async function POST(request: Request) {
               eventType: "PURCHASE",
               path: "/checkout",
               productCode: createdOrder.orderCode,
+              targetName: createdOrder.orderCode,
               utmSource: parsed.data.utmSource.toLowerCase().slice(0, 60),
               utmCampaign: parsed.data.utmCampaign.slice(0, 80),
               value: totalAmount,
               deviceType: purchaseDeviceType,
+              ipAddress: orderClientMeta.ipAddress,
+              countryCode: orderClientMeta.countryCode,
+              city: orderClientMeta.city,
+              browser: orderClientMeta.browser,
+              os: orderClientMeta.os,
+              metadataJson: JSON.stringify({ itemCount: totalItemQty }),
             },
           })
           .catch(() => {}),

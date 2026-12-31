@@ -146,10 +146,68 @@ export function generateTempPassword(): string {
   return parts.join("");
 }
 
+export function parseUserAgent(ua: string): {
+  browser: string;
+  os: string;
+  deviceType: "MOBILE" | "DESKTOP";
+  deviceLabel: string;
+} {
+  if (!ua) {
+    return {
+      browser: "Trình duyệt",
+      os: "Thiết bị khác",
+      deviceType: "DESKTOP",
+      deviceLabel: "Trình duyệt không xác định",
+    };
+  }
+  const os = /Windows/i.test(ua)
+    ? "Windows"
+    : /iPhone|iPad|iOS/i.test(ua)
+      ? "iOS"
+      : /Android/i.test(ua)
+        ? "Android"
+        : /Mac OS X|Macintosh/i.test(ua)
+          ? "macOS"
+          : /Linux/i.test(ua)
+            ? "Linux"
+            : "Thiết bị khác";
+
+  const browser = /Zalo/i.test(ua)
+    ? "Zalo"
+    : /FBAN|FBAV|Facebook/i.test(ua)
+      ? "Facebook"
+      : /Edg\//i.test(ua)
+        ? "Edge"
+        : /coc_coc_browser/i.test(ua)
+          ? "Cốc Cốc"
+          : /Chrome\//i.test(ua) && !/Chromium/i.test(ua)
+            ? "Chrome"
+            : /Safari\//i.test(ua) && !/Chrome\//i.test(ua)
+              ? "Safari"
+              : /Firefox\//i.test(ua)
+                ? "Firefox"
+                : "Trình duyệt";
+
+  const deviceType: "MOBILE" | "DESKTOP" =
+    /iPhone|iPad|Android|Mobile|Zalo/i.test(ua) ? "MOBILE" : "DESKTOP";
+
+  return {
+    browser,
+    os,
+    deviceType,
+    deviceLabel: `${browser} trên ${os}`,
+  };
+}
+
 export function getClientMeta(request: Request): {
   ipAddress: string;
   userAgent: string;
   deviceLabel: string;
+  browser: string;
+  os: string;
+  deviceType: "MOBILE" | "DESKTOP";
+  countryCode: string;
+  city: string;
 } {
   const forwarded = request.headers.get("x-forwarded-for");
   const ipAddress =
@@ -157,8 +215,34 @@ export function getClientMeta(request: Request): {
     request.headers.get("x-real-ip") ||
     "127.0.0.1";
   const userAgent = (request.headers.get("user-agent") || "").slice(0, 300);
-  const deviceLabel = parseDeviceLabel(userAgent);
-  return { ipAddress, userAgent, deviceLabel };
+  const parsedUa = parseUserAgent(userAgent);
+  const countryCode = (
+    request.headers.get("x-vercel-ip-country") ||
+    request.headers.get("cf-ipcountry") ||
+    ""
+  )
+    .trim()
+    .toUpperCase()
+    .slice(0, 8);
+  let city = "";
+  const rawCity = (request.headers.get("x-vercel-ip-city") || "").trim();
+  if (rawCity) {
+    try {
+      city = decodeURIComponent(rawCity).slice(0, 80);
+    } catch {
+      city = rawCity.slice(0, 80);
+    }
+  }
+  return {
+    ipAddress,
+    userAgent,
+    deviceLabel: parsedUa.deviceLabel,
+    browser: parsedUa.browser,
+    os: parsedUa.os,
+    deviceType: parsedUa.deviceType,
+    countryCode,
+    city,
+  };
 }
 
 export function parseDeviceLabel(ua: string): string {

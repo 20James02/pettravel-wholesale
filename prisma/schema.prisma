@@ -132,23 +132,30 @@ model AuditLog {
 }
 
 model AnalyticsEvent {
-  id          String   @id @default(cuid())
-  visitorId   String
-  userId      String?
-  visitorType String   @default("GUEST") // GUEST | CUSTOMER
-  eventType   String   // PAGE_VIEW | VIEW_PRODUCT | ADD_TO_CART | BEGIN_CHECKOUT | PURCHASE | SEARCH
-  path        String   @default("")
-  productId   String?
-  productCode String?
-  sku         String?
-  searchQuery String   @default("")
-  resultCount Int?
-  referrer    String   @default("")
-  utmSource   String   @default("")
-  utmCampaign String   @default("")
-  value       Int      @default(0)
-  deviceType  String   @default("DESKTOP") // MOBILE | DESKTOP
-  createdAt   DateTime @default(now())
+  id           String   @id @default(cuid())
+  visitorId    String
+  userId       String?
+  visitorType  String   @default("GUEST") // GUEST | CUSTOMER | DROPSHIP | STAFF
+  eventType    String   // PAGE_VIEW | VIEW_PRODUCT | ADD_TO_CART | BEGIN_CHECKOUT | PURCHASE | SEARCH | LOGIN | DROPSHIP_ORDER
+  path         String   @default("")
+  productId    String?
+  productCode  String?
+  sku          String?
+  searchQuery  String   @default("")
+  resultCount  Int?
+  referrer     String   @default("")
+  utmSource    String   @default("")
+  utmCampaign  String   @default("")
+  value        Int      @default(0)
+  deviceType   String   @default("DESKTOP") // MOBILE | DESKTOP
+  ipAddress    String   @default("")
+  countryCode  String   @default("") // ISO-2 from x-vercel-ip-country (e.g. VN, US)
+  city         String   @default("") // URL-decoded x-vercel-ip-city
+  browser      String   @default("") // Chrome | Safari | Edge | Firefox | Zalo | Other
+  os           String   @default("") // Windows | macOS | iOS | Android | Linux | Other
+  targetName   String   @default("") // Human-readable target (product name, orderCode, page label)
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
 
   @@index([createdAt])
   @@index([eventType, createdAt])
@@ -156,6 +163,8 @@ model AnalyticsEvent {
   @@index([visitorId, createdAt])
   @@index([userId, createdAt])
   @@index([productCode, eventType, createdAt])
+  @@index([ipAddress, createdAt])
+  @@index([countryCode, createdAt])
 }
 
 model SystemSetting {

@@ -30,11 +30,13 @@ const trackSchema = z.object({
   utmCampaign: z.string().trim().max(80).optional().default(""),
   value: z.number().int().min(0).max(2_000_000_000).optional().default(0),
   deviceType: z.enum(["MOBILE", "DESKTOP"]).optional().default("DESKTOP"),
+  targetName: z.string().trim().max(160).optional().default(""),
 });
 
 export async function POST(request: Request) {
   try {
-    const { ipAddress } = getClientMeta(request);
+    const meta = getClientMeta(request);
+    const { ipAddress } = meta;
     // Fast local pre-filter + serverless persistent rate limiter across Lambda instances
     const fastRl = checkRateLimit(`analytics:${ipAddress}`, 120, 60 * 1000);
     if (!fastRl.allowed) {
@@ -79,7 +81,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, skipped: "admin_role" });
     }
 
-    const visitorType = user ? "CUSTOMER" : "GUEST";
+    const visitorType = !user
+      ? "GUEST"
+      : user.role === "DROPSHIP"
+        ? "DROPSHIP"
+        : "CUSTOMER";
 
     await prisma.analyticsEvent.create({
       data: {
@@ -100,7 +106,13 @@ export async function POST(request: Request) {
         utmSource: d.utmSource.toLowerCase().slice(0, 60),
         utmCampaign: d.utmCampaign.slice(0, 80),
         value: d.value,
-        deviceType: d.deviceType,
+        deviceType: d.deviceType || meta.deviceType,
+        ipAddress: meta.ipAddress,
+        countryCode: meta.countryCode,
+        city: meta.city,
+        browser: meta.browser,
+        os: meta.os,
+        targetName: d.targetName || "",
       },
     });
 

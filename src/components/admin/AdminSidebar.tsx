@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   LayoutDashboard,
   ClipboardList,
   FileText,
@@ -61,6 +62,12 @@ export function AdminSidebar({
       icon: LayoutDashboard,
       permission: "dashboard:view",
       exact: true,
+    },
+    {
+      href: "/admin/analytics",
+      label: "Đo lường hành vi",
+      icon: Activity,
+      permission: "orders:view",
     },
     {
       href: "/admin/orders",
@@ -124,7 +131,7 @@ export function AdminSidebar({
     },
     {
       href: "/admin/security",
-      label: "Bảo mật & Kiểm toán",
+      label: "Nhân sự & Bảo mật",
       icon: ShieldCheck,
       permission: "security:manage",
     },

@@ -28,7 +28,8 @@ const loginSchema = z
 const GENERIC_ERROR = "Số điện thoại/Email hoặc mật khẩu không đúng";
 
 export async function POST(request: Request) {
-  const { ipAddress, userAgent, deviceLabel } = getClientMeta(request);
+  const clientMeta = getClientMeta(request);
+  const { ipAddress, userAgent, deviceLabel } = clientMeta;
 
   try {
     // 1. Per-IP rate limit: 10 attempts per 15 minutes
@@ -192,6 +193,32 @@ export async function POST(request: Request) {
       userAgent,
       metadata: { deviceLabel, mustChangePassword: user.mustChangePassword },
     });
+
+    // Record authoritative LOGIN behavioral event (non-blocking)
+    prisma.analyticsEvent
+      .create({
+        data: {
+          visitorId: `user:${user.id}`,
+          userId: user.id,
+          visitorType:
+            user.role === "DROPSHIP"
+              ? "DROPSHIP"
+              : user.role === "CUSTOMER"
+                ? "CUSTOMER"
+                : "STAFF",
+          eventType: "LOGIN",
+          path: "/login",
+          targetName: user.shopName || user.fullName || user.phone,
+          deviceType: clientMeta.deviceType,
+          ipAddress,
+          countryCode: clientMeta.countryCode,
+          city: clientMeta.city,
+          browser: clientMeta.browser,
+          os: clientMeta.os,
+          metadataJson: JSON.stringify({ role: user.role }),
+        },
+      })
+      .catch(() => {});
 
     return NextResponse.json({
       mustChangePassword: Boolean(user.mustChangePassword),
