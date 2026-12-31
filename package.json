@@ -21,6 +21,7 @@
     "echarts": "^6.1.0",
     "framer-motion": "^14.14.0",
     "lucide-react": "^0.511.0",
+    "maplibre-gl": "^6.23.1",
     "next": "^15.3.2",
     "pdf-lib": "^1.17.1",
     "react": "^19.1.0",
